@@ -87,6 +87,7 @@ python -m pytest
 
 - Transactions CSV: 82 rows, 2025, one Shilendans org page (4076); all ≥ 5,000,000 MNT (disclosure
   threshold), so "just-below-threshold" features are impossible with this data.
-- Duplicate-candidate rows are currently **all** excluded from totals (both rows of a pair) — open
-  question for the owner.
+- Repeated payments (rows flagged `duplicate_candidate` with the same date, amount, recipient and
+  description) are **counted once** and the answer warns how much higher the total would be if they
+  were separate payments (owner decision 2026-12-09; logic in `ingestion.mark_duplicates`).
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.

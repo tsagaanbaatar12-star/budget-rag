@@ -201,7 +201,7 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     digest = _sha256(TRANSACTIONS)
     if not _needs_sync(connection, "transactions", digest):
         return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], False
-    rows = []
+    records: list[dict] = []
     # Case-only variants ("ЗГБНҮГазар" / "ЗГБНҮГАЗАР") get the first spelling seen.
     first_spelling: dict[str, str] = {}
     for csv_row, row in _csv_rows(TRANSACTIONS):
@@ -211,29 +211,54 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
         raw_name = row.get("recipient_name", "")
         canonical = canonical_recipient(raw_name)
         canonical = first_spelling.setdefault(name_key(canonical), canonical)
-        rows.append(
-            (
-                csv_row,
-                row.get("report_month", ""),
-                row.get("source_row_no", ""),
-                row.get("transaction_date", ""),
-                amount,
-                raw_name,
-                canonical,
-                row.get("transaction_description", ""),
-                row.get("source_url", ""),
-                int(row.get("duplicate_candidate", "false").strip().lower() == "true"),
-                int(row.get("report_month_date_mismatch", "false").strip().lower() == "true"),
-            )
-        )
+        records.append({
+            "csv_row": csv_row,
+            "report_month": row.get("report_month", ""),
+            "source_row_no": row.get("source_row_no", ""),
+            "transaction_date": row.get("transaction_date", ""),
+            "amount_100th_mnt": amount,
+            "recipient_name": raw_name,
+            "recipient_canonical": canonical,
+            "transaction_description": row.get("transaction_description", ""),
+            "source_url": row.get("source_url", ""),
+            "duplicate_candidate": int(row.get("duplicate_candidate", "false").strip().lower() == "true"),
+            "date_month_mismatch": int(row.get("report_month_date_mismatch", "false").strip().lower() == "true"),
+        })
+    mark_duplicates(records)
+    columns = list(records[0]) if records else []
     connection.execute("DELETE FROM transactions")
     connection.executemany(
-        "INSERT INTO transactions(csv_row, report_month, source_row_no, transaction_date, amount_100th_mnt, recipient_name, recipient_canonical, transaction_description, source_url, duplicate_candidate, date_month_mismatch) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
+        f"INSERT INTO transactions({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+        [tuple(record[column] for column in columns) for record in records],
     )
     _mark_sync(connection, "transactions", digest)
-    return len(rows), True
+    return len(records), True
+
+
+def mark_duplicates(records: list[dict]) -> None:
+    """Set record["duplicate_of"] so each group of repeated payments is counted once.
+
+    A group = rows flagged duplicate_candidate in the source that have the same
+    date, amount, recipient and description. The first row of a group is
+    counted (duplicate_of = None); every later row points to it and is left out
+    of totals. A flagged row with no identical partner is counted normally.
+    Answers always warn about the left-out rows, because they may also be real,
+    separate payments (e.g. two months of rent paid on one day).
+    """
+    first_in_group: dict[tuple, int] = {}
+    for record in records:
+        record["duplicate_of"] = None
+        if not record["duplicate_candidate"]:
+            continue
+        key = (
+            record["transaction_date"],
+            record["amount_100th_mnt"],
+            record["recipient_canonical"],
+            record["transaction_description"],
+        )
+        first_row = first_in_group.setdefault(key, record["csv_row"])
+        if first_row != record["csv_row"]:
+            record["duplicate_of"] = first_row
 
 
 def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:

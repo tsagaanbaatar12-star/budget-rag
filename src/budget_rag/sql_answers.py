@@ -78,24 +78,23 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             "Асуултад дурдсан хүлээн авагчийн нэр одоогийн гүйлгээний хүснэгтэд яг таарсангүй; өөр нэрээр таамаглан нэгтгээгүй.",
             (str(TRANSACTION_FILE),),
         )
-    where = "report_month LIKE ? AND duplicate_candidate = 0"
+    scope_where = "report_month LIKE ?"
     params: list[object] = [f"{year}-%"]
     if recipient:
-        where += " AND recipient_canonical = ?"
+        scope_where += " AND recipient_canonical = ?"
         params.append(recipient)
+    # Counted rows: everything except later copies of a repeated payment (see ingestion.mark_duplicates).
+    where = scope_where + " AND duplicate_of IS NULL"
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, date_month_mismatch "
         f"FROM transactions WHERE {where} ORDER BY report_month, csv_row",
         params,
     ).fetchall()
-    duplicate_where = "report_month LIKE ? AND duplicate_candidate = 1"
-    duplicate_params: list[object] = [f"{year}-%"]
-    if recipient:
-        duplicate_where += " AND recipient_canonical = ?"
-        duplicate_params.append(recipient)
-    excluded_duplicates = connection.execute(
-        f"SELECT COUNT(*) FROM transactions WHERE {duplicate_where}", duplicate_params
-    ).fetchone()[0]
+    left_out = connection.execute(
+        f"SELECT csv_row, duplicate_of, amount_100th_mnt FROM transactions "
+        f"WHERE {scope_where} AND duplicate_of IS NOT NULL ORDER BY csv_row",
+        params,
+    ).fetchall()
     if not matched:
         subject = f"{recipient} хүлээн авагчийн" if recipient else f"{year} оны"
         return SqlResult(f"{subject} гүйлгээний мэдээлэл одоогийн санд алга.", (str(TRANSACTION_FILE),))
@@ -108,7 +107,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if recipient:
         scope += f" {recipient} хүлээн авагчийн"
     if count_question:
-        text = f"{scope} бүртгэлд {len(matched)} давхардлын боломжит тэмдэглэгээг хассан мөр байна."
+        text = f"{scope} бүртгэлд давтагдсан төлбөрийг нэг удаа тооцоход {len(matched)} гүйлгээ байна."
     elif amount_question:
         avg_100th_mnt = Decimal(total) / len(matched)  # _format_mnt converts hundredths to MNT
         text = f"{scope} нэг гүйлгээний дундаж дүн {_format_mnt(avg_100th_mnt)} байна."
@@ -118,15 +117,21 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC LIMIT 10",
             params,
         ).fetchall()
-        lines = ["Давхардлын боломжит мөрүүдийг хассан, одоогийн туршилтын хүснэгтийн эхний 10 хүлээн авагч:"]
+        lines = ["Давтагдсан төлбөрийг нэг удаа тооцсон, одоогийн туршилтын хүснэгтийн эхний 10 хүлээн авагч:"]
         lines.extend(f"{i}. {row['recipient_canonical']} — {_format_mnt(row['amount'])} ({row['n']} мөр)" for i, row in enumerate(grouped, 1))
         text = "\n".join(lines)
     else:
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
 
     caveats = ["Энэ бол зөвхөн одоогийн 2025 оны туршилтын CSV-д байгаа мөрүүдийн нийлбэр; бүх яамны жилийн нийт зарлага гэж үзэж болохгүй."]
-    if excluded_duplicates:
-        caveats.append(f"duplicate_candidate=true гэж тэмдэглэсэн {excluded_duplicates} мөрийг боломжит давхардал гэж үзэн тооцоонд оруулаагүй.")
+    if left_out:
+        left_out_total = sum(int(row["amount_100th_mnt"]) for row in left_out)
+        pairs = ", ".join(f"CSV мөр {row['csv_row']} = мөр {row['duplicate_of']}" for row in left_out)
+        caveats.append(
+            f"⚠ Давхардсан байж болзошгүй: ижил огноо, дүн, хүлээн авагчтай төлбөр давтагдсан ({pairs}). "
+            f"Нэгийг нь тооцож, {len(left_out)} мөрийг ({_format_mnt(left_out_total)}) хасав. "
+            f"Хэрэв эдгээр нь тусдаа төлбөр бол нийт дүн {_format_mnt(left_out_total)}өөр их байна."
+        )
     if month_mismatches:
         caveats.append(f"report_month ба transaction_date сар зөрсөн {month_mismatches} мөр байна; тайлангийн сарыг хугацааны шүүлтэд ашиглав.")
     spellings = sorted({row["recipient_name"] for row in matched})

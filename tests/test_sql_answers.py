@@ -21,15 +21,39 @@ def test_total_merges_all_spellings_of_one_recipient(load_transactions):
     assert any("3 янзаар" in caveat for caveat in result.caveats)
 
 
-def test_duplicate_candidates_are_excluded_and_reported(load_transactions):
+QUESTION = f"2025 онд {DIPLOMAT}т нийт хэдэн төгрөг шилжүүлсэн бэ?"
+
+
+def test_repeated_payment_is_counted_once_and_flagged(load_transactions):
     connection = load_transactions([
-        tx("2025-02", "5000000.00", DIPLOMAT, duplicate=True, row_no="1"),
-        tx("2025-02", "5000000.00", DIPLOMAT, duplicate=True, row_no="2"),
+        tx("2025-02", "5000000.00", DIPLOMAT, duplicate=True, row_no="1"),  # csv row 2: counted
+        tx("2025-02", "5000000.00", DIPLOMAT, duplicate=True, row_no="2"),  # csv row 3: copy, left out
         tx("2025-03", "1000000.00", DIPLOMAT),
     ])
-    result = answer_sql(connection, "transactions", f"2025 онд {DIPLOMAT}т нийт хэдэн төгрөг шилжүүлсэн бэ?")
-    assert "1,000,000.00 төгрөг" in result.text
-    assert any("2 мөрийг" in caveat for caveat in result.caveats)
+    result = answer_sql(connection, "transactions", QUESTION)
+    assert "6,000,000.00 төгрөг" in result.text  # 5M once + 1M
+    warning = next(c for c in result.caveats if "Давхардсан байж болзошгүй" in c)
+    assert "CSV мөр 3 = мөр 2" in warning
+    assert "5,000,000.00 төгрөгөөр их" in warning  # the total if they were separate payments
+
+
+def test_three_copies_count_once(load_transactions):
+    connection = load_transactions([
+        tx("2025-02", "5000000.00", DIPLOMAT, duplicate=True) for _ in range(3)
+    ])
+    result = answer_sql(connection, "transactions", QUESTION)
+    assert "5,000,000.00 төгрөг" in result.text
+    assert any("2 мөрийг" in c for c in result.caveats)
+
+
+def test_flagged_row_without_identical_partner_is_counted(load_transactions):
+    connection = load_transactions([
+        tx("2025-02", "5000000.00", DIPLOMAT, duplicate=True),
+        tx("2025-02", "7000000.00", DIPLOMAT, duplicate=True),  # different amount: not a copy
+    ])
+    result = answer_sql(connection, "transactions", QUESTION)
+    assert "12,000,000.00 төгрөг" in result.text
+    assert not any("Давхардсан" in c for c in result.caveats)
 
 
 def test_average_is_not_divided_twice(load_transactions):
