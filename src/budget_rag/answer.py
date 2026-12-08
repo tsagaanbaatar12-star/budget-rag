@@ -13,6 +13,15 @@ from .sql_answers import SqlResult, answer_sql
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
 
+# Words a citizen writes -> the budget_status code used in corpus.jsonl metadata.
+# retrieval.py matches the code as a substring, so "budget_ceiling" also matches
+# "budget_ceiling_not_appropriation" and "budget_ceiling_rounding_difference".
+STATUS_CODES = {
+    "анх баталсан": "initially_enacted",
+    "тодотгосон": "amended_enacted",
+    "төсвийн хязгаар": "budget_ceiling",
+}
+
 
 def _source_label(chunk: RetrievedChunk, number: int) -> str:
     metadata = chunk.metadata
@@ -94,9 +103,9 @@ def answer_question(
     embedder = create_embedder(settings)
     year_match = re.search(r"\b(20\d{2})\b", question)
     status_filter = None
-    for status in ("анх баталсан", "тодотгосон", "төсвийн хязгаар"):
-        if status in question.casefold():
-            status_filter = status
+    for words, code in STATUS_CODES.items():
+        if words in question.casefold():
+            status_filter = code
             break
     chunks = retrieve(
         connection,

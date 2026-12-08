@@ -7,6 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .config import DATA_ROOT
+from .recipients import find_recipient
 
 
 TRANSACTION_FILE = DATA_ROOT / "transactions_2025" / "transactions_2025.csv"
@@ -52,10 +53,8 @@ def _has_named_recipient(question: str) -> bool:
 
 
 def _recipient_match(connection: sqlite3.Connection, question: str) -> str | None:
-    names = [row[0] for row in connection.execute("SELECT DISTINCT recipient_name FROM transactions")]
-    q = " ".join(question.casefold().split())
-    matches = [name for name in names if " ".join(name.casefold().split()) in q]
-    return max(matches, key=len) if matches else None
+    names = [row[0] for row in connection.execute("SELECT DISTINCT recipient_canonical FROM transactions")]
+    return find_recipient(question, names)
 
 
 def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
@@ -72,7 +71,9 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             (str(TRANSACTION_FILE),),
         )
     recipient = _recipient_match(connection, question)
-    if _has_named_recipient(question) and not recipient:
+    rank_question = re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
+    # "Which recipient got the most?" mentions "хүлээн авагч" but names nobody.
+    if _has_named_recipient(question) and not recipient and not rank_question:
         return SqlResult(
             "Асуултад дурдсан хүлээн авагчийн нэр одоогийн гүйлгээний хүснэгтэд яг таарсангүй; өөр нэрээр таамаглан нэгтгээгүй.",
             (str(TRANSACTION_FILE),),
@@ -80,7 +81,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     where = "report_month LIKE ? AND duplicate_candidate = 0"
     params: list[object] = [f"{year}-%"]
     if recipient:
-        where += " AND recipient_name = ?"
+        where += " AND recipient_canonical = ?"
         params.append(recipient)
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, date_month_mismatch "
@@ -90,7 +91,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     duplicate_where = "report_month LIKE ? AND duplicate_candidate = 1"
     duplicate_params: list[object] = [f"{year}-%"]
     if recipient:
-        duplicate_where += " AND recipient_name = ?"
+        duplicate_where += " AND recipient_canonical = ?"
         duplicate_params.append(recipient)
     excluded_duplicates = connection.execute(
         f"SELECT COUNT(*) FROM transactions WHERE {duplicate_where}", duplicate_params
@@ -103,23 +104,22 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     month_mismatches = sum(int(row["date_month_mismatch"]) for row in matched)
     amount_question = re.search(r"дундаж|average", question, re.I)
     count_question = re.search(r"хэдэн\s+гүйлгээ|гүйлгээний\s+тоо|тоо\s+хэд", question, re.I)
-    rank_question = re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
     scope = f"{year} оны туршилтын CSV-д байгаа {len(matched)} мөрийн"
     if recipient:
         scope += f" {recipient} хүлээн авагчийн"
     if count_question:
         text = f"{scope} бүртгэлд {len(matched)} давхардлын боломжит тэмдэглэгээг хассан мөр байна."
     elif amount_question:
-        avg = Decimal(total) / len(matched) / 100
-        text = f"{scope} нэг гүйлгээний дундаж дүн {_format_mnt(avg)} байна."
+        avg_100th_mnt = Decimal(total) / len(matched)  # _format_mnt converts hundredths to MNT
+        text = f"{scope} нэг гүйлгээний дундаж дүн {_format_mnt(avg_100th_mnt)} байна."
     elif rank_question and not recipient:
         grouped = connection.execute(
-            f"SELECT recipient_name, SUM(amount_100th_mnt) AS amount, COUNT(*) AS n "
-            f"FROM transactions WHERE {where} GROUP BY recipient_name ORDER BY amount DESC LIMIT 10",
+            f"SELECT recipient_canonical, SUM(amount_100th_mnt) AS amount, COUNT(*) AS n "
+            f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC LIMIT 10",
             params,
         ).fetchall()
         lines = ["Давхардлын боломжит мөрүүдийг хассан, одоогийн туршилтын хүснэгтийн эхний 10 хүлээн авагч:"]
-        lines.extend(f"{i}. {row['recipient_name']} — {_format_mnt(row['amount'])} ({row['n']} мөр)" for i, row in enumerate(grouped, 1))
+        lines.extend(f"{i}. {row['recipient_canonical']} — {_format_mnt(row['amount'])} ({row['n']} мөр)" for i, row in enumerate(grouped, 1))
         text = "\n".join(lines)
     else:
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
@@ -129,6 +129,12 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         caveats.append(f"duplicate_candidate=true гэж тэмдэглэсэн {excluded_duplicates} мөрийг боломжит давхардал гэж үзэн тооцоонд оруулаагүй.")
     if month_mismatches:
         caveats.append(f"report_month ба transaction_date сар зөрсөн {month_mismatches} мөр байна; тайлангийн сарыг хугацааны шүүлтэд ашиглав.")
+    spellings = sorted({row["recipient_name"] for row in matched})
+    if recipient and len(spellings) > 1:
+        caveats.append(
+            f"Эх сурвалжид энэ хүлээн авагчийг {len(spellings)} янзаар бичсэн ({', '.join(spellings)}); "
+            "нэг байгууллага гэж нэгтгэж тооцов."
+        )
     months: dict[str, dict[str, object]] = {}
     for row in matched:
         month = row["report_month"]

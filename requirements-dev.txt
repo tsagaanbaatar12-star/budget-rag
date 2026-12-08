@@ -1,0 +1,3 @@
+# Tools for development only (tests). The app itself needs only requirements.txt.
+-r requirements.txt
+pytest==9.2.0

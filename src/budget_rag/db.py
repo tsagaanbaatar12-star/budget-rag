@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     source_row_no TEXT NOT NULL,
     transaction_date TEXT NOT NULL,
     amount_100th_mnt INTEGER NOT NULL,
-    recipient_name TEXT NOT NULL,
+    recipient_name TEXT NOT NULL,          -- exactly as written in the source
+    recipient_canonical TEXT NOT NULL,     -- normalized by recipients.py; use for grouping
     transaction_description TEXT NOT NULL,
     source_url TEXT NOT NULL,
     duplicate_candidate INTEGER NOT NULL,
@@ -59,16 +60,31 @@ CREATE TABLE IF NOT EXISTS sync_state (
     embedding_model TEXT NOT NULL DEFAULT '',
     loaded_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS ix_transactions_recipient ON transactions(recipient_name);
+CREATE INDEX IF NOT EXISTS ix_transactions_recipient ON transactions(recipient_canonical);
 CREATE INDEX IF NOT EXISTS ix_transactions_month ON transactions(report_month);
 CREATE INDEX IF NOT EXISTS ix_budget_year_status ON budget_facts(fiscal_year, status);
 CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 """
 
+# Bump this number whenever a table in SCHEMA changes. The index file is only a
+# cache built from data/, so an outdated one is simply rebuilt by `ingest`.
+SCHEMA_VERSION = 2
 
-def connect(path: Path) -> sqlite3.Connection:
+
+def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    if tables and version != SCHEMA_VERSION:
+        if not rebuild_if_outdated:
+            connection.close()
+            raise RuntimeError(
+                "Индексийн бүтэц хуучирсан байна. `python -m budget_rag ingest`-ийг дахин ажиллуулна уу."
+            )
+        for table in tables:
+            connection.execute(f'DROP TABLE IF EXISTS "{table}"')
     connection.executescript(SCHEMA)
+    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return connection

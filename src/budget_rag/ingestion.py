@@ -12,6 +12,7 @@ from typing import Iterable
 from .config import DATA_ROOT, Settings
 from .db import connect
 from .embeddings import create_embedder
+from .recipients import canonical_recipient, name_key
 
 
 CORPUS = DATA_ROOT / "research_dataset_v2" / "data" / "processed" / "rag" / "corpus.jsonl"
@@ -201,10 +202,15 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     if not _needs_sync(connection, "transactions", digest):
         return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], False
     rows = []
+    # Case-only variants ("ЗГБНҮГазар" / "ЗГБНҮГАЗАР") get the first spelling seen.
+    first_spelling: dict[str, str] = {}
     for csv_row, row in _csv_rows(TRANSACTIONS):
         amount = _amount_hundredths(row.get("amount_mnt"))
         if amount is None:
             continue
+        raw_name = row.get("recipient_name", "")
+        canonical = canonical_recipient(raw_name)
+        canonical = first_spelling.setdefault(name_key(canonical), canonical)
         rows.append(
             (
                 csv_row,
@@ -212,7 +218,8 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
                 row.get("source_row_no", ""),
                 row.get("transaction_date", ""),
                 amount,
-                row.get("recipient_name", ""),
+                raw_name,
+                canonical,
                 row.get("transaction_description", ""),
                 row.get("source_url", ""),
                 int(row.get("duplicate_candidate", "false").strip().lower() == "true"),
@@ -221,8 +228,8 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
         )
     connection.execute("DELETE FROM transactions")
     connection.executemany(
-        "INSERT INTO transactions(csv_row, report_month, source_row_no, transaction_date, amount_100th_mnt, recipient_name, transaction_description, source_url, duplicate_candidate, date_month_mismatch) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transactions(csv_row, report_month, source_row_no, transaction_date, amount_100th_mnt, recipient_name, recipient_canonical, transaction_description, source_url, duplicate_candidate, date_month_mismatch) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         rows,
     )
     _mark_sync(connection, "transactions", digest)
@@ -266,7 +273,7 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
     for path in (CORPUS, BUDGET_FACTS, TRANSACTIONS, INVESTMENTS):
         if not path.is_file():
             raise FileNotFoundError(f"Шаардлагатай өгөгдөл олдсонгүй: {path}")
-    connection = connect(index_path)
+    connection = connect(index_path, rebuild_if_outdated=True)
     try:
         with connection:
             return {

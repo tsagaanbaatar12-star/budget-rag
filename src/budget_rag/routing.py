@@ -23,7 +23,8 @@ _TRANSACTION = re.compile(
     r"гүйлгээ|шилжүүл|төлсөн|төлбөр|хүлээн\s+авагч|компан|нийлүүлэгч|зарцуулсан|зарцуулалт",
     re.IGNORECASE,
 )
-_BUDGET = re.compile(r"төсөв|төсвийн\s+хязгаар|урсгал\s+зардал|батлагдсан\s+хуули", re.IGNORECASE)
+# "төсв" covers inflected forms where ө drops: төсвийн, төсвөөс, төсвөө (but not "төсөл" = project).
+_BUDGET = re.compile(r"төсөв|төсв|урсгал\s+зардал|батлагдсан\s+хуули", re.IGNORECASE)
 _INVESTMENT = re.compile(r"хөрөнгө\s+оруулалт|төслийн\s+код|төслийн\s+өртөг|хөрөнгө\s+оруулалтын\s+төсөл", re.IGNORECASE)
 _DOCUMENT_SCOPE = re.compile(r"аудит|тайлан|журам|хууль|баримт|нэр\s+томьёо|шилэн\s+данс", re.IGNORECASE)
 
