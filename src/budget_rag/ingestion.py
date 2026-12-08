@@ -1,0 +1,279 @@
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import sqlite3
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Iterable
+
+from .config import DATA_ROOT, Settings
+from .db import connect
+from .embeddings import create_embedder
+
+
+CORPUS = DATA_ROOT / "research_dataset_v2" / "data" / "processed" / "rag" / "corpus.jsonl"
+TRANSACTIONS = DATA_ROOT / "transactions_2025" / "transactions_2025.csv"
+BUDGET_FACTS = DATA_ROOT / "2026_tosviin_tovch.csv"
+INVESTMENTS = DATA_ROOT / "investments" / "2026_soyol_horongo_oruulaltiin_tuuv.csv"
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _amount_hundredths(value: str | None, *, million: bool = False) -> int | None:
+    if value is None or not value.strip():
+        return None
+    try:
+        amount = Decimal(value.replace(",", "").strip())
+    except InvalidOperation as exc:
+        raise ValueError(f"Мөнгөн дүн тоо биш байна: {value!r}") from exc
+    if million:
+        amount *= Decimal(1_000_000)
+    scaled = amount * 100
+    if scaled != scaled.to_integral_value():
+        raise ValueError(f"Мөнгөн дүн 0.01 төгрөгийн нарийвчлалаас хэтэрлээ: {value!r}")
+    return int(scaled)
+
+
+def _csv_rows(path: Path) -> Iterable[tuple[int, dict[str, str]]]:
+    if not path.is_file():
+        raise FileNotFoundError(f"Оролтын файл олдсонгүй: {path}")
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        for csv_row, row in enumerate(csv.DictReader(handle), start=2):
+            yield csv_row, row
+
+
+def _needs_sync(connection: sqlite3.Connection, key: str, digest: str, model: str = "") -> bool:
+    current = connection.execute(
+        "SELECT sha256, embedding_model FROM sync_state WHERE dataset = ?", (key,)
+    ).fetchone()
+    return current is None or current["sha256"] != digest or current["embedding_model"] != model
+
+
+def _mark_sync(connection: sqlite3.Connection, key: str, digest: str, model: str = "") -> None:
+    connection.execute(
+        "INSERT INTO sync_state(dataset, sha256, embedding_model, loaded_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(dataset) DO UPDATE SET sha256=excluded.sha256, "
+        "embedding_model=excluded.embedding_model, loaded_at=excluded.loaded_at",
+        (key, digest, model, datetime.now(timezone.utc).isoformat()),
+    )
+
+
+def _split_long_line(line: str, max_chars: int) -> list[str]:
+    pieces: list[str] = []
+    remaining = line.strip()
+    while len(remaining) > max_chars:
+        end = remaining.rfind(" ", 1, max_chars + 1)
+        if end <= 0:
+            end = max_chars
+        pieces.append(remaining[:end].strip())
+        remaining = remaining[max(0, end - 100):].strip()
+    if remaining:
+        pieces.append(remaining)
+    return pieces
+
+
+def _passages(text: str, max_chars: int = 650) -> list[str]:
+    """Split long PDF pages into embedding-sized passages while retaining line context."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        cleaned = line.strip()
+        if cleaned:
+            lines.extend(_split_long_line(cleaned, max_chars))
+    if not lines:
+        return [text.strip()] if text.strip() else []
+    passages: list[str] = []
+    current: list[str] = []
+    size = 0
+    for line in lines:
+        added = len(line) + (1 if current else 0)
+        if current and size + added > max_chars:
+            passages.append("\n".join(current))
+            carry = current[-1] if len(current[-1]) <= 240 and len(current[-1]) + len(line) + 1 <= max_chars else ""
+            current = [carry] if carry else []
+            size = len(carry)
+            added = len(line) + (1 if current else 0)
+        current.append(line)
+        size += added
+    if current:
+        passages.append("\n".join(current))
+    return passages
+
+
+def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int | None) -> tuple[int, bool]:
+    digest = _sha256(CORPUS)
+    scope = f"corpus:{limit if limit is not None else 'all'}"
+    model = settings.embedding_model
+    if not _needs_sync(connection, scope, digest, model):
+        return connection.execute("SELECT COUNT(*) FROM evidence_chunks").fetchone()[0], False
+
+    entries: list[dict] = []
+    source_count = 0
+    with CORPUS.open("r", encoding="utf-8") as handle:
+        for raw_line in handle:
+            if not raw_line.strip():
+                continue
+            entry = json.loads(raw_line)
+            original = (entry.get("original_text") or entry.get("normalized_text") or "").strip()
+            if not entry.get("chunk_id") or not original:
+                continue
+            source_count += 1
+            passages = _passages(original)
+            for part_index, passage in enumerate(passages, 1):
+                item = dict(entry)
+                item["_search_text"] = " ".join(passage.split())
+                item["_body"] = passage
+                item["_chunk_id"] = str(entry["chunk_id"]) if len(passages) == 1 else f"{entry['chunk_id']}::part{part_index}"
+                entries.append(item)
+            if limit is not None and source_count >= limit:
+                break
+
+    embedder = create_embedder(settings)
+    vectors = embedder.documents([entry["_search_text"] for entry in entries])
+    if len(vectors) != len(entries):
+        raise RuntimeError("Embedding болон баримтын хэсгийн тоо таарахгүй байна.")
+    connection.execute("DELETE FROM evidence_chunks")
+    rows = []
+    for entry, vector in zip(entries, vectors, strict=True):
+        metadata = {key: value for key, value in entry.items() if not key.startswith("_") and key not in {"original_text", "normalized_text"}}
+        rows.append(
+            (
+                str(entry["_chunk_id"]),
+                entry["_body"],
+                entry["_search_text"],
+                json.dumps(metadata, ensure_ascii=False),
+                vector.astype("float32").tobytes(),
+                model,
+            )
+        )
+    connection.executemany(
+        "INSERT INTO evidence_chunks(chunk_id, body, search_text, metadata_json, embedding, embedding_model) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    connection.execute("DELETE FROM sync_state WHERE dataset LIKE 'corpus:%'")
+    _mark_sync(connection, scope, digest, model)
+    return len(rows), True
+
+
+def _load_budget_facts(connection: sqlite3.Connection) -> tuple[int, bool]:
+    digest = _sha256(BUDGET_FACTS)
+    if not _needs_sync(connection, "budget_facts", digest):
+        return connection.execute("SELECT COUNT(*) FROM budget_facts").fetchone()[0], False
+    rows = []
+    for csv_row, row in _csv_rows(BUDGET_FACTS):
+        amount = _amount_hundredths(row.get("amount_mnt_million"), million=True)
+        if amount is None:
+            continue
+        rows.append(
+            (
+                csv_row,
+                row.get("status", ""),
+                row.get("agency", ""),
+                int(row.get("year", "0")),
+                row.get("measure", ""),
+                amount,
+                row.get("source_url", ""),
+                row.get("as_of", ""),
+                row.get("note", ""),
+            )
+        )
+    connection.execute("DELETE FROM budget_facts")
+    connection.executemany(
+        "INSERT INTO budget_facts(source_row, status, agency, fiscal_year, measure, amount_100th_mnt, source_url, as_of, note) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    _mark_sync(connection, "budget_facts", digest)
+    return len(rows), True
+
+
+def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
+    digest = _sha256(TRANSACTIONS)
+    if not _needs_sync(connection, "transactions", digest):
+        return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], False
+    rows = []
+    for csv_row, row in _csv_rows(TRANSACTIONS):
+        amount = _amount_hundredths(row.get("amount_mnt"))
+        if amount is None:
+            continue
+        rows.append(
+            (
+                csv_row,
+                row.get("report_month", ""),
+                row.get("source_row_no", ""),
+                row.get("transaction_date", ""),
+                amount,
+                row.get("recipient_name", ""),
+                row.get("transaction_description", ""),
+                row.get("source_url", ""),
+                int(row.get("duplicate_candidate", "false").strip().lower() == "true"),
+                int(row.get("report_month_date_mismatch", "false").strip().lower() == "true"),
+            )
+        )
+    connection.execute("DELETE FROM transactions")
+    connection.executemany(
+        "INSERT INTO transactions(csv_row, report_month, source_row_no, transaction_date, amount_100th_mnt, recipient_name, transaction_description, source_url, duplicate_candidate, date_month_mismatch) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    _mark_sync(connection, "transactions", digest)
+    return len(rows), True
+
+
+def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:
+    digest = _sha256(INVESTMENTS)
+    if not _needs_sync(connection, "investments", digest):
+        return connection.execute("SELECT COUNT(*) FROM investments").fetchone()[0], False
+    rows = []
+    for csv_row, row in _csv_rows(INVESTMENTS):
+        rows.append(
+            (
+                csv_row,
+                row.get("record_type", ""),
+                row.get("sector", ""),
+                row.get("project_id", ""),
+                row.get("project_name", ""),
+                row.get("province_or_city", ""),
+                row.get("soum_or_district", ""),
+                _amount_hundredths(row.get("total_project_cost_mnt_million"), million=True),
+                _amount_hundredths(row.get("funding_2026_mnt_million"), million=True),
+                row.get("source_url", ""),
+                row.get("source_status", ""),
+            )
+        )
+    connection.execute("DELETE FROM investments")
+    connection.executemany(
+        "INSERT INTO investments(csv_row, record_type, sector, project_id, project_name, province_or_city, soum_or_district, total_cost_100th_mnt, funding_2026_100th_mnt, source_url, source_status) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    _mark_sync(connection, "investments", digest)
+    return len(rows), True
+
+
+def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -> dict[str, tuple[int, bool]]:
+    if limit is not None and limit < 1:
+        raise ValueError("--limit 1 буюу түүнээс их бүхэл тоо байна.")
+    for path in (CORPUS, BUDGET_FACTS, TRANSACTIONS, INVESTMENTS):
+        if not path.is_file():
+            raise FileNotFoundError(f"Шаардлагатай өгөгдөл олдсонгүй: {path}")
+    connection = connect(index_path)
+    try:
+        with connection:
+            return {
+                "corpus": _load_corpus(connection, settings, limit),
+                "budget_facts": _load_budget_facts(connection),
+                "transactions": _load_transactions(connection),
+                "investments": _load_investments(connection),
+            }
+    finally:
+        connection.close()

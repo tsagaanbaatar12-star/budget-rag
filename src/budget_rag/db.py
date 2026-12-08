@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+
+SCHEMA = """
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS evidence_chunks (
+    chunk_id TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    search_text TEXT NOT NULL,
+    metadata_json TEXT NOT NULL,
+    embedding BLOB NOT NULL,
+    embedding_model TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS budget_facts (
+    id INTEGER PRIMARY KEY,
+    source_row INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    agency TEXT NOT NULL,
+    fiscal_year INTEGER NOT NULL,
+    measure TEXT NOT NULL,
+    amount_100th_mnt INTEGER NOT NULL,
+    source_url TEXT NOT NULL,
+    as_of TEXT NOT NULL,
+    note TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS transactions (
+    id INTEGER PRIMARY KEY,
+    csv_row INTEGER NOT NULL,
+    report_month TEXT NOT NULL,
+    source_row_no TEXT NOT NULL,
+    transaction_date TEXT NOT NULL,
+    amount_100th_mnt INTEGER NOT NULL,
+    recipient_name TEXT NOT NULL,
+    transaction_description TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    duplicate_candidate INTEGER NOT NULL,
+    date_month_mismatch INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS investments (
+    id INTEGER PRIMARY KEY,
+    csv_row INTEGER NOT NULL,
+    record_type TEXT NOT NULL,
+    sector TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    project_name TEXT NOT NULL,
+    province_or_city TEXT NOT NULL,
+    soum_or_district TEXT NOT NULL,
+    total_cost_100th_mnt INTEGER,
+    funding_2026_100th_mnt INTEGER,
+    source_url TEXT NOT NULL,
+    source_status TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sync_state (
+    dataset TEXT PRIMARY KEY,
+    sha256 TEXT NOT NULL,
+    embedding_model TEXT NOT NULL DEFAULT '',
+    loaded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_transactions_recipient ON transactions(recipient_name);
+CREATE INDEX IF NOT EXISTS ix_transactions_month ON transactions(report_month);
+CREATE INDEX IF NOT EXISTS ix_budget_year_status ON budget_facts(fiscal_year, status);
+CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
+"""
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    connection.executescript(SCHEMA)
+    return connection
