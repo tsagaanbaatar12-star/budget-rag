@@ -188,3 +188,14 @@ def test_unexpected_response_skips_only_that_org_year(tmp_path):
     client = s.Client(cache_dir=tmp_path, delay_seconds=0, fetch=lambda url, headers: json.dumps({"data": "??"}))
     records, months, problems = s.collect(client, [org_x], [2024, 2025], log=lambda _: None)
     assert records == [] and len(problems) == 2  # both years reported, the run did not crash
+
+
+def test_org_without_the_form_is_recorded_as_no_form_months(tmp_path):
+    # Seen for Монгол кино нэгтгэл: listed in the portfolio but no form 1116 in any year.
+    org_x = s.Org(id=5, name="Нэгтгэл", sector="Соёл", budget_governor=3, in_ulaanbaatar=True)
+    client = s.Client(cache_dir=tmp_path, delay_seconds=0,
+                      fetch=lambda url, headers: json.dumps({"data": [{"reportFormOrganizationRecurrings": []}]}))
+    logged = []
+    records, months, problems = s.collect(client, [org_x], [2025], last_month={2025: 3}, log=logged.append)
+    assert records == [] and [m["status"] for m in months] == ["no_form"] * 3
+    assert "маягт 1116 нийтлээгүй" in logged[0] and len(problems) == 1

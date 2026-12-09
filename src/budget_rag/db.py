@@ -118,10 +118,13 @@ def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connect
 def reported_months(connection: sqlite3.Connection) -> dict[int, set[str]]:
     """{org_id: months that have a report (with lines or "nothing to report")}.
 
+    "missing" (no submission) and "no_form" (the org has no such form that year) are
+    both months without a report.
+
     Uses the collector's report_months table. Older single-organization files have
     no such table; then every month with at least one transaction counts as reported.
     """
-    rows = connection.execute("SELECT org_id, report_month FROM report_months WHERE status != 'missing'").fetchall()
+    rows = connection.execute("SELECT org_id, report_month FROM report_months WHERE status IN ('submitted', 'empty')").fetchall()
     if not rows and not connection.execute("SELECT 1 FROM report_months LIMIT 1").fetchone():
         rows = connection.execute("SELECT DISTINCT org_id, report_month FROM transactions").fetchall()
     result: dict[int, set[str]] = {}

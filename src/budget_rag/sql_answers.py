@@ -248,7 +248,7 @@ def _missing_reports_note(connection: sqlite3.Connection, available: list[str], 
         missing = _missing_months(available, year)  # older single-organization files
         return f"Дараах сарын тайлан санд алга: {', '.join(missing)}." if missing else ""
     sql = ("SELECT o.org_name, r.report_month FROM report_months r JOIN organizations o USING (org_id) "
-           "WHERE r.status = 'missing' AND r.report_month LIKE ?")
+           "WHERE r.status IN ('missing', 'no_form') AND r.report_month LIKE ?")
     params: list[object] = [f"{year}-%" if year else "%"]
     if org_id is not None:
         sql += " AND r.org_id = ?"

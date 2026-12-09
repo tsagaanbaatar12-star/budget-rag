@@ -330,7 +330,12 @@ def collect(client: Client, orgs: list[Org], years: list[int], *, last_month: di
             try:
                 recurring_id = find_recurring_id(client, org.id, year)
                 if recurring_id is None:
+                    # The org publishes no form 1116 that year: a gap answers must mention,
+                    # not a silent zero. One "no_form" row per month keeps it visible.
                     problems.append(f"org {org.id} {year}: form {FORM_TRANSACTIONS} not found")
+                    months += [{"org_id": org.id, "report_month": f"{year}-{month:02d}", "status": "no_form"}
+                               for month in range(1, (last_month or {}).get(year, 12) + 1)]
+                    log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: маягт {FORM_TRANSACTIONS} нийтлээгүй")
                     continue
                 counts = Counter()
                 year_records = []

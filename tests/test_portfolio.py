@@ -75,3 +75,10 @@ def test_empty_report_is_not_a_missing_month(load_transactions):
                         "2025 онд Шүтээн уул ХХК-д хэдэн төгрөг?")
     assert "10,000,000.00 төгрөг" in result.text  # August report missing: a late payment
     assert any("Дараах сарын тайлан санд алга: 2025-08" in c for c in result.caveats)
+
+
+def test_org_without_the_form_is_named_as_a_gap(load_transactions):
+    months = [(42217, f"2025-{m:02d}", "no_form") for m in range(1, 13)]
+    result = answer_sql(load_transactions(ROWS, orgs=ORGS, months=months), "transactions",
+                        "Улсын филармони 2025 онд хэдэн төгрөг зарцуулсан бэ?")
+    assert any("Дараах сарын тайлан санд алга: 2025-01" in c for c in result.caveats)

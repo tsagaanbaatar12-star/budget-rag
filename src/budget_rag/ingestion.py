@@ -345,7 +345,7 @@ def _load_report_months(connection: sqlite3.Connection, path: Path) -> list[dict
 
 def _reported_by_org(month_rows: list[dict], records: list[dict]) -> dict[int, set[str]]:
     """Same rule as db.reported_months, before the rows are in the database."""
-    source = ([(int(r["org_id"]), r["report_month"]) for r in month_rows if r["status"] != "missing"]
+    source = ([(int(r["org_id"]), r["report_month"]) for r in month_rows if r["status"] in ("submitted", "empty")]
               if month_rows else [(r["org_id"], r["report_month"]) for r in records])
     result: dict[int, set[str]] = {}
     for org_id, month in source:
