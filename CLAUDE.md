@@ -36,6 +36,7 @@ get approval before architectural changes.
 | Database | Local SQLite file (`data/index/budget_rag.sqlite3`); Supabase only if shared writes are needed | Read-only public data; no server to maintain |
 | UI (later) | Streamlit only, 3 tabs: Chat, Overview, Review | Pure Python, student-friendly |
 | Git | `data/` not versioned, except `data/glossary/`; `eval/` CSVs are versioned | Raw data is large; hand-reviewed files must not be lost |
+| Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
 
