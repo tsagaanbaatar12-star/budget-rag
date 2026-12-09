@@ -226,3 +226,19 @@ def test_excess_from_the_payment_account_names_that_account(load_transactions):
     assert item.excess_100th_mnt == 160_000_000 * 100 and item.needs_review
     [line] = [l for l in describe(item) if l.startswith("Тайлагнасан гүйлгээ")]
     assert "…34410 төлбөрийн данснаас төлсөн" in line and "сэжиг" not in line
+
+
+def test_payment_larger_than_the_whole_yearly_budget_is_named_and_kept_out_of_the_ml(load_transactions):
+    # The real case: a sport department with a 2.2bn yearly budget "paid" 96.2bn, code 122005, no description.
+    from budget_rag.anomaly import load_transactions as ml_rows
+    from budget_rag.sql_answers import answer_sql
+
+    execution = [execution_row(42217, 2023, 1, "210101", "2220000000", name="НИЙТ ЗАРЛАГА")]
+    rows = [tx("2023-06", "96196160600.00", "БТСУХороо", org_id=42217, econ_code="122005"),
+            tx("2023-06", "20000000.00", "Түрээслүүлэгч ХХК", row_no="2", org_id=42217)]
+    connection = load_transactions(rows, orgs=ORGS, execution=execution)
+    assert list(ml_rows(connection)["amount_100th_mnt"]) == [20_000_000 * 100]
+    result = answer_sql(connection, "transactions", "2023 онд нийт хэдэн төгрөг зарцуулсан бэ?")
+    [note] = [c for c in result.caveats if c.startswith("⚠ Дүн буруу бичигдсэн байж болзошгүй")]
+    assert "96,196,160,600.00" in note and "2,220,000,000.00" in note and "20,000,000.00 төгрөг байна" in note
+    assert "сэжиг" not in note

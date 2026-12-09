@@ -22,6 +22,7 @@ from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.preprocessing import StandardScaler
 
+from .completeness import larger_than_budget
 from .db import reported_months
 from .months import missing_months_before
 from .shilendans import MINISTRY_ID
@@ -52,6 +53,9 @@ def load_transactions(connection: sqlite3.Connection) -> pd.DataFrame:
         "FROM transactions WHERE amount_error = 0 AND non_spending = '' ORDER BY csv_row",
         connection,
     )
+    # A payment larger than the payer's whole yearly budget is probably a typing error (owner, 2026-12-09:
+    # possibly wrong data stays out of the ML).
+    df = df[~df["csv_row"].isin(larger_than_budget(connection))].reset_index(drop=True)
     df["amount_mnt"] = df["amount_100th_mnt"] / 100
     # Reports missing right before each row's month, for that paying org (report_months table:
     # an "empty" report is not missing). Explains repeats that are late payments.

@@ -258,6 +258,20 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"⚠ {len(errors)} гүйлгээний дүн эх сурвалждаа алдаатай бичигдсэн (яамны багцын 2026 оны нийт "
             f"төсөв 510,969.7 сая төгрөгөөс их тул боломжгүй), нийлбэрт оруулаагүй: {listed}."
         )
+    from .completeness import larger_than_budget  # form 1590: each payer's whole yearly budget
+
+    over_budget = larger_than_budget(connection)
+    doubtful = [row for row in matched if int(row["csv_row"]) in over_budget]
+    if doubtful:
+        doubtful_total = sum(int(row["amount_100th_mnt"]) for row in doubtful)
+        listed = "; ".join(
+            f"CSV мөр {row['csv_row']}: {_format_mnt(row['amount_100th_mnt'])} ({row['org_name']}; тэр оны бүх "
+            f"төсөв {_format_mnt(over_budget[int(row['csv_row'])])}; {row['source_url']})" for row in doubtful[:5])
+        caveats.append(
+            f"⚠ Дүн буруу бичигдсэн байж болзошгүй: {len(doubtful)} гүйлгээ төлсөн байгууллагынхаа тухайн оны бүх "
+            f"төсвөөс (маягт 1590) их — {listed}. Нийлбэрт оруулсан; эдгээрийг хасвал нийт дүн "
+            f"{_format_mnt(total - doubtful_total)} байна."
+        )
     biggest = max(matched, key=lambda row: int(row["amount_100th_mnt"]))
     if len(matched) >= 10 and total and int(biggest["amount_100th_mnt"]) * 4 > total:
         share = 100 * int(biggest["amount_100th_mnt"]) // total  # rounded down: 99.9% must not read "100%"

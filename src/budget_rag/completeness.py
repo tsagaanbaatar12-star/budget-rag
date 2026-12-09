@@ -206,6 +206,42 @@ def _is_salary(code: str) -> bool:
     return code.startswith(SALARY_PREFIXES)
 
 
+def yearly_budget(connection: sqlite3.Connection) -> dict[tuple[int, int], int]:
+    """Each organization's whole budget for a year (form 1590, all its accounts): per account the larger
+    of the approved and the spent "НИЙТ ЗАРЛАГА", or of its detail lines when the account has no total."""
+    totals: dict[tuple[int, int, str], int] = {}
+    details: dict[tuple[int, int, str], int] = defaultdict(int)
+    for org, year, account, code, name, approved, executed, is_detail in connection.execute(
+        "SELECT org_id, year, account, econ_code, econ_name, approved_year_100th_mnt, executed_100th_mnt, "
+        "is_detail FROM budget_execution"
+    ):
+        key = (int(org), int(year), account)
+        if (name or "").strip().upper() == "НИЙТ ЗАРЛАГА":
+            totals[key] = max(totals.get(key, 0), int(approved), int(executed))
+        elif is_detail and (code or "")[:1] in ("2", "3"):  # expenses and capital spending
+            details[key] += max(int(approved), int(executed), 0)
+    budget: dict[tuple[int, int], int] = defaultdict(int)
+    for key in set(totals) | set(details):
+        budget[key[:2]] += totals.get(key) or details.get(key, 0)
+    return dict(budget)
+
+
+def larger_than_budget(connection: sqlite3.Connection) -> dict[int, int]:
+    """csv_row -> the payer's whole yearly budget, for payments larger than that budget (form 1590).
+    One payment cannot be more than everything the organization had that year, so a typing error at
+    the source is the likely cause (e.g. 96.2bn from a sport department with a 2.2bn budget). Not
+    proven: such rows stay in the data, are named in answers and are kept out of the ML."""
+    budget = yearly_budget(connection)
+    found = {}
+    for csv_row, org, month, amount in connection.execute(
+        "SELECT csv_row, org_id, report_month, amount_100th_mnt FROM transactions WHERE amount_error = 0"
+    ):
+        limit = budget.get((int(org), int(month[:4]))) if str(org).isdigit() else None
+        if limit and int(amount) > limit:
+            found[int(csv_row)] = limit
+    return found
+
+
 def org_years(connection: sqlite3.Connection, year: int | None = None, org_id: int | None = None) -> list[OrgYear]:
     """One OrgYear per organization and year that has execution data or transaction reports."""
     names = dict(connection.execute("SELECT org_id, org_name FROM organizations"))
