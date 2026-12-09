@@ -89,6 +89,17 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     period = f"{year} оны" if year else f"{available[0]} – {available[-1]} хугацааны"
     recipient, payer = _match_parties(connection, question)
     rank_question = re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
+    # No "who got the least" ranking: only payments over 5M must be reported, so most recipients of small
+    # amounts are not in the data; the smallest reported ones (tens of thousands of tögrög) were reported
+    # voluntarily by a few organizations, and ranking them would mislead.
+    if re.search(r"хамгийн\s+бага", question, re.I) and not re.search(r"хамгийн\s+их", question, re.I) \
+            and not recipient:
+        return SqlResult(
+            "Энэ талаарх мэдээлэл одоогийн санд алга. Шилэн дансанд зөвхөн 5 сая төгрөгөөс дээш төлбөрийг заавал "
+            "тайлагнадаг тул бага дүн хүлээн авсан хүлээн авагчдын ихэнх нь санд байхгүй; тайлагнасан хамгийн бага "
+            "дүнгээр эрэмбэлбэл буруу дүгнэлт гарна.",
+            (str(TRANSACTION_FILE),),
+        )
     # "Which recipient got the most?" mentions "хүлээн авагч" but names nobody.
     if _has_named_recipient(question) and not recipient and not payer and not rank_question:
         return SqlResult(
@@ -167,7 +178,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC LIMIT 10",
             params,
         ).fetchall()
-        lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10 (давхардсан байж болзошгүй мөрийг хассан):"]
+        paid_by = f"төлөгч: {payer[1]}; " if payer else ""  # "яамнаас ..." ranks only that payer's payments
+        lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10 ({paid_by}давхардсан байж болзошгүй мөрийг хассан):"]
         lines.extend(
             f"{i}. {row['recipient_canonical']}{' (яамны багцын байгууллага)' if row['internal'] else ''}"
             f" — {_format_mnt(row['amount'])} ({row['n']} мөр)" + _marks(row["csv_rows"], doubtful, financing, loans)

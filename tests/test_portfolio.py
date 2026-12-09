@@ -56,6 +56,23 @@ def test_ranking_labels_portfolio_recipients(load_transactions):
     assert "Биеийн тамир, спортын улсын хороо (яамны багцын байгууллага)" in result.text
 
 
+def test_ranking_by_one_payer_names_the_payer_in_its_heading(load_transactions):
+    result = ask(load_transactions, "2025 онд яамнаас хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?")
+    lines = result.text.splitlines()
+    assert "төлөгч: Соёл, спорт, аялал жуулчлал, залуучуудын яам;" in lines[0]
+    assert lines[1].startswith("1. Биеийн тамир, спортын улсын хороо")
+    assert "Шүтээн уул" not in result.text  # paid by the committee and the philharmonic, not the ministry
+
+
+def test_least_money_ranking_is_refused_not_answered_with_the_largest(load_transactions):
+    # Regression: "хамгийн бага" returned the top-10 largest list. Payments under 5M need not be
+    # reported, so the smallest recipients are mostly missing: say so instead of ranking.
+    result = ask(load_transactions, "2025 онд хамгийн бага мөнгө хүлээн авсан хүлээн авагч хэн бэ?")
+    assert result.text.startswith("Энэ талаарх мэдээлэл одоогийн санд алга")
+    assert "5 сая төгрөгөөс дээш" in result.text
+    assert "Сангийн яам" not in result.text
+
+
 def test_same_payment_by_two_orgs_is_not_a_duplicate(load_transactions):
     rows = [tx("2025-04", "5000000.00", "Шүтээн уул ХХК", duplicate=True, org_id=33429),
             tx("2025-04", "5000000.00", "Шүтээн уул ХХК", duplicate=True, org_id=42217)]
