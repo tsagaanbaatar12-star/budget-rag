@@ -44,6 +44,8 @@ get approval before architectural changes.
 | Late payment after an "empty" month (2026-12-09) | A repeated payment also counts as late when the month before was reported "empty" but the payment is regular (same org, recipient, amount > 5M in ≥ 3 months) | The ministry's 2024-08 report is "empty" yet its monthly rents were paid twice on 2024-09-11 |
 | Possibly wrong data (2026-12-09) | **Answers report data as published and say when it may be wrong**: every published amount is summed, incl. impossible ones (`amount_error`) and spending larger than the payer's whole yearly budget (form 1590, all accounts); `completeness.doubtful_amounts` names them, and the line under the headline gives the total without them. **The ML learns only from unbiased rows** (`anomaly.excluded_rows`, printed by `anomalies --evaluate`): doubtful amounts, non-spending, code 122005 (financing received), bounced/mistaken payments ("нэр данс зөрүү", "НДЗ", "андуурсан"), blank dates, blank recipients | Owner's rule: the assistant stays true to the source; biased rows would teach the model wrong "normal". Real cases: Bayankhongor sport dept 2023 "paid" 96.2bn (budget 2.2bn; code 122005, no description), Zavkhan sport dept heating 5.5bn (budget 1.2bn), Arkhangai 14.7 and 5.8 quadrillion ₮ |
 | Maybe not spending (2026-12-10) | Code 122005 rows (`ingestion.is_financing_received`) and repayable loans (`ingestion.is_repayable_loan`: "эргэн/эргэж төлөгдөх … зээл", not "нөхцөлгүй") stay in totals as published; a line under the headline says what they may be and gives the total without them ("Дээрх бүгдийг хасвал …" when there are several kinds), a caveat lists them, rankings mark them. Loans stay in the ML (a real, unusual payment); 122005 rows do not | Owner: keep them counted. Evidence: form 1590 lists 122005 among revenue and grants, and 23 of the 37 rows name Сангийн яам / Төрийн сан as recipient ("8-р сарын санхүүжилт"). The film fund's 1bn to ХААН банк says "эргэн төлөгдөх хөнгөлөлттэй зээл" — a loan through a bank, not a grant to people (the owner first read it as a grant; told) |
+| National budget (2026-12-10) | Mongolia's state budget (улсын төсөв) is parsed from the saved legalinfo page of the budget law (`budget_law.py` → `national_budget`): articles 3 (revenue by ТЕЗ and collecting agency), 4, 5, 6.1 (spending by ТЕЗ), 6.2, 7, 8, both versions (анх баталсан / тодотгосон). Questions with "улсын төсөв" get totals, the ministry's share of article 7 and, when asked, every ТЕЗ sorted or who collects revenue; the law in force by default, "анх" → first enacted, the other version shown beside each total | Owner asked for national context (total, the ministry's share, main revenue sources). The portfolio scope stays: the national figures are context, not analysed further. Article 7 is the law's own total; each row and 7 = 6.1 + 6.2 − 5 are checked when parsing |
+| Bill vs enacted law (2026-12-10) | The ministry's 456,810.9M (current 308,869.8, capital 147,941.1) is the amendment **bill** submitted 2026-08-20 (d.parliament.mn "Өргөн мэдүүлэгдсэн төслүүд"), labelled `тодотголын төсөл`; the enacted amended law (legalinfo, 2026-10-16) says 457,548.4 (308,756.8 / 148,791.6) = `тодотгосон хууль`. Answers name the bill next to the law | Found by comparing with the law text; the old "850.5M gap" to the investment annex was the bill's gap — the enacted capital equals the annex |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -59,6 +61,7 @@ src/budget_rag/
                   month status (submitted / empty / missing / no_form), cleaning + privacy;
                   form 1590 budget execution (`collect-execution`)
   completeness.py reporting completeness: form 1590 execution vs. form 1116 payments, review list
+  budget_law.py   state budget law page (legalinfo) → national figures per version, with checks
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
   anomaly.py      unusual-transaction ML: excluded_rows (biased rows), features, Isolation Forest + LOF,
                   injection recall, reasons
@@ -104,7 +107,8 @@ python -m pytest
 - [ ] Phase 3 — Streamlit Chat + Overview tabs
 - [~] Phase 4 — done: form 1116 for the whole portfolio (88 orgs, 2023-01..2026-11, 18,456 rows; the
       ministry's rows match its own earlier file exactly); month statuses; form 1590 execution and the
-      reporting-completeness list. Still to do: 2024/2025 budget laws, citizens' budget
+      reporting-completeness list; the 2026 state budget law (national totals, ТЕЗ shares, revenue
+      collectors). Still to do: 2024/2025 budget laws, citizens' budget (revenue by tax type)
 - [~] Phase 5 — done: Isolation Forest (main) + LOF, 20 injected anomalies; ministry only (447 rows)
       Recall@20 70.0%; whole portfolio on unbiased rows only (17,873 rows, 583 left out) 36.0% vs 18.0%
       sorting by amount (chance 0.1%; runs vary ±10 points); manual top-10 reviews in docs/ml_anomaly.md. Still to do: per-payer features
@@ -157,6 +161,13 @@ python -m pytest
   "…34410" payments (22.6bn) count for the "…34010" budget account; other look-alike payment accounts
   (43.2bn) are not merged. Completeness list: 99 of 352 org-years (docs/data_collection.md).
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.
+- State budget law (2026 only, `data/.../laws/2026_tosviin_tuhai_huuli_legalinfo.html`): amended
+  expenditure 23,950,824.8M (first enacted 22,885,159.5M), the ministry 1.91% (2.23%). Article 7 =
+  6.1 + 6.2 − 5 holds to 0.2M in the amended law but is 5,799.2M off in the first-enacted text although
+  every row adds up (answers name it). Article 3's sum is 378.0bn above article 4's balanced revenue —
+  unexplained. No revenue by tax type (not in the law); not the consolidated budget (local budgets,
+  social and health insurance funds have their own laws). The RAG chunk LAW-05-T006 ("2026 оны
+  төсвийн тодотголын хүснэгт", dated 2026-10-16) is really the 2026-08-20 bill — not fixed in the corpus.
 - Procurement ceilings (verified 2026-12-09, Government resolution No. 02 of 2024-01-03, under
   procurement law art. 10.12; unit million MNT): direct purchase ≤ 20 for goods/works/services;
   comparison ≤ 100 goods, 150 works, 100 services. They apply to a purchase's budgeted cost, not to

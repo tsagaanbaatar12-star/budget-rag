@@ -475,6 +475,8 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     status_filter = "тодотгосон хууль"
     if re.search(r"анх|эхний\s+батал", question, re.I):
         status_filter = "анх баталсан хууль"
+    elif re.search(r"өргөн\s+мэдүүл|тодотголын\s+төсөл", question, re.I):
+        status_filter = "тодотголын төсөл"  # the amendment bill as submitted, not the enacted law
     elif re.search(r"хязгаар", question, re.I):
         status_filter = "төсвийн хязгаар"
     elif re.search(r"хавсралт|хэлэлцүүлэг", question, re.I):
@@ -505,9 +507,20 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
         )
     caveats: list[str] = []
     if status_filter == "тодотголын хөрөнгө оруулалтын хавсралт":
-        caveats.append("Энэ хавсралт 2026-10-06-ны хэлэлцүүлгийн хувилбар бөгөөд 2026-10-16-нд баталсан тодотгосон хуулийн дүнтэй 850.5 сая төгрөгийн зөрүү тэмдэглэгдсэн.")
+        caveats.append("Энэ хавсралт 2026-10-06-ны хэлэлцүүлгийн хувилбар; яамны багцын 2026 оны санхүүжилт нь "
+                       "2026-10-16-нд баталсан тодотгосон хуулийн хөрөнгийн зардалтай таарна.")
     else:
         caveats.append("Энэ дүн Төсвийн ерөнхийлөн захирагчийн нэгтгэсэн багц бөгөөд зөвхөн яамны төв аппаратаар хязгаарлагдахгүй.")
+    if status_filter == "тодотгосон хууль":  # until 2026-12-10 our data called the bill's figures the law's
+        bill = connection.execute(
+            f"SELECT measure, amount_100th_mnt, as_of FROM budget_facts WHERE fiscal_year = ? AND status = ? "
+            f"AND measure IN ({placeholders}) ORDER BY source_row", [year, "тодотголын төсөл", *measures],
+        ).fetchall()
+        if bill:
+            caveats.append(
+                f"Харьцуулбал: {bill[0]['as_of']}-нд УИХ-д өргөн мэдүүлсэн тодотголын төсөлд "
+                + "; ".join(f"{row['measure']} {_format_million(row['amount_100th_mnt'])}" for row in bill)
+                + " байсан. Энэ нь батлагдсан хууль биш; дээрх дүн хүчин төгөлдөр хуулийнх.")
     if status_filter == "төсвийн хязгаар":
         caveats.append("Төсвийн хязгаар нь батлагдсан төсвийн гүйцэтгэл эсвэл батлагдсан төсвийн дүн биш.")
     return SqlResult("\n".join(lines), _citations(rows, BUDGET_FILE, row_label="source_row"), tuple(caveats))
@@ -561,9 +574,136 @@ def _investment_answer(connection: sqlite3.Connection, question: str) -> SqlResu
     )
 
 
+MINISTER = "Соёл, спорт, аялал жуулчлал, залуучуудын сайд"  # the ministry's budget governor in the law
+_REVENUE_QUESTION = re.compile(r"орлог|бүрдүүл|татвар|төвлөрүүл", re.IGNORECASE)
+_SPENDING_QUESTION = re.compile(r"хувь|эзл|хуваари|яам|сайд|хамгийн|эрэмб|\bаль\b|зарцуул|соёл|спорт|аялал|залуучу",
+                                re.IGNORECASE)
+
+
+def _percent(part: int, whole: int) -> str:
+    return f"{Decimal(part) * 100 / Decimal(whole):.2f}%"
+
+
+def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """Mongolia's state budget from the budget law: totals, every ТЕЗ's spending, who collects revenue.
+
+    The law in force (amended) by default, the first-enacted law when the question says "анх";
+    the other version's figure is shown next to each total (CLAUDE.md rule 5).
+    """
+    from .budget_law import AMENDED, ORIGINAL, LAWS_DIR
+
+    years = [row[0] for row in connection.execute("SELECT DISTINCT fiscal_year FROM national_budget ORDER BY 1")]
+    if not years:
+        return SqlResult("Улсын төсвийн хуулийн мэдээлэл одоогийн санд алга.", (str(LAWS_DIR),))
+    year_match = _YEAR.search(question)
+    year = int(year_match.group(1)) if year_match else years[-1]
+    if year not in years:
+        return SqlResult(f"{year} оны улсын төсвийн хуулийн мэдээлэл одоогийн санд алга. Санд "
+                         f"{', '.join(map(str, years))} оных бий.", (str(LAWS_DIR),))
+    versions = {row["status"]: row["as_of"] for row in connection.execute(
+        "SELECT DISTINCT status, as_of FROM national_budget WHERE fiscal_year = ?", (year,))}
+    wants_original = re.search(r"анх|эхний\s+батал", question, re.I)
+    status = ORIGINAL if wants_original or AMENDED not in versions else AMENDED
+    other = next((s for s in versions if s != status), None)
+
+    def rows(article: str, version: str = status, level: int = 0) -> list[sqlite3.Row]:
+        return connection.execute(
+            "SELECT row_no, governor, item, level, amount_100th_mnt, source_url FROM national_budget "
+            "WHERE fiscal_year = ? AND status = ? AND article = ? AND level <= ? ORDER BY row_no, rowid",
+            (year, version, article, level)).fetchall()
+
+    def single(article: str, version: str = status) -> int:
+        return int(rows(article, version)[0]["amount_100th_mnt"])
+
+    def in_other(article: str) -> str:
+        return f" ({other}, {versions[other]}: {_format_million(single(article, other))})" if other else ""
+
+    expenditure, revenue = single("7"), single("4")
+    law = f"Монгол Улсын {year} оны төсвийн тухай хууль"
+    lines = [
+        f"{law} — {status} ({versions[status]}), улсын төсөв:",
+        f"- Төсвийн зарлага (7-р зүйл): {_format_million(expenditure)}{in_other('7')}",
+        f"- Төсвийн тэнцвэржүүлсэн орлого (4-р зүйл): {_format_million(revenue)}{in_other('4')}",
+        f"- Хөрөнгө оруулалт (8-р зүйл): {_format_million(single('8'))}{in_other('8')}",
+        f"- Тэнцвэржүүлсэн орлого зарлагаас {_format_million(expenditure - revenue)}өөр бага (4 ба 7-р зүйлийн зөрүү)."
+        if expenditure > revenue else
+        f"- Тэнцвэржүүлсэн орлого зарлагаас {_format_million(revenue - expenditure)}өөр их (4 ба 7-р зүйлийн зөрүү).",
+    ]
+    spending = sorted(rows("6.1"), key=lambda row: -int(row["amount_100th_mnt"]))
+    ministry = next((row for row in spending if row["governor"] == MINISTER), None)
+    if ministry:
+        rank = spending.index(ministry) + 1
+        line = (f"{MINISTER}ын багц: {_format_million(ministry['amount_100th_mnt'])} — 7-р зүйлийн нийт "
+                f"зарлагын {_percent(ministry['amount_100th_mnt'], expenditure)} ({len(spending)} ТЕЗ-ийн дунд {rank}-р байр)")
+        before = next((r for r in rows("6.1", other) if r["governor"] == MINISTER), None) if other else None
+        if before:
+            line += (f"; {other} ({versions[other]}): {_format_million(before['amount_100th_mnt'])} — "
+                     f"{_percent(before['amount_100th_mnt'], single('7', other))}")
+        lines.append(line + ".")
+    cited = {"4", "7", "8", "6.1"}
+    caveats = [
+        "Энэ бол улсын төсөв. Орон нутгийн төсөв, Нийгмийн даатгалын сан, Эрүүл мэндийн даатгалын сангийн төсвийг "
+        "тусад нь баталдаг тул нэгдсэн төсөв биш. Яамны багцад харьяа байгууллагууд нь орно.",
+    ]
+
+    if _REVENUE_QUESTION.search(question):
+        collected = rows("3", level=2)  # each ТЕЗ total, then its parts in the law's order
+        totals = sorted((row for row in collected if row["level"] == 0), key=lambda row: -int(row["amount_100th_mnt"]))
+        collected_total = sum(int(row["amount_100th_mnt"]) for row in totals)
+        lines.append(f"Орлого төвлөрүүлэх төсвийн ерөнхийлөн захирагч ба байгууллага (3-р зүйл, нийт "
+                     f"{_format_million(collected_total)}):")
+        for i, total in enumerate(totals, 1):
+            parts: list[str] = []
+            for row in collected:
+                if row["row_no"] != total["row_no"] or row["level"] == 0:
+                    continue
+                amount = f"{row['item']} {_format_million(row['amount_100th_mnt'])}"
+                if row["level"] == 2 and parts:  # "үүнээс ..." belongs to the part before it
+                    parts[-1] += f" ({amount})"
+                else:
+                    parts.append(amount)
+            lines.append(f"{i}. {total['governor']} — {_format_million(total['amount_100th_mnt'])} "
+                         f"({_percent(total['amount_100th_mnt'], collected_total)})"
+                         + (f": {'; '.join(parts)}" if parts else ""))
+        cited.add("3")
+        if collected_total != revenue:
+            caveats.append(f"3-р зүйлийн нийлбэр ({_format_million(collected_total)}) 4-р зүйлийн тэнцвэржүүлсэн "
+                           f"орлогоос {_format_million(abs(collected_total - revenue))}өөр "
+                           f"{'их' if collected_total > revenue else 'бага'}; хуульд энэ зөрүүг тайлбарлаагүй.")
+        caveats.append("Орлогын татварын төрлөөрх задаргаа (НӨАТ, ААНОАТ, ХХОАТ, роялти г.м.) хуульд байхгүй тул "
+                       "одоогийн санд алга; хууль зөвхөн аль байгууллага төвлөрүүлэхийг заадаг.")
+    elif _SPENDING_QUESTION.search(question):
+        lines.append("Төсвийн ерөнхийлөн захирагчаар (6.1-р зүйл), 7-р зүйлийн нийт зарлагад эзлэх хувиар:")
+        lines.extend(
+            f"{i}. {row['governor']} — {_format_million(row['amount_100th_mnt'])} "
+            f"({_percent(row['amount_100th_mnt'], expenditure)})" + (" ← яамны багц" if row is ministry else "")
+            for i, row in enumerate(spending, 1)
+        )
+        principal, lending = sum(int(r["amount_100th_mnt"]) for r in rows("5")), sum(
+            int(r["amount_100th_mnt"]) for r in rows("6.2"))
+        listed = sum(int(row["amount_100th_mnt"]) for row in spending)
+        caveats.append(f"ТЕЗ-үүдийн дүнд өрийн үндсэн төлбөр (5-р зүйл, {_format_million(principal)}) орсон, эргэн "
+                       f"төлөгдөх санхүүжилт (6.2, {_format_million(lending)}) ороогүй тул хувиудын нийлбэр "
+                       f"{_percent(listed, expenditure)} байна.")
+        gap = listed + lending - principal - expenditure
+        if abs(gap) > 100_000_000:  # 1.0 million MNT in hundredths: more than the law's rounding
+            caveats.append(f"Энэ хувилбарт ({status}, {versions[status]}) 6.1 + 6.2 − 5-р зүйлийн нийлбэр 7-р зүйлийн "
+                           f"дүнгээс {_format_million(abs(gap))}өөр зөрж байна; мөр бүр өөрийн хэсгүүдтэйгээ таарч байгаа "
+                           f"тул хуулийн нийтлэгдсэн эх бичвэрт байгаа зөрүү байж болзошгүй.")
+        cited |= {"5", "6.2"}
+    url = rows("7")[0]["source_url"]
+    articles = ", ".join(sorted(cited, key=lambda a: float(a)))
+    sources = [f"[{law} — {status} ({versions[status]}), {articles}-р зүйл]({url})"]
+    if other:
+        sources.append(f"[{law} — {other} ({versions[other]}), 4, 6.1, 7, 8-р зүйл]({url})")
+    return SqlResult("\n".join(lines), tuple(sources), tuple(caveats))
+
+
 def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> SqlResult:
     if dataset == "transactions":
         return _transaction_answer(connection, question)
+    if dataset == "national":
+        return _national_answer(connection, question)
     if dataset == "budget":
         return _budget_answer(connection, question)
     if dataset == "investment":

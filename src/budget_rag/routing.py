@@ -33,6 +33,10 @@ _RECEIVED_MONEY = re.compile(r"мөнг\w*\s+(?:хүлээн\s+|хүлээж\s+)
 _RANKING = re.compile(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", re.IGNORECASE)
 # "төсв" covers inflected forms where ө drops: төсвийн, төсвөөс, төсвөө (but not "төсөл" = project).
 _BUDGET = re.compile(r"төсөв|төсв|урсгал\s+зардал|батлагдсан\s+хуули", re.IGNORECASE)
+# Mongolia's state budget as a whole ("Монгол Улсын 2026 оны нийт төсөв", "улсын төсвийн орлого"), not the
+# ministry's. Answered from the budget law (national_budget), also for "who" questions without a number.
+_NATIONAL = re.compile(r"улсын\s+(?:\d{4}\s+оны\s+)?(?:нийт\s+|нэгдсэн\s+)?төс(?:ө|в)", re.IGNORECASE)
+_PROJECT = re.compile(r"төсл|УТ\s*\d", re.IGNORECASE)  # investment projects stay with the investment table
 _INVESTMENT = re.compile(r"хөрөнгө\s+оруулалт|төслийн\s+код|төслийн\s+өртөг|хөрөнгө\s+оруулалтын\s+төсөл", re.IGNORECASE)
 _DOCUMENT_SCOPE = re.compile(r"аудит|тайлан|журам|хууль|баримт|нэр\s+томьёо|шилэн\s+данс", re.IGNORECASE)
 
@@ -54,11 +58,15 @@ def route_question(question: str) -> Route:
     aggregate = bool(_AGGREGATION.search(question))
     explanation = bool(_EXPLANATION.search(question))
     document_scope = bool(_DOCUMENT_SCOPE.search(question))
+    national = bool(_NATIONAL.search(question)) and not _PROJECT.search(question)
 
-    if not numeric and not aggregate:
+    # "Улсын төсвийн гол бүрдүүлэгч хэн бэ?" names no number, but the law's tables answer it.
+    if not numeric and not aggregate and not (national and not explanation):
         return Route("rag", reason="Нэр томьёо, журам эсвэл баримтын агуулга хайна.")
     if transaction:
         dataset = "transactions"
+    elif national:
+        dataset = "national"
     elif budget and not investment:
         dataset = "budget"
     elif investment:
@@ -73,7 +81,10 @@ def route_question(question: str) -> Route:
         )
     if dataset is None:
         return Route("rag", reason="Нэг баримтад дурдсан тоог эх сурвалжаас хайна.")
-    if dataset != "transactions" and re.search(r"дундаж|average|эрэмб|rank|хамгийн\s+(их|бага)", question, re.I):
+    no_template = r"дундаж|average|эрэмб|rank|хамгийн\s+(их|бага)"
+    if dataset == "national":  # every ТЕЗ is listed sorted, so "хамгийн их / бага" is answered; an average is not
+        no_template = r"дундаж|average"
+    if dataset != "transactions" and re.search(no_template, question, re.I):
         return Route("unsupported_sql", reason="Дундаж/эрэмбийн энэ асуултад тохирох бүрэн бүтэцтэй хүснэгт алга.")
     if explanation or (document_scope and not aggregate):
         return Route("mixed", dataset=dataset, reason="Тоог SQL-ээр, тайлбарыг баримтын хайлтаар хариулна.")

@@ -1,0 +1,188 @@
+"""Mongolia's state budget from the budget law page (budget_law.py -> national_budget -> answers).
+
+The page below is a tiny imitation of the legalinfo.mn page: two tabs ("Эрх зүйн акт" = the law in
+force, "Анхны эх" = as first enacted) and the real page's quirks — amounts printed before their
+labels, a label wrapped into two paragraphs, "үүнээс ..." lines. Amounts are in million MNT.
+"""
+import csv
+
+import pytest
+
+from budget_rag import budget_law, ingestion
+from budget_rag.budget_law import AMENDED, ORIGINAL, parse_law
+from budget_rag.db import connect
+from budget_rag.routing import route_question
+from budget_rag.sql_answers import MINISTER, answer_sql
+
+URL = "https://legalinfo.mn/mn/detail?lawId=1"
+AMENDMENT_NOTE = "<p>/Энэ зүйлд 2026 оны 10 дугаар сарын 16-ны өдрийн хуулиар өөрчлөлт оруулсан./</p>"
+
+
+def _table(rows: list[list[str]]) -> str:
+    header = "<tr><td><p>Д/д</p></td><td><p>Төсвийн ерөнхийлөн захирагч</p></td><td><p>Дүн</p><p>/сая төгрөгөөр/</p></td></tr>"
+    body = "".join(f"<tr><td><p>{i}</p></td>" + "".join(f"<td><p>{text}</p></td>" for text in row) + "</tr>"
+                   for i, row in enumerate(rows, 1))
+    return f"<table>{header}{body}</table>"
+
+
+def _version(ministry: tuple[str, str, str], expenditure: str, note: str = "",
+             education: tuple[str, str, str] = ("700,000.0", "600,000.0", "100,000.0")) -> str:
+    """One tab. ministry / education = (total, current, capital) in article 6.1."""
+    def p(text: str) -> str:
+        return f"<p>{text}</p>"
+
+    return "".join([
+        p("МОНГОЛ УЛСЫН ХУУЛЬ"), p("2025 оны 11 сарын 12 өдөр"),
+        p("3 дугаар зүйл.Монгол Улсын төсөвт доор дурдсан хэмжээтэй орлогыг төвлөрүүлнэ:"),
+        _table([["Сангийн сайд", "1,000,000.0", "Татварын ерөнхий газар", "600,000.0",
+                 "үүнээс:Төсвийн тогтворжуулалтын санд", "50,000.0", "Гаалийн ерөнхий газар", "400,000.0"],
+                [MINISTER, "1,000.0", "Харьяа төсөвт байгууллагын өөрийн", "орлого", "1,000.0"]]),
+        p("4 дүгээр зүйл.Монгол Улсын төсөвт төвлөрүүлэх төсвийн тэнцвэржүүлсэн орлого 900,000.0 сая төгрөг байна."),
+        note,
+        p("5 дугаар зүйл.Төсвийн ерөнхийлөн захирагч доор дурдсан хэмжээтэй эргэн төлөх үндсэн төлбөрийг төлнө:"),
+        _table([["Сангийн сайд", "100,000.0"]]),
+        p("6 дугаар зүйл.Монгол Улсын төсвөөс төсвийг зарцуулна:"),
+        p("6.1.Төсвийн ерөнхийлөн захирагчийн зарцуулах зардал доор дурдсан хэмжээтэй байна:"),
+        _table([["Боловсролын сайд", education[0], "Урсгал зардал", education[1], "Хөрөнгийн зардал", education[2]],
+                [MINISTER, *ministry, "Урсгал зардал", "Хөрөнгийн зардал"],  # amounts first, like the real page
+                ["Сангийн сайд", "300,000.0", "Урсгал зардал", "300,000.0",
+                 "үүнээс: Зээлийн хүүгийн төлбөрт", "100,000.0"]]),
+        p("6.2.Эргэн төлөгдөх нөхцөлтэйгөөр доор дурдсан хэмжээтэй санхүүжилтийг олгоно:"),
+        _table([["Боловсролын сайд", "20,000.0"]]),
+        p(f"7 дугаар зүйл.Монгол Улсын төсвөөс зарцуулах төсвийн зарлагын хэмжээ {expenditure} сая төгрөг байна."),
+        p("8 дугаар зүйл.Хөрөнгө оруулалтын төсөл, арга хэмжээг 120,000.0 сая төгрөгөөр санхүүжүүлнэ."),
+        p("9 дүгээр зүйл.Бусад."),
+    ])
+
+
+def law_page(*, amended: bool = True, original_expenditure: str = "980,000.0", **original) -> str:
+    """6.1 + 6.2 - 5 = 7: original 1,060,000 + 20,000 - 100,000 = 980,000; amended 970,000."""
+    first = _version(("60,000.0", "40,000.0", "20,000.0"), original_expenditure, **original)
+    in_force = _version(("50,000.0", "35,000.0", "15,000.0"), "970,000.0", AMENDMENT_NOTE) if amended else first
+    return ('<ul><li><a href="#t1" class="nav-link" data-toggle="tab">Эрх зүйн акт</a></li>'
+            '<li><a href="#t2" class="nav-link" data-toggle="tab">Анхны эх</a></li></ul>'
+            f'<div class="tab-pane" id="t1">{in_force}</div><div class="tab-pane" id="t2">{first}</div>')
+
+
+def parse(tmp_path, page: str):
+    path = tmp_path / "law.html"
+    path.write_text(page, encoding="utf-8")
+    return parse_law(path, 2026, URL)
+
+
+@pytest.fixture
+def national(tmp_path, monkeypatch):
+    """page -> open SQLite connection with the national_budget table loaded through ingestion."""
+
+    def _load(page: str | None = None):
+        path = tmp_path / "law.html"
+        path.write_text(page or law_page(), encoding="utf-8")
+        monkeypatch.setattr(budget_law, "BUDGET_LAWS", {2026: (path, URL)})
+        connection = connect(tmp_path / "index.sqlite3", rebuild_if_outdated=True)
+        with connection:
+            ingestion._load_national_budget(connection)
+        return connection
+
+    return _load
+
+
+def ask(connection, question: str):
+    route = route_question(question)
+    assert route.dataset == "national", route
+    return answer_sql(connection, "national", question)
+
+
+# --- parsing ---
+
+def test_both_versions_are_read_with_their_dates(tmp_path):
+    rows = parse(tmp_path, law_page())
+    expenditure = {(r.status, r.as_of): r.amount_million for r in rows if r.article == "7"}
+    assert expenditure == {(ORIGINAL, "2025-11-12"): 980000, (AMENDED, "2026-10-16"): 970000}
+
+
+def test_quirky_rows_are_paired_and_nested(tmp_path):
+    rows = [r for r in parse(tmp_path, law_page()) if r.status == AMENDED]
+    ministry = {r.item: r.amount_million for r in rows if r.article == "6.1" and r.governor == MINISTER}
+    # amounts printed before their labels still pair in order
+    assert ministry == {"": 50000, "Урсгал зардал": 35000, "Хөрөнгийн зардал": 15000}
+    revenue = [(r.item, r.level) for r in rows if r.article == "3"]
+    assert ("үүнээс: Төсвийн тогтворжуулалтын санд", 2) in revenue  # normalized, part of the part above
+    assert ("Харьяа төсөвт байгууллагын өөрийн орлого", 1) in revenue  # label wrapped into two paragraphs
+
+
+def test_parts_that_do_not_add_up_stop_the_parse(tmp_path):
+    with pytest.raises(ValueError, match="хэсгүүдийн нийлбэр"):
+        parse(tmp_path, law_page(education=("700,000.0", "600,000.0", "50,000.0")))
+
+
+def test_a_misread_table_stops_the_parse(tmp_path):
+    # article 7 far from 6.1 + 6.2 - 5: a row was lost or doubled
+    with pytest.raises(ValueError, match="буруу уншигдсан"):
+        parse(tmp_path, law_page(original_expenditure="500,000.0"))
+
+
+def test_law_never_amended_has_only_the_original(tmp_path):
+    rows = parse(tmp_path, law_page(amended=False))
+    assert {r.status for r in rows} == {ORIGINAL}
+
+
+# --- answers ---
+
+def test_national_total_shows_both_versions_and_the_ministry_share(national):
+    result = ask(national(), "Монгол Улсын 2026 оны нийт төсөв хэд вэ?")
+    assert "тодотгосон хууль (2026-10-16)" in result.text
+    assert "Төсвийн зарлага (7-р зүйл): 970,000.0 сая төгрөг (анх баталсан хууль, 2025-11-12: 980,000.0" in result.text
+    assert "зарлагаас 70,000.0 сая төгрөгөөр бага" in result.text
+    # 50,000 / 970,000 and 60,000 / 980,000, computed by code
+    assert "50,000.0 сая төгрөг — 7-р зүйлийн нийт зарлагын 5.15%" in result.text
+    assert "6.12%" in result.text
+    assert URL in result.source_lines[0]
+    assert any("нэгдсэн төсөв биш" in caveat for caveat in result.caveats)
+
+
+def test_share_question_lists_every_governor_sorted(national):
+    result = ask(national(), "2026 онд улсын төсвийн хэдэн хувийг Соёл, спорт, аялал жуулчлал, залуучуудын яаманд хуваарилсан бэ?")
+    lines = result.text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("Төсвийн ерөнхийлөн захирагчаар"))
+    assert lines[start + 1] == "1. Боловсролын сайд — 700,000.0 сая төгрөг (72.16%)"
+    assert lines[start + 3].endswith("(5.15%) ← яамны багц")
+    assert any("хувиудын нийлбэр 108.25%" in caveat for caveat in result.caveats)  # 1,050,000 / 970,000
+
+
+def test_original_version_names_its_unexplained_gap(national):
+    # 1,060,000 + 20,000 - 100,000 = 980,000, but article 7 says 979,950: small, so published as is and named
+    connection = national(law_page(original_expenditure="979,950.0"))
+    result = ask(connection, "Анх баталсан улсын төсвийн хэдэн хувийг яамд хуваарилсан бэ?")
+    assert result.text.startswith("Монгол Улсын 2026 оны төсвийн тухай хууль — анх баталсан хууль")
+    assert any("50.0 сая төгрөгөөр зөрж" in caveat for caveat in result.caveats)
+
+
+def test_who_collects_revenue(national):
+    result = ask(national(), "Улсын төсвийн орлогыг хамгийн их бүрдүүлдэг нь хэн бэ?")
+    assert ("1. Сангийн сайд — 1,000,000.0 сая төгрөг (99.90%): Татварын ерөнхий газар 600,000.0 сая төгрөг "
+            "(үүнээс: Төсвийн тогтворжуулалтын санд 50,000.0 сая төгрөг); Гаалийн ерөнхий газар 400,000.0") in result.text
+    assert any("4-р зүйлийн тэнцвэржүүлсэн орлогоос 101,000.0 сая төгрөгөөр их" in caveat for caveat in result.caveats)
+    assert any("татварын төрлөөрх задаргаа" in caveat for caveat in result.caveats)
+
+
+def test_year_without_a_law_is_not_guessed(national):
+    result = ask(national(), "Монгол Улсын 2024 оны нийт төсөв хэд вэ?")
+    assert result.text.startswith("2024 оны улсын төсвийн хуулийн мэдээлэл одоогийн санд алга")
+
+
+def test_ministry_budget_names_the_bill_next_to_the_enacted_law(tmp_path, monkeypatch):
+    # Regression: the amendment bill's 456,810.9 was stored as the enacted "тодотгосон хууль".
+    path = tmp_path / "budget.csv"
+    fields = ["status", "agency", "year", "measure", "amount_mnt_million", "source_url", "as_of", "note"]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerow(dict(zip(fields, ["тодотголын төсөл", "Яам", "2026", "нийт зардал", "456810.9", "u1", "2026-08-20", ""])))
+        writer.writerow(dict(zip(fields, ["тодотгосон хууль", "Яам", "2026", "нийт зардал", "457548.4", "u2", "2026-10-16", ""])))
+    monkeypatch.setattr(ingestion, "BUDGET_FACTS", path)
+    connection = connect(tmp_path / "index.sqlite3", rebuild_if_outdated=True)
+    with connection:
+        ingestion._load_budget_facts(connection)
+    result = answer_sql(connection, "budget", "2026 онд төсөв хэд вэ?")
+    assert "тодотгосон хууль / нийт зардал: 457,548.4 сая төгрөг" in result.text
+    assert any("өргөн мэдүүлсэн тодотголын төсөлд нийт зардал 456,810.9" in caveat for caveat in result.caveats)

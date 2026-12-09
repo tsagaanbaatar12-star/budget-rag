@@ -15,7 +15,7 @@ from .config import DATA_ROOT, GLOSSARY_PATH, TRANSACTIONS_PATH, Settings
 from .db import connect
 from .embeddings import create_embedder
 from .glossary import load_glossary
-from . import recipients
+from . import budget_law, recipients
 from .recipients import base_key, canonical_recipient, loose_key, name_key
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .months import shift_month
@@ -598,6 +598,29 @@ def mark_duplicates(records: list[dict], reported: dict[int, set[str]] | None = 
                 record["duplicate_of"] = first["csv_row"]
 
 
+def _load_national_budget(connection: sqlite3.Connection) -> tuple[int, bool]:
+    """Every saved State Budget Law page (budget_law.BUDGET_LAWS); a year whose page is missing is skipped."""
+    present = {year: (path, url) for year, (path, url) in budget_law.BUDGET_LAWS.items() if path.is_file()}
+    digest = hashlib.sha256(" ".join(f"{year}:{_sha256(path)}" for year, (path, _) in sorted(present.items()))
+                            .encode()).hexdigest()
+    if not _needs_sync(connection, "national_budget", digest):
+        return connection.execute("SELECT COUNT(*) FROM national_budget").fetchone()[0], False
+    rows = [
+        (r.fiscal_year, r.status, r.as_of, r.article, r.row_no, r.governor, r.item, r.level,
+         _amount_hundredths(str(r.amount_million), million=True), r.source_url)
+        for year, (path, url) in sorted(present.items())
+        for r in budget_law.parse_law(path, year, url)
+    ]
+    connection.execute("DELETE FROM national_budget")
+    connection.executemany(
+        "INSERT INTO national_budget(fiscal_year, status, as_of, article, row_no, governor, item, level, "
+        "amount_100th_mnt, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    _mark_sync(connection, "national_budget", digest)
+    return len(rows), True
+
+
 def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:
     digest = _sha256(INVESTMENTS)
     if not _needs_sync(connection, "investments", digest):
@@ -642,6 +665,7 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
                 "corpus": _load_corpus(connection, settings, limit),
                 "glossary": _load_glossary(connection, settings),
                 "budget_facts": _load_budget_facts(connection),
+                "national_budget": _load_national_budget(connection),
                 "transactions": _load_transactions(connection),
                 "budget_execution": _load_execution(connection),
                 "investments": _load_investments(connection),

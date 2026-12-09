@@ -25,6 +25,14 @@ from conftest import tx
         # Budget allocations per organization are not payments: still refused.
         ("2024 онд хамгийн их төсөв хүлээн авсан байгууллага аль вэ?", "unsupported_sql", None),
         ("2024 онд хамгийн их санхүүжилт хүлээн авсан байгууллага аль вэ?", "unsupported_sql", None),
+        # Mongolia's state budget -> the budget law table. Regression: answered with the ministry's figure.
+        ("Монгол Улсын 2026 оны нийт төсөв хэд вэ?", "sql", "national"),
+        ("Улсын төсвийн орлогыг хамгийн их бүрдүүлдэг нь хэн бэ?", "sql", "national"),
+        ("Улсын төсвийн гол бүрдүүлэгчид хэн бэ?", "sql", "national"),  # no number word, still the table
+        ("Улсын төсвийн дундаж зарлага хэд вэ?", "unsupported_sql", None),
+        ("Улсын төсөв гэж юу вэ?", "rag", None),
+        # Payments still win: a balance return to the state budget is a transaction.
+        ("2025 онд улсын төсөвт хэдэн төгрөгийн үлдэгдэл төвлөрүүлсэн бэ?", "sql", "transactions"),
     ],
 )
 def test_route_question(question, kind, dataset):
