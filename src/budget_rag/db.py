@@ -98,6 +98,17 @@ CREATE TABLE IF NOT EXISTS national_budget (  -- Монгол Улсын төс�
     amount_100th_mnt INTEGER NOT NULL,
     source_url TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS national_revenue (  -- нэгдсэн төсвийн орлого төрлөөр, ҮСХ (national_revenue.py)
+    period TEXT NOT NULL,                  -- "YYYY-MM": actual revenue from January to that month (гүйцэтгэл)
+    code TEXT NOT NULL,                    -- NSO category code
+    item TEXT NOT NULL,                    -- e.g. "Нэмэгдсэн өртгийн албан татвар"
+    parent_code TEXT NOT NULL,             -- the category it is part of; '' for the grand total
+    level INTEGER NOT NULL,                -- 0 total, 1 funds/balanced, 2 tax/non-tax/capital/grants, 3 tax type, 4 part
+    amount_100th_mnt INTEGER NOT NULL,
+    updated TEXT NOT NULL,                 -- when the NSO last updated the table
+    source_url TEXT NOT NULL,
+    PRIMARY KEY (period, code)
+);
 CREATE TABLE IF NOT EXISTS investments (
     id INTEGER PRIMARY KEY,
     csv_row INTEGER NOT NULL,
@@ -127,7 +138,7 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connection:

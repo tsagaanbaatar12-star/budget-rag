@@ -15,7 +15,7 @@ from .config import DATA_ROOT, GLOSSARY_PATH, TRANSACTIONS_PATH, Settings
 from .db import connect
 from .embeddings import create_embedder
 from .glossary import load_glossary
-from . import budget_law, recipients
+from . import budget_law, national_revenue, recipients
 from .recipients import base_key, canonical_recipient, loose_key, name_key
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .months import shift_month
@@ -621,6 +621,27 @@ def _load_national_budget(connection: sqlite3.Connection) -> tuple[int, bool]:
     return len(rows), True
 
 
+def _load_national_revenue(connection: sqlite3.Connection) -> tuple[int, bool]:
+    """Revenue by type from the saved NSO table (collect-revenue); nothing when it was never collected."""
+    path = national_revenue.SAVED_FILE
+    digest = _sha256(path) if path.is_file() else "missing"
+    if not _needs_sync(connection, "national_revenue", digest):
+        return connection.execute("SELECT COUNT(*) FROM national_revenue").fetchone()[0], False
+    rows = [
+        (r.period, r.code, r.item, r.parent_code, r.level, _amount_hundredths(str(r.amount_million), million=True),
+         r.updated, national_revenue.PAGE_URL)
+        for r in (national_revenue.parse(path) if path.is_file() else [])
+    ]
+    connection.execute("DELETE FROM national_revenue")
+    connection.executemany(
+        "INSERT INTO national_revenue(period, code, item, parent_code, level, amount_100th_mnt, updated, source_url) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    _mark_sync(connection, "national_revenue", digest)
+    return len(rows), True
+
+
 def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:
     digest = _sha256(INVESTMENTS)
     if not _needs_sync(connection, "investments", digest):
@@ -666,6 +687,7 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
                 "glossary": _load_glossary(connection, settings),
                 "budget_facts": _load_budget_facts(connection),
                 "national_budget": _load_national_budget(connection),
+                "national_revenue": _load_national_revenue(connection),
                 "transactions": _load_transactions(connection),
                 "budget_execution": _load_execution(connection),
                 "investments": _load_investments(connection),

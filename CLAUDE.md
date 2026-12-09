@@ -46,6 +46,7 @@ get approval before architectural changes.
 | Maybe not spending (2026-12-10) | Code 122005 rows (`ingestion.is_financing_received`) and repayable loans (`ingestion.is_repayable_loan`: "эргэн/эргэж төлөгдөх … зээл", not "нөхцөлгүй") stay in totals as published; a line under the headline says what they may be and gives the total without them ("Дээрх бүгдийг хасвал …" when there are several kinds), a caveat lists them, rankings mark them. Loans stay in the ML (a real, unusual payment); 122005 rows do not | Owner: keep them counted. Evidence: form 1590 lists 122005 among revenue and grants, and 23 of the 37 rows name Сангийн яам / Төрийн сан as recipient ("8-р сарын санхүүжилт"). The film fund's 1bn to ХААН банк says "эргэн төлөгдөх хөнгөлөлттэй зээл" — a loan through a bank, not a grant to people (the owner first read it as a grant; told) |
 | National budget (2026-12-10) | Mongolia's state budget (улсын төсөв) is parsed from the saved legalinfo page of the budget law (`budget_law.py` → `national_budget`): articles 3 (revenue by ТЕЗ and collecting agency), 4, 5, 6.1 (spending by ТЕЗ), 6.2, 7, 8, both versions (анх баталсан / тодотгосон). Questions with "улсын төсөв" get totals, the ministry's share of article 7 and, when asked, every ТЕЗ sorted or who collects revenue; the law in force by default, "анх" → first enacted, the other version shown beside each total | Owner asked for national context (total, the ministry's share, main revenue sources). The portfolio scope stays: the national figures are context, not analysed further. Article 7 is the law's own total; each row and 7 = 6.1 + 6.2 − 5 are checked when parsing |
 | Bill vs enacted law (2026-12-10) | The ministry's 456,810.9M (current 308,869.8, capital 147,941.1) is the amendment **bill** submitted 2026-08-20 (d.parliament.mn "Өргөн мэдүүлэгдсэн төслүүд"), labelled `тодотголын төсөл`; the enacted amended law (legalinfo, 2026-10-16) says 457,548.4 (308,756.8 / 148,791.6) = `тодотгосон хууль`. Answers name the bill next to the law | Found by comparing with the law text; the old "850.5M gap" to the investment annex was the bill's gap — the enacted capital equals the annex |
+| Revenue by tax type (2026-12-10) | The law has no tax-type breakdown, so revenue by type comes from the NSO table DT_NSO_0800_002V1 (data.1212.mn API, Ministry of Finance data; `national_revenue.py`, `collect-revenue` → `national_revenue`): year-to-date actual revenue per month since 2023. A national revenue question shows the law's collectors (state budget, plan) and, apart, the latest month of that year by type (consolidated budget, гүйцэтгэл) — never added together; parts that do not add up are named | MoF's own monthly reports stop at 2025-10 and are PDFs; the NSO API is official, machine-readable and current (2026-10). No 2026 plan by tax type was found (only rounded bill figures in the fiscal council's opinion) — answers say so |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -62,6 +63,7 @@ src/budget_rag/
                   form 1590 budget execution (`collect-execution`)
   completeness.py reporting completeness: form 1590 execution vs. form 1116 payments, review list
   budget_law.py   state budget law page (legalinfo) → national figures per version, with checks
+  national_revenue.py  NSO table DT_NSO_0800_002V1: consolidated budget revenue by type (`collect-revenue`)
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
   anomaly.py      unusual-transaction ML: excluded_rows (biased rows), features, Isolation Forest + LOF,
                   injection recall, reasons
@@ -70,7 +72,8 @@ src/budget_rag/
   retrieval.py    dense + lexical hybrid search over evidence_chunks
   generation.py   optional OpenAI/Gemini phrasing, evidence-only prompt
   answer.py       glue: route → SQL and/or RAG → formatted answer
-  cli.py          `collect`, `collect-execution`, `ingest`, `ask`, `chat`, `anomalies`, `completeness`
+  cli.py          `collect`, `collect-execution`, `collect-revenue`, `ingest`, `ask`, `chat`, `anomalies`,
+                  `completeness`
 tests/            pytest; tests must not depend on data/ (not in git)
 docs/ml_anomaly.md  ML method, results, manual top-10 review (Mongolian)
 docs/data_collection.md  how Shilendans data is fetched, cleaned, validated; register conflicts
@@ -95,6 +98,7 @@ PYTHONPATH=src python -m budget_rag ask "..."
 PYTHONPATH=src python -m budget_rag anomalies [--top 10] [--evaluate]
 PYTHONPATH=src python -m budget_rag collect-execution   # form 1590, newest report per org-year
 PYTHONPATH=src python -m budget_rag completeness [--year 2025] [--top 15]
+PYTHONPATH=src python -m budget_rag collect-revenue     # NSO revenue by tax type (2 requests), then ingest
 python -m pytest
 ```
 
@@ -108,7 +112,8 @@ python -m pytest
 - [~] Phase 4 — done: form 1116 for the whole portfolio (88 orgs, 2023-01..2026-11, 18,456 rows; the
       ministry's rows match its own earlier file exactly); month statuses; form 1590 execution and the
       reporting-completeness list; the 2026 state budget law (national totals, ТЕЗ shares, revenue
-      collectors). Still to do: 2024/2025 budget laws, citizens' budget (revenue by tax type)
+      collectors); consolidated revenue by tax type (NSO, actual, 2023-01..2026-10). Still to do:
+      2024/2025 budget laws, a planned (approved) revenue by tax type
 - [~] Phase 5 — done: Isolation Forest (main) + LOF, 20 injected anomalies; ministry only (447 rows)
       Recall@20 70.0%; whole portfolio on unbiased rows only (17,873 rows, 583 left out) 36.0% vs 18.0%
       sorting by amount (chance 0.1%; runs vary ±10 points); manual top-10 reviews in docs/ml_anomaly.md. Still to do: per-payer features
@@ -165,9 +170,19 @@ python -m pytest
   expenditure 23,950,824.8M (first enacted 22,885,159.5M), the ministry 1.91% (2.23%). Article 7 =
   6.1 + 6.2 − 5 holds to 0.2M in the amended law but is 5,799.2M off in the first-enacted text although
   every row adds up (answers name it). Article 3's sum is 378.0bn above article 4's balanced revenue —
-  unexplained. No revenue by tax type (not in the law); not the consolidated budget (local budgets,
-  social and health insurance funds have their own laws). The RAG chunk LAW-05-T006 ("2026 оны
-  төсвийн тодотголын хүснэгт", dated 2026-10-16) is really the 2026-08-20 bill — not fixed in the corpus.
+  unexplained. The law has no revenue by tax type (see the NSO table below); not the consolidated
+  budget (local budgets, social and health insurance funds have their own laws). The RAG chunk
+  LAW-05-T006 ("2026 оны төсвийн тодотголын хүснэгт", dated 2026-10-16) is really the 2026-08-20 bill —
+  not fixed in the corpus.
+- Revenue by tax type (NSO DT_NSO_0800_002V1, saved as `data/.../national_revenue/nso_DT_NSO_0800_002V1.json`):
+  consolidated budget, actual, year-to-date, million MNT, 2023-01..2026-10. 2026-10: total 29.7 trillion
+  (3.8 of it to the Future Heritage, Stabilization and Savings funds, outside balanced revenue), tax 23.9
+  trillion: income taxes 31.7%, VAT 23.7%, social insurance 21.8%, royalties 6.7%, import duty 6.7%. The
+  named tax types add up to less than "Татварын орлого" by 325.2bn (2025-12) and 380.1bn (2026-10) — not
+  broken down in the table; in 2024-12 "Татварын бус орлого" is 474.9bn above its only part and that
+  amount is not in balanced revenue. Answers name these gaps. Social insurance contributions count as tax
+  revenue in this table but go to the social insurance fund. Other downloads in that folder (MoF bill
+  note 2026-08, fiscal council opinions, a 2025-05 MoF report) are reference only, not parsed.
 - Procurement ceilings (verified 2026-12-09, Government resolution No. 02 of 2024-01-03, under
   procurement law art. 10.12; unit million MNT): direct purchase ≤ 20 for goods/works/services;
   comparison ≤ 100 goods, 150 works, 100 services. They apply to a purchase's budgeted cost, not to

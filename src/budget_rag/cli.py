@@ -42,6 +42,8 @@ def _parser() -> argparse.ArgumentParser:
                                help="Шилэн данснаас төсвийн гүйцэтгэл (маягт 1590) татах (кэштэй, 1 хүсэлт/сек)")
     execution.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага")
     execution.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
+    sub.add_parser("collect-revenue",
+                   help="ҮСХ-ноос нэгдсэн төсвийн орлогыг татварын төрлөөр татах (2 хүсэлт)")
     return parser
 
 
@@ -164,6 +166,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "collect-execution":
             _collect_execution(args.org, args.years)
+            return 0
+        if args.command == "collect-revenue":
+            from .national_revenue import collect, parse
+
+            path = collect()
+            periods = sorted({row.period for row in parse(path)})
+            print(f"{path}: {periods[0]}..{periods[-1]} ({len(periods)} сар, өссөн дүнгээр). Дараа нь `ingest`.")
             return 0
         if args.command == "ingest":
             outcomes = ingest_all(args.index, settings, limit=args.limit)

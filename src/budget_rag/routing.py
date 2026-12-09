@@ -37,6 +37,13 @@ _BUDGET = re.compile(r"төсөв|төсв|урсгал\s+зардал|батл�
 # ministry's. Answered from the budget law (national_budget), also for "who" questions without a number.
 _NATIONAL = re.compile(r"улсын\s+(?:\d{4}\s+оны\s+)?(?:нийт\s+|нэгдсэн\s+)?төс(?:ө|в)", re.IGNORECASE)
 _PROJECT = re.compile(r"төсл|УТ\s*\d", re.IGNORECASE)  # investment projects stay with the investment table
+# Revenue of a tax type ("НӨАТ-аас хэд орсон", "роялтийн орлого"): answered with the national revenue by type.
+# "төлбөр" in "нөөц ашигласны төлбөр" must not send it to the payment table.
+_TAX_REVENUE = re.compile(
+    r"татварын\s+орлог|нэмэгдсэн\s+өртгийн|НӨАТ|ААНОАТ|ХХОАТ|орлогын\s+албан\s+татвар|роялти"
+    r"|нөөц\s+ашигласны\s+төлбөр|гаалийн\s+(?:албан\s+)?татвар|онцгой\s+албан\s+татвар",
+    re.IGNORECASE,
+)
 _INVESTMENT = re.compile(r"хөрөнгө\s+оруулалт|төслийн\s+код|төслийн\s+өртөг|хөрөнгө\s+оруулалтын\s+төсөл", re.IGNORECASE)
 _DOCUMENT_SCOPE = re.compile(r"аудит|тайлан|журам|хууль|баримт|нэр\s+томьёо|шилэн\s+данс", re.IGNORECASE)
 
@@ -51,14 +58,15 @@ class Route:
 def route_question(question: str) -> Route:
     """Route known numeric domains to fixed SQL templates; never accept SQL from the model."""
     received_ranking = bool(_RANKING.search(question) and _RECEIVED_MONEY.search(question))
-    transaction = bool(_TRANSACTION.search(question)) or received_ranking
+    tax_revenue = bool(_TAX_REVENUE.search(question))
+    transaction = (bool(_TRANSACTION.search(question)) and not tax_revenue) or received_ranking
     budget = bool(_BUDGET.search(question))
     investment = bool(_INVESTMENT.search(question))
     numeric = bool(_NUMBER_REQUEST.search(question))
     aggregate = bool(_AGGREGATION.search(question))
     explanation = bool(_EXPLANATION.search(question))
     document_scope = bool(_DOCUMENT_SCOPE.search(question))
-    national = bool(_NATIONAL.search(question)) and not _PROJECT.search(question)
+    national = bool(_NATIONAL.search(question) or tax_revenue) and not _PROJECT.search(question)
 
     # "Улсын төсвийн гол бүрдүүлэгч хэн бэ?" names no number, but the law's tables answer it.
     if not numeric and not aggregate and not (national and not explanation):
