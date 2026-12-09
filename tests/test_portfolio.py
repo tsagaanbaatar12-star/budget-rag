@@ -84,13 +84,15 @@ def test_org_without_the_form_is_named_as_a_gap(load_transactions):
     assert any("Дараах сарын тайлан санд алга: 2025-01" in c for c in result.caveats)
 
 
-def test_impossible_amount_is_shown_but_never_summed(load_transactions):
+def test_impossible_amount_is_summed_as_published_and_warned_about(load_transactions):
     # Seen at the source: "14742197014742196" — more than the whole portfolio's yearly budget.
+    # Owner (2026-12-09): answers report the data as published and say it may be wrong.
     rows = ROWS + [tx("2025-05", "14742197014742196.00", "Шүтээн уул ХХК", org_id=42217)]
     result = answer_sql(load_transactions(rows, orgs=ORGS), "transactions",
                         "2025 онд Шүтээн уул ХХК-д хэдэн төгрөг шилжүүлсэн бэ?")
-    assert "70,000,000.00 төгрөг" in result.text
-    assert any("1 гүйлгээний дүн эх сурвалждаа алдаатай" in c and "14,742,197,014,742,196.00" in c
+    assert "14,742,197,084,742,196.00 төгрөг" in result.text          # 70M + the published amount
+    assert "хасвал нийт дүн 70,000,000.00 төгрөг" in result.text
+    assert any("14,742,197,014,742,196.00" in c and "2026 оны нийт төсөв 510,969.7 сая ₮-өөс их" in c
                for c in result.caveats)
 
 

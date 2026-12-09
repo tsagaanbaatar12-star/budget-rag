@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass
 
 import numpy as np
@@ -22,10 +23,10 @@ from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.preprocessing import StandardScaler
 
-from .completeness import larger_than_budget
+from .completeness import doubtful_amounts
 from .db import reported_months
 from .months import missing_months_before
-from .shilendans import MINISTRY_ID
+from .shilendans import BLANK_RECIPIENT, MINISTRY_ID
 
 FEATURES = [
     "log_amount",              # log10 of the amount: 5M and 50M differ by 1, not by 45M
@@ -44,18 +45,53 @@ MONTH_END_DAYS = 5
 
 # ---------------------------------------------------------------- data + features
 
+# Rows the ML does not learn from (owner, 2026-12-09: train only on unbiased data; answers still
+# show these rows as published). Checked in this order; a row gets the first reason that fits.
+EXCLUSION_REASONS = {
+    "doubtful_amount": "дүн алдаатай байж болзошгүй (боломжгүй, эсвэл байгууллагын жилийн бүх төсвөөс их)",
+    "non_spending": "зарлага биш (үлдэгдэл буцаалт, өөрийн данс хооронд шилжүүлэг, орлого төвлөрүүлэлт)",
+    "financing_received": "хүлээн авсан санхүүжилт (код 122005 \"төсвөөс санхүүжих\") — төлбөр биш бололтой",
+    "bounced_or_mistaken": "буцсан, андуурсан гүйлгээ (\"нэр данс зөрүү\", \"НДЗ\", \"андуурсан\") — буцаалт, "
+                           "эсвэл өмнөх төлбөрийг дахин хийсэн",
+    "date_blank": "огноо бичээгүй — огнооны шинж (сарын эцэс, жилийн эцэс) худал болно",
+    "recipient_blank": "хүлээн авагч бичээгүй — хүлээн авагчийн шинж худал болно",
+}
+_BOUNCED_OR_MISTAKEN = re.compile(r"нэр\s*,?\s*данс\s*(?:ны\s+)?зөр|\bндз|андуур", re.IGNORECASE)
+
+
+def excluded_rows(connection: sqlite3.Connection) -> dict[int, str]:
+    """csv_row -> the EXCLUSION_REASONS key of a row the ML must not learn from."""
+    found = {row: "doubtful_amount" for row in doubtful_amounts(connection)}
+    for csv_row, kind, date_blank, recipient, code, name, description in connection.execute(
+        "SELECT csv_row, non_spending, date_blank, recipient_name, econ_code, econ_name, transaction_description "
+        "FROM transactions"
+    ):
+        if int(csv_row) in found:
+            continue
+        code, name = code or "", (name or "").lower()
+        if kind:
+            found[int(csv_row)] = "non_spending"
+        elif "122005" in code or "122005" in name or "төсвөөс санхүүжих" in name:
+            found[int(csv_row)] = "financing_received"
+        elif _BOUNCED_OR_MISTAKEN.search(description or ""):
+            found[int(csv_row)] = "bounced_or_mistaken"
+        elif date_blank:
+            found[int(csv_row)] = "date_blank"
+        elif recipient == BLANK_RECIPIENT:
+            found[int(csv_row)] = "recipient_blank"
+    return found
+
+
 def load_transactions(connection: sqlite3.Connection) -> pd.DataFrame:
-    """All transaction rows, including repeated payments (the ML should see them)."""
+    """Transaction rows the ML learns from: repeated payments included (the ML should see them),
+    rows in `excluded_rows` left out."""
     df = pd.read_sql_query(
         "SELECT csv_row, report_month, transaction_date, amount_100th_mnt, recipient_name, "
         "recipient_canonical, recipient_id, transaction_description, source_url, org_id, org_name "
-        # typing errors would dwarf everything; balance returns are not spending
-        "FROM transactions WHERE amount_error = 0 AND non_spending = '' ORDER BY csv_row",
+        "FROM transactions ORDER BY csv_row",
         connection,
     )
-    # A payment larger than the payer's whole yearly budget is probably a typing error (owner, 2026-12-09:
-    # possibly wrong data stays out of the ML).
-    df = df[~df["csv_row"].isin(larger_than_budget(connection))].reset_index(drop=True)
+    df = df[~df["csv_row"].isin(excluded_rows(connection))].reset_index(drop=True)
     df["amount_mnt"] = df["amount_100th_mnt"] / 100
     # Reports missing right before each row's month, for that paying org (report_months table:
     # an "empty" report is not missing). Explains repeats that are late payments.
@@ -283,6 +319,7 @@ def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 
     'largest amount first' and pure chance.
     """
     real = load_transactions(connection)
+    excluded = Counter(excluded_rows(connection).values())
     totals = {"isolation_forest": [], "lof": [], "largest_amount": []}
     by_type = {name: {kind: [] for kind in INJECTION_TYPES} for name in totals}
     for run in range(runs):
@@ -310,4 +347,5 @@ def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 
         "recall": {name: (float(np.mean(v)), float(np.std(v))) for name, v in totals.items()},
         "chance": per_type * len(INJECTION_TYPES) / n_rows,
         "by_type": {name: {kind: float(np.mean(v)) for kind, v in kinds.items()} for name, kinds in by_type.items()},
+        "excluded": dict(excluded),  # rows left out of the ML, by reason (EXCLUSION_REASONS)
     }

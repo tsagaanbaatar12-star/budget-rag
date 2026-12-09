@@ -102,12 +102,12 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if payer:
         scope_where += " AND org_id = ?"
         params.append(payer[0])
-    # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates)
-    # and impossible amounts (typing errors at the source, ingestion.IMPOSSIBLE_PAYMENT_100TH_MNT).
+    # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates).
+    # Amounts that may be wrong at the source are counted as published and named (owner, 2026-12-09).
     # Balance returns and transfers are not spending: counted only when the question asks about them.
     # `asked` is one of our own keys, so it is safe inside the SQL text.
     asked = next((kind for kind, pattern in _NON_SPENDING_QUESTIONS.items() if pattern.search(question)), "")
-    counted_where = scope_where + " AND duplicate_of IS NULL AND amount_error = 0"
+    counted_where = scope_where + " AND duplicate_of IS NULL"
     where = counted_where + f" AND non_spending = '{asked}'"
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
@@ -119,11 +119,6 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         f"SELECT csv_row, duplicate_of, amount_100th_mnt FROM transactions "
         f"WHERE {scope_where} AND duplicate_of IS NOT NULL AND non_spending = '{asked}' "
         f"ORDER BY csv_row",
-        params,
-    ).fetchall()
-    errors = connection.execute(
-        f"SELECT csv_row, amount_100th_mnt, org_name, source_url FROM transactions "
-        f"WHERE {scope_where} AND amount_error = 1 AND non_spending = '{asked}' ORDER BY csv_row",
         params,
     ).fetchall()
     if not matched:
@@ -139,6 +134,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
 
     total = sum(int(row["amount_100th_mnt"]) for row in matched)
     payers = {int(row["org_id"]) for row in matched}
+    from .completeness import doubtful_amounts  # impossible, or larger than the payer's yearly budget
+
+    doubtful = doubtful_amounts(connection)
+    flagged = [row for row in matched if int(row["csv_row"]) in doubtful]
+    flagged_total = sum(int(row["amount_100th_mnt"]) for row in flagged)
     month_mismatches = sum(int(row["date_month_mismatch"]) for row in matched)
     amount_question = re.search(r"дундаж|average", question, re.I)
     count_question = re.search(r"хэдэн\s+гүйлгээ|гүйлгээний\s+тоо|тоо\s+хэд", question, re.I)
@@ -156,7 +156,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     elif rank_question and not recipient:
         grouped = connection.execute(
             f"SELECT recipient_canonical, SUM(amount_100th_mnt) AS amount, COUNT(*) AS n, "
-            f"MAX(internal_transfer) AS internal "
+            f"MAX(internal_transfer) AS internal, GROUP_CONCAT(csv_row) AS csv_rows "
             f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC LIMIT 10",
             params,
         ).fetchall()
@@ -164,11 +164,20 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         lines.extend(
             f"{i}. {row['recipient_canonical']}{' (яамны багцын байгууллага)' if row['internal'] else ''}"
             f" — {_format_mnt(row['amount'])} ({row['n']} мөр)"
+            + (" ⚠ дүн алдаатай байж болзошгүй мөртэй"
+               if any(int(r) in doubtful for r in str(row["csv_rows"]).split(",")) else "")
             for i, row in enumerate(grouped, 1)
         )
         text = "\n".join(lines)
     else:
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
+    if flagged and not count_question and not (rank_question and not recipient):
+        # The published figure stays the headline; the figure without doubtful rows follows at once.
+        rest = len(matched) - len(flagged)
+        without = (f"дундаж {_format_mnt(Decimal(total - flagged_total) / rest)}" if amount_question and rest
+                   else f"нийт дүн {_format_mnt(total - flagged_total)}")
+        text += (f"\n⚠ Үүнд дүн нь алдаатай бичигдсэн байж болзошгүй {len(flagged)} гүйлгээ "
+                 f"({_format_mnt(flagged_total)}) Шилэн дансанд нийтэлснээр нь орсон; тэдгээрийг хасвал {without}.")
     if payer:
         text += f"\nТөлсөн байгууллага: {payer[1]}."
     elif len(payers) > 1 and not asked:
@@ -251,26 +260,14 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"харин {'; '.join(reasons)}. Тусдаа төлбөр гэж тооцов. "
             f"Хэрэв давхардал бол нийт дүн {_format_mnt(late_total)}өөр бага байна."
         )
-    if errors:
-        listed = "; ".join(f"CSV мөр {row['csv_row']}: {_format_mnt(row['amount_100th_mnt'])} ({row['org_name']}, "
-                           f"{row['source_url']})" for row in errors[:5])
-        caveats.append(
-            f"⚠ {len(errors)} гүйлгээний дүн эх сурвалждаа алдаатай бичигдсэн (яамны багцын 2026 оны нийт "
-            f"төсөв 510,969.7 сая төгрөгөөс их тул боломжгүй), нийлбэрт оруулаагүй: {listed}."
-        )
-    from .completeness import larger_than_budget  # form 1590: each payer's whole yearly budget
-
-    over_budget = larger_than_budget(connection)
-    doubtful = [row for row in matched if int(row["csv_row"]) in over_budget]
-    if doubtful:
-        doubtful_total = sum(int(row["amount_100th_mnt"]) for row in doubtful)
+    if flagged:
         listed = "; ".join(
-            f"CSV мөр {row['csv_row']}: {_format_mnt(row['amount_100th_mnt'])} ({row['org_name']}; тэр оны бүх "
-            f"төсөв {_format_mnt(over_budget[int(row['csv_row'])])}; {row['source_url']})" for row in doubtful[:5])
+            f"CSV мөр {row['csv_row']}: {_format_mnt(row['amount_100th_mnt'])} ({row['org_name']} — "
+            f"{doubtful[int(row['csv_row'])]}; {row['source_url']})" for row in flagged[:5])
+        more = f" … +{len(flagged) - 5}" if len(flagged) > 5 else ""
         caveats.append(
-            f"⚠ Дүн буруу бичигдсэн байж болзошгүй: {len(doubtful)} гүйлгээ төлсөн байгууллагынхаа тухайн оны бүх "
-            f"төсвөөс (маягт 1590) их — {listed}. Нийлбэрт оруулсан; эдгээрийг хасвал нийт дүн "
-            f"{_format_mnt(total - doubtful_total)} байна."
+            f"⚠ Дүн алдаатай бичигдсэн байж болзошгүй гүйлгээ (Шилэн дансанд нийтэлснээр нь тоолсон): {listed}{more}. "
+            f"Эх сурвалжийг шалгана уу; эдгээрийг хасвал нийт дүн {_format_mnt(total - flagged_total)}."
         )
     biggest = max(matched, key=lambda row: int(row["amount_100th_mnt"]))
     if len(matched) >= 10 and total and int(biggest["amount_100th_mnt"]) * 4 > total:

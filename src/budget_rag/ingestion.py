@@ -276,10 +276,20 @@ _BALANCE_RETURN = re.compile(
 )
 
 
-def is_balance_return(description: str, econ_code: str = "", econ_name: str = "") -> bool:
-    text = description.lower()
+# Typing variants of "төвлөрүүл" (to centralize) seen at the source.
+_CENTRALIZE_TYPOS = re.compile(r"төвөлрүүл|төврөрүүл|төлвөрүүл")
+
+
+def _normalized(text: str) -> str:
+    return _CENTRALIZE_TYPOS.sub("төвлөрүүл", (text or "").lower())
+
+
+def is_balance_return(description: str, econ_code: str = "", econ_name: str = "", recipient: str = "") -> bool:
+    text = _normalized(description)
     if "орлог" in text or "ахмадын сан" in text:
         return False
+    if "төвлөрүүл" in text and "төрийн сан" in (recipient or "").lower():
+        return True  # money centralized to the State Treasury: "Төрийн сан" — "төвлөрүүлэлт" on 12-31
     return bool(_BALANCE_RETURN.search(text)) or econ_code == "261090" or "261090" in econ_name \
         or "төвлөрүүлэх шилжүүлэг" in econ_name.lower()
 
@@ -296,18 +306,19 @@ _OWN_TRANSFER = re.compile(
 _REVENUE_TRANSFER = re.compile(
     r"орлог\w*\s+(?:\S+\s+){0,2}(?:төвлөрүүл|төвөлрүүл)"    # "Орлого төвлөрүүлэв", "Орлогоос 20% төвлөрүүлэв"
     r"|орлог(?:ыг|о)\s+шилжүүл"                            # "давсан орлогыг шилжүүлэв" (not "орлогоос урамшуулал")
-    r"|орлог\w*\s+хаа",                                   # "орлого хаав"
+    r"|орлог\w*\s+хаа"                                    # "орлого хаав"
+    r"|түрээс\w*\s+(?:\S+\s+){0,3}төвлөрүүл",              # "түрээсийн төлбөр 3% төвлөрүүлэлт" (rent collected)
     re.IGNORECASE,
 )
 
 
-def non_spending_kind(description: str, econ_code: str = "", econ_name: str = "") -> str:
+def non_spending_kind(description: str, econ_code: str = "", econ_name: str = "", recipient: str = "") -> str:
     """'' for spending, else the kind of payment that is not spending (owner decisions 2026-12-09).
     Money received by mistake ("буцсан орлого", "нэр данс зөрүү орлого", "НДЗ") stays as it is: the
     same words are used for paying it back to the sender and for moving it to the right own account."""
-    if is_balance_return(description, econ_code, econ_name):
+    if is_balance_return(description, econ_code, econ_name, recipient):
         return "balance_return"
-    text = description.lower().strip(" .")
+    text = _normalized(description).strip(" .")
     if re.search(r"зөрүү|ндз|буцсан", text):
         return ""
     if _OWN_TRANSFER.search(text) and "буца" not in text:
@@ -353,6 +364,7 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
             "source_url": row.get("source_url", ""),
             "duplicate_candidate": int(row.get("duplicate_candidate", "false").strip().lower() == "true"),
             "date_month_mismatch": int(row.get("report_month_date_mismatch", "false").strip().lower() == "true"),
+            "date_blank": int((row.get("date_blank") or "false").strip().lower() == "true"),
             # Only in the collected file; the 2025 pilot CSV leaves them empty.
             "econ_code": row.get("econ_code", "") or "",
             "econ_name": row.get("econ_name", "") or "",
@@ -370,10 +382,10 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
         # Recognised by name only: register numbers have typing errors at the source.
         record["internal_transfer"] = int(loose_key(record["recipient_canonical"]) in org_keys)
         # One payment larger than the whole portfolio's yearly budget cannot be right; the
-        # source has typing errors such as "14742197014742196". Kept and shown, never summed.
+        # source has typing errors such as "14742197014742196". Summed as published, always warned about.
         record["amount_error"] = int(record["amount_100th_mnt"] > IMPOSSIBLE_PAYMENT_100TH_MNT)
         record["non_spending"] = non_spending_kind(
-            record["transaction_description"], record["econ_code"], record["econ_name"])
+            record["transaction_description"], record["econ_code"], record["econ_name"], record["recipient_name"])
     empty = {}
     for row in month_rows:
         if row["status"] == "empty":

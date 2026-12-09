@@ -59,6 +59,7 @@ class Payment:
     recipient_id: str
     description: str
     source_url: str
+    doubtful: str = ""                    # why the amount may be wrong (doubtful_amounts), '' if not
 
 
 # A treasury account ending "34410" is the payment account of the budget account with the same
@@ -96,6 +97,7 @@ class OrgYear:
     execution_ok: bool = True             # False: a 1590 account's lines do not add up to its own total
     non_spending_100th_mnt: dict[str, int] = field(default_factory=dict)  # by kind; not in "reported"
     payment_accounts_100th_mnt: int = 0   # part of "reported" paid from a payment account (...34410)
+    doubtful_100th_mnt: int = 0           # part of "reported" whose amount may be wrong (doubtful_amounts)
 
     @property
     def share(self) -> float | None:
@@ -226,19 +228,25 @@ def yearly_budget(connection: sqlite3.Connection) -> dict[tuple[int, int], int]:
     return dict(budget)
 
 
-def larger_than_budget(connection: sqlite3.Connection) -> dict[int, int]:
-    """csv_row -> the payer's whole yearly budget, for payments larger than that budget (form 1590).
-    One payment cannot be more than everything the organization had that year, so a typing error at
-    the source is the likely cause (e.g. 96.2bn from a sport department with a 2.2bn budget). Not
-    proven: such rows stay in the data, are named in answers and are kept out of the ML."""
+PORTFOLIO_BUDGET_TEXT = "яамны багцын 2026 оны нийт төсөв 510,969.7 сая ₮"  # ingestion.IMPOSSIBLE_PAYMENT_100TH_MNT
+
+
+def doubtful_amounts(connection: sqlite3.Connection) -> dict[int, str]:
+    """csv_row -> why the published amount may be wrong (Mongolian), for
+    - impossible amounts (amount_error: more than the whole portfolio's 2026 budget), and
+    - payments larger than the payer's whole budget for that year (form 1590, all accounts): one payment
+      cannot be more than everything the organization had (e.g. 96.2bn from a 2.2bn sport department).
+    Owner (2026-12-09): answers keep such rows as published and say they may be wrong; the ML leaves them out."""
     budget = yearly_budget(connection)
     found = {}
-    for csv_row, org, month, amount in connection.execute(
-        "SELECT csv_row, org_id, report_month, amount_100th_mnt FROM transactions WHERE amount_error = 0"
+    for csv_row, org, month, amount, error, kind in connection.execute(
+        "SELECT csv_row, org_id, report_month, amount_100th_mnt, amount_error, non_spending FROM transactions"
     ):
         limit = budget.get((int(org), int(month[:4]))) if str(org).isdigit() else None
-        if limit and int(amount) > limit:
-            found[int(csv_row)] = limit
+        if error:
+            found[int(csv_row)] = f"{PORTFOLIO_BUDGET_TEXT}-өөс их"
+        elif limit and int(amount) > limit and not kind:  # a transfer can move money saved over years
+            found[int(csv_row)] = f"төлсөн байгууллагын тэр оны бүх төсөв {_million(limit)}-аас их"
     return found
 
 
@@ -277,10 +285,11 @@ def org_years(connection: sqlite3.Connection, year: int | None = None, org_id: i
     tx_where = where.replace("year = ?", "substr(report_month, 1, 4) = ?")
     tx_params = [str(p) if i == 0 and year is not None else p for i, p in enumerate(params)]
     not_spent: dict[tuple[int, int], dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for org, month, account, code, name, amount, recipient, recipient_id, description, url, kind in connection.execute(
-        f"SELECT org_id, report_month, payer_account, econ_code, econ_name, amount_100th_mnt, recipient_canonical, "
-        f"recipient_id, transaction_description, source_url, non_spending FROM transactions "
-        f"WHERE {tx_where} AND duplicate_of IS NULL AND amount_error = 0",
+    doubtful = doubtful_amounts(connection)  # kept as published, named in the review lines
+    for csv_row, org, month, account, code, name, amount, recipient, recipient_id, description, url, kind in connection.execute(
+        f"SELECT csv_row, org_id, report_month, payer_account, econ_code, econ_name, amount_100th_mnt, "
+        f"recipient_canonical, recipient_id, transaction_description, source_url, non_spending FROM transactions "
+        f"WHERE {tx_where} AND duplicate_of IS NULL",
         tx_params,
     ):
         if kind:  # e.g. unspent money sent back: form 1590 books it apart from expenses (261090)
@@ -289,7 +298,8 @@ def org_years(connection: sqlite3.Connection, year: int | None = None, org_id: i
         code = payment_code(code or "", name or "")
         if _is_salary(code):  # salaries and social insurance are left out on the form 1590 side too
             continue
-        payment = Payment(month, int(amount), recipient, recipient_id or "", description, url)
+        payment = Payment(month, int(amount), recipient, recipient_id or "", description, url,
+                          doubtful.get(int(csv_row), ""))
         paid[(int(org), int(month[:4]))].append((month, account, code, int(amount), payment))
 
     # Report months: missing / empty / no form.
@@ -328,6 +338,7 @@ def org_years(connection: sqlite3.Connection, year: int | None = None, org_id: i
             execution_ok=entry["ok"] if entry else True,
             non_spending_100th_mnt=dict(not_spent.get(key, {})),
             payment_accounts_100th_mnt=sum(r[3] for r in on_accounts if r[1] and r[1] not in accounts),
+            doubtful_100th_mnt=sum(r[3] for r in on_accounts if r[4].doubtful),
         )
         if entry and entry["ok"] and not item.no_form:
             large = int(entry["month"][-2:]) * MUST_REPORT_100TH_MNT
@@ -359,7 +370,7 @@ def series_gaps(connection: sqlite3.Connection, org_id: int, year: int,
     series: dict[tuple[str, int], set[str]] = defaultdict(set)
     for recipient, amount, month in connection.execute(
         "SELECT recipient_canonical, amount_100th_mnt, report_month FROM transactions "
-        "WHERE org_id = ? AND report_month LIKE ? AND amount_error = 0 AND amount_100th_mnt > ?",
+        "WHERE org_id = ? AND report_month LIKE ? AND amount_100th_mnt > ?",
         (org_id, f"{year}-%", MUST_REPORT_100TH_MNT),
     ):
         series[(recipient, int(amount))].add(month)
@@ -419,7 +430,10 @@ def excess_sentence(item: OrgYear) -> str:
     """Why reported payments can exceed spending: possible causes only, never a judgement."""
     causes = ("эх сурвалжид дүн буруу бичигдсэн, зардлыг өөр ангиллаар (жишээ нь цалин) тайлагнасан, эсвэл "
               "зарлага биш гүйлгээ (зээл олгох, андуурч орсон мөнгийг буцаах) байж болно")
-    if item.payment_accounts_100th_mnt >= item.excess_100th_mnt:
+    if item.doubtful_100th_mnt >= item.excess_100th_mnt:
+        causes = (f"үүний {_million(item.doubtful_100th_mnt)} нь дүн алдаатай бичигдсэн байж болзошгүй гүйлгээ "
+                  "(байгууллагын жилийн бүх төсвөөс их); Шилэн дансанд нийтэлснээр нь харуулав")
+    elif item.payment_accounts_100th_mnt >= item.excess_100th_mnt:
         # Without the payment account the org-year would not be over: that account probably also pays
         # money that is not in this budget account (e.g. event funding from elsewhere). Not verified.
         causes = (f"үүний {_million(item.payment_accounts_100th_mnt)}-ийг …34410 төлбөрийн данснаас төлсөн; "
@@ -439,7 +453,8 @@ def describe(item: OrgYear, display_name=lambda name, recipient_id="": name) -> 
     if item.excess_100th_mnt:
         lines.append(excess_sentence(item) + " Хамгийн том гүйлгээ:")
         lines += [f"  {p.month} — {_million(p.amount_100th_mnt)} — {display_name(p.recipient, p.recipient_id)}: "
-                  f"\"{p.description}\" ({p.source_url})" for p in item.largest]
+                  f"\"{p.description}\" ({p.source_url})"
+                  + (f" ⚠ дүн алдаатай байж болзошгүй: {p.doubtful}" if p.doubtful else "") for p in item.largest]
     if item.missing_months:
         lines.append(f"Гүйлгээний тайлангүй сар: {', '.join(item.missing_months)}")
     if item.series_gaps:

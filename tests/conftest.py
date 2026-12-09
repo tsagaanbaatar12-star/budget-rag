@@ -18,12 +18,14 @@ COLUMNS = [
     "report_month", "source_row_no", "transaction_date", "amount_mnt", "currency_unit",
     "recipient_name", "transaction_description", "source_url", "duplicate_candidate",
     "report_month_date_mismatch", "org_id", "org_name", "econ_code", "econ_name", "payer_account",
+    "date_blank",
 ]
 MINISTRY = {"org_id": 4076, "org_name": "Соёл, спорт, аялал жуулчлал, залуучуудын яам", "org_group": "Яам"}
 
 
 def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_no: str = "1",
-       org_id: int | str = "", econ_code: str = "", account: str = "", description: str = "test") -> dict[str, str]:
+       org_id: int | str = "", econ_code: str = "", account: str = "", description: str = "test",
+       date_blank: bool = False) -> dict[str, str]:
     """One fake transaction row with sensible defaults."""
     return {
         "report_month": month,
@@ -41,6 +43,7 @@ def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_
         "econ_code": econ_code,
         "econ_name": "",
         "payer_account": account,
+        "date_blank": "true" if date_blank else "false",
     }
 
 

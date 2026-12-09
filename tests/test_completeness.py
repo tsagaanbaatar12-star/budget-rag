@@ -218,7 +218,9 @@ def test_social_insurance_payments_are_not_compared_with_non_salary_spending(loa
 def test_excess_from_the_payment_account_names_that_account(load_transactions):
     # Real pattern (e.g. a culture agency's festival costs): the payment account pays more than the
     # budget account spent; the money probably came from elsewhere. Stated as a possible cause only.
-    execution = [execution_row(42217, 2024, 1, "210801", "100000000", account="100900034010")]
+    execution = [execution_row(42217, 2024, 1, "210101", "900000000", account="100900034010", name="НИЙТ ЗАРЛАГА"),
+                 execution_row(42217, 2024, 2, "210101", "800000000", account="100900034010", name="Үндсэн цалин"),
+                 execution_row(42217, 2024, 3, "210801", "100000000", account="100900034010", name="Үйлчилгээ")]
     rows = [tx("2024-05", "60000000.00", "Наадам ХХК", org_id=42217, econ_code="210801", account="100900034010"),
             tx("2024-07", "200000000.00", "Наадам ХХК", row_no="2", org_id=42217, econ_code="210801",
                account="100900034410")]
@@ -239,6 +241,19 @@ def test_payment_larger_than_the_whole_yearly_budget_is_named_and_kept_out_of_th
     connection = load_transactions(rows, orgs=ORGS, execution=execution)
     assert list(ml_rows(connection)["amount_100th_mnt"]) == [20_000_000 * 100]
     result = answer_sql(connection, "transactions", "2023 онд нийт хэдэн төгрөг зарцуулсан бэ?")
-    [note] = [c for c in result.caveats if c.startswith("⚠ Дүн буруу бичигдсэн байж болзошгүй")]
-    assert "96,196,160,600.00" in note and "2,220,000,000.00" in note and "20,000,000.00 төгрөг байна" in note
-    assert "сэжиг" not in note
+    # As published first, then at once the total without the doubtful row (owner, 2026-12-09).
+    assert "нийлбэр нь 96,216,160,600.00 төгрөг" in result.text
+    assert "алдаатай бичигдсэн байж болзошгүй 1 гүйлгээ" in result.text and "хасвал нийт дүн 20,000,000.00" in result.text
+    [note] = [c for c in result.caveats if c.startswith("⚠ Дүн алдаатай бичигдсэн байж болзошгүй")]
+    assert "96,196,160,600.00" in note and "тэр оны бүх төсөв 2,220.0 сая ₮-аас их" in note
+    assert "сэжиг" not in note + result.text
+
+
+
+def test_own_account_transfer_larger_than_the_budget_is_not_doubtful(load_transactions):
+    # The film fund moved 7.4bn between its own accounts with a 2.7bn yearly budget: money saved over years.
+    from budget_rag.completeness import doubtful_amounts
+
+    execution = [execution_row(42217, 2023, 1, "210101", "2695800000", name="НИЙТ ЗАРЛАГА")]
+    rows = [tx("2023-11", "7404152000.00", "Улсын филармони н.с", org_id=42217, description="Данс хооронд шилжүүлэв")]
+    assert doubtful_amounts(load_transactions(rows, orgs=ORGS, execution=execution)) == {}

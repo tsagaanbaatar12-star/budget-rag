@@ -107,9 +107,14 @@ def _print_completeness(connection: sqlite3.Connection, year: int | None, top: i
 
 
 def _print_evaluation(connection: sqlite3.Connection, runs: int) -> None:
-    from .anomaly import INJECTION_TYPES, evaluate
+    from .anomaly import EXCLUSION_REASONS, INJECTION_TYPES, evaluate
 
     result = evaluate(connection, runs=runs)
+    excluded = result["excluded"]
+    print(f"ML-д оруулаагүй {sum(excluded.values())} мөр (хариулт эдгээрийг нийтэлснээр нь харуулна):")
+    for key, label in EXCLUSION_REASONS.items():
+        if excluded.get(key):
+            print(f"  {excluded[key]:>5}  {label}")
     print(
         f"Үнэлгээ: {result['rows']} мөр (жинхэнэ + {result['fakes']} зохиомол), {result['runs']} удаа давтав.\n"
         f"Recall@{result['fakes']} = эхний {result['fakes']} мөрөнд зохиомол гүйлгээний хэдэн хувь орсон бэ.\n"

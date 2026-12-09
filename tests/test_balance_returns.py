@@ -39,6 +39,12 @@ def test_non_spending_kinds_from_the_real_data():
                  "4024346 Соёл, урлагийн газар-Нэр данс зөрүү орлого шилжүүлэв"):
         assert non_spending_kind(text) == "", text
     assert non_spending_kind("Үлдэгдэл төвлөрүүлэв") == "balance_return"
+    # typing variants of "төвлөрүүл" at the source
+    assert non_spending_kind("Захирамж А/1059 буцаан төвөлрүүлэв 12-р сар") == "balance_return"
+    assert non_spending_kind("төврөрүүлэлт", recipient="Төрийн сан") == "balance_return"
+    assert non_spending_kind("ТӨБЗГ-т түрээсийн төлбөр 3% төвлөрүүлэлт") == "revenue_transfer"
+    # to a governor's office it may be a return or revenue: left as spending
+    assert non_spending_kind("төвлөрүүлэх", recipient="Бх.Засаг дарга") == ""
 
 
 def test_transfers_are_left_out_of_spending_and_answered_on_their_own(load_transactions):

@@ -42,7 +42,7 @@ get approval before architectural changes.
 | Non-spending payments (2026-12-09) | Balance returns ("үлдэгдэл төвлөрүүлэв", "төвлөрүүлэх шилжүүлэг", "санхүүжилт буцаан татав"), own-account transfers ("Данс хооронд шилжүүлэв", "шинэ дансанд шилжүүлэв") and revenue transfers ("Орлого төвлөрүүлэв", "орлого хаав") are tagged in `transactions.non_spending` (`ingestion.non_spending_kind`), left out of spending totals, the completeness comparison and the ML, and every answer lists each kind per organization and year; a question about one kind is answered from it | Not spending: form 1590 books returns under 261090, apart from expenses; transfers never leave the org. "Гэрээний үлдэгдэл төлбөр", "дэлгүүрийн буцаалт", "Ахмадын сан", "орлогоос урамшуулал" and mistaken receipts ("нэр данс зөрүү", "НДЗ", "буцсан орлого": the same words mean a refund to the sender or a move to the right own account) stay as spending |
 | Payment accounts (2026-12-09) | A payment from an account ending "34410" counts as a payment from the budget account with the same leading digits and "34010" (`completeness.budget_account`); answers show that part separately. Other look-alike pairs (34430/34030, 34401/34001 …) are not merged | Owner's statement; the other pairs are unverified. In 21 org-years the 34410 account pays more than the 34010 budget spent (money from outside the org's budget, e.g. event funding) — stated as a possible cause |
 | Late payment after an "empty" month (2026-12-09) | A repeated payment also counts as late when the month before was reported "empty" but the payment is regular (same org, recipient, amount > 5M in ≥ 3 months) | The ministry's 2024-08 report is "empty" yet its monthly rents were paid twice on 2024-09-11 |
-| Doubtful amounts (2026-12-09) | A payment larger than the payer's whole yearly budget (form 1590, all accounts; `completeness.larger_than_budget`) is kept out of the ML and named in every answer that contains it, with the total without it. It is still summed (owner has not decided) | Owner: possibly wrong data must not train the ML. Real cases: Bayankhongor sport dept 2023 "paid" 96.2bn (budget 2.2bn; code 122005 = financing received, no description), Zavkhan sport dept 2023-01 heating 5.5bn (budget 1.2bn) |
+| Possibly wrong data (2026-12-09) | **Answers report data as published and say when it may be wrong**: every published amount is summed, incl. impossible ones (`amount_error`) and spending larger than the payer's whole yearly budget (form 1590, all accounts); `completeness.doubtful_amounts` names them, and the line under the headline gives the total without them. **The ML learns only from unbiased rows** (`anomaly.excluded_rows`, printed by `anomalies --evaluate`): doubtful amounts, non-spending, code 122005 (financing received), bounced/mistaken payments ("нэр данс зөрүү", "НДЗ", "андуурсан"), blank dates, blank recipients | Owner's rule: the assistant stays true to the source; biased rows would teach the model wrong "normal". Real cases: Bayankhongor sport dept 2023 "paid" 96.2bn (budget 2.2bn; code 122005, no description), Zavkhan sport dept heating 5.5bn (budget 1.2bn), Arkhangai 14.7 and 5.8 quadrillion ₮ |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -59,7 +59,8 @@ src/budget_rag/
                   form 1590 budget execution (`collect-execution`)
   completeness.py reporting completeness: form 1590 execution vs. form 1116 payments, review list
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
-  anomaly.py      unusual-transaction ML: features, Isolation Forest + LOF, injection recall, reasons
+  anomaly.py      unusual-transaction ML: excluded_rows (biased rows), features, Isolation Forest + LOF,
+                  injection recall, reasons
   routing.py      regex router: sql / rag / mixed / unsupported_sql
   sql_answers.py  fixed SQL answers with caveats and row-level citations
   retrieval.py    dense + lexical hybrid search over evidence_chunks
@@ -104,8 +105,8 @@ python -m pytest
       ministry's rows match its own earlier file exactly); month statuses; form 1590 execution and the
       reporting-completeness list. Still to do: 2024/2025 budget laws, citizens' budget
 - [~] Phase 5 — done: Isolation Forest (main) + LOF, 20 injected anomalies; ministry only (447 rows)
-      Recall@20 70.0%; whole portfolio without non-spending payments and doubtful amounts (18,217 rows)
-      31.0% vs 15.5% sorting by amount (chance 0.1%; runs vary ±10 points); manual top-10 reviews in docs/ml_anomaly.md. Still to do: per-payer features
+      Recall@20 70.0%; whole portfolio on unbiased rows only (17,873 rows, 583 left out) 36.0% vs 18.0%
+      sorting by amount (chance 0.1%; runs vary ±10 points); manual top-10 reviews in docs/ml_anomaly.md. Still to do: per-payer features
       (payer_ratio), econ_code feature, non-spending transfers; Review tab in Streamlit
 - [ ] Phase 6 — enable Gemini LLM, compare on eval set
 
@@ -116,11 +117,12 @@ python -m pytest
   some orgs also report smaller ones (3,029 rows < 5M) — never call a total "all spending".
   Month statuses (4,136 org-months): submitted 2,684, empty ("nothing over 5M") 1,232, missing 32
   (4 orgs), no_form 188 (4 orgs publish no form 1116 at all). Answers name missing/no_form months.
-- Source errors: 3 amounts are impossible (> the portfolio's whole 2026 budget) → `amount_error`, shown
-  but never summed; 33 payments without a recipient kept as "(хүлээн авагч бичээгүй)"; 112 lines without
-  an amount dropped; 212 unreadable dates kept as the report month's 1st day (collect_problems.txt).
-  2 more payments are larger than the payer's whole yearly budget (96.2bn and 5.5bn, both 2023): out of
-  the ML, warned about, still summed — they turn the 2023 total from 72.3bn into 174.0bn.
+- Source errors: 3 amounts are impossible (> the portfolio's whole 2026 budget) → `amount_error`; 2 more
+  are larger than the payer's whole yearly budget (96.2bn, 5.5bn). All 5 are summed as published and
+  warned about: the 2023 published total is 20.5 quadrillion ₮, 72.3bn without them. 33 payments without
+  a recipient kept as "(хүлээн авагч бичээгүй)"; 112 lines without an amount dropped; 212 blank dates
+  kept as the report month's 1st day with `date_blank` (collect_problems.txt). All of these are out of
+  the ML.
 - 47 form-1116 rows carry code 122005 "Төсвөөс санхүүжих" (financing *received*, e.g. "8-р сарын
   санхүүжилт" from the Ministry of Finance): probably not payments; still counted (not decided).
 - Film fund loans: 1 row, 1bn to ХААН банк on 2024-12-27 ("КУЗ Тушаал А/92 Эргэн төлөгдөх хөнгөлөлттэй
@@ -141,9 +143,10 @@ python -m pytest
   `ingestion.mark_duplicates`). For a regular payment an "empty" previous month counts like a missing
   one (owner decision 2026-12-09). Real case: 2024-09 rent + building service; the 2024-08 report is
   "empty" (nothing over 5M) although both are paid every month.
-- Not counted as spending, listed per organization and year: balance returns (218 rows: 4.2bn in 2023,
-  5.8bn in 2024, 5.1bn in 2025), own-account transfers (6 rows, 15.9bn, 14.8bn of it the film fund's
-  2023 "Данс хооронд шилжүүлэв"), revenue transfers (10 rows, 0.2bn). Loans (film fund) and mistaken
+- Not counted as spending, listed per organization and year: balance returns (220 rows: 4.2bn in 2023,
+  5.8bn in 2024, 5.2bn in 2025; typing variants "төвөлрүүл", "төврөрүүл" and "төвлөрүүлэлт" to Төрийн
+  сан included), own-account transfers (6 rows, 15.9bn, 14.8bn of it the film fund's 2023 "Данс хооронд
+  шилжүүлэв"), revenue transfers (11 rows, 0.2bn). Loans (film fund) and mistaken
   receipts (~83 rows, 1.8bn) are still counted — not decided.
 - Form 1590 (18,739 lines, 2023..2026-11): its layout varies (tree ids or not, flat lists, doubled
   lines, blank/IBAN/named accounts — `completeness.detail_lines`). 380 of 570 org-year-accounts add up

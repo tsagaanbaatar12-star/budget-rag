@@ -74,7 +74,7 @@ CSV_FIELDS = [
     "report_month", "source_row_no", "transaction_date", "amount_mnt", "currency_unit",
     "recipient_name", "transaction_description", "source_url", "duplicate_candidate",
     "report_month_date_mismatch", "econ_code", "econ_name", "recipient_id",
-    "payer_account_name", "org_id", "org_name", "data_id", "payer_account",
+    "payer_account_name", "org_id", "org_name", "data_id", "payer_account", "date_blank",
 ]
 ORG_FIELDS = ["org_id", "org_name", "org_group", "sector", "location", "budget_governor", "register_no"]
 
@@ -304,6 +304,7 @@ def to_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, mont
             "report_month": report_month,
             "source_row_no": line,
             "transaction_date": date or f"{report_month}-01",
+            "date_blank": "true" if date is None else "false",  # date left empty at the source
             "amount_mnt": f"{amount:.2f}",
             "currency_unit": "MNT",
             "recipient_name": " ".join(named["recipient_name"].split()) or BLANK_RECIPIENT,

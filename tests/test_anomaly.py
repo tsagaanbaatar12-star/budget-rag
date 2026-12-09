@@ -169,3 +169,23 @@ def test_balance_returns_are_not_given_to_the_model(load_transactions):
             tx("2025-12", "400000000.00", "Төв төрийн сан", row_no="2", description="Үлдэгдэл төвлөрүүлэв")]
     frame = load_for_model(load_transactions(rows))
     assert list(frame["amount_100th_mnt"]) == [9_000_000 * 100]
+
+
+
+def test_rows_that_would_bias_the_model_are_left_out_with_a_reason(load_transactions):
+    from budget_rag.anomaly import EXCLUSION_REASONS, excluded_rows
+    from budget_rag.anomaly import load_transactions as load_transactions_for_ml
+
+    rows = [tx("2025-03", "20000000.00", "Түрээслүүлэгч ХХК", row_no="1"),
+            tx("2025-03", "21000000.00", "Түрээслүүлэгч ХХК", row_no="2", date_blank=True),
+            tx("2025-03", "22000000.00", "(хүлээн авагч бичээгүй)", row_no="3"),
+            tx("2025-03", "418000000.00", "Сангийн яам", row_no="4", econ_code="122005", description="8-р сарын санхүүжилт"),
+            tx("2025-03", "23000000.00", "Гэр медиа ХХК", row_no="5", description="Нэр данс зөрүү орлого буцаав"),
+            tx("2025-03", "24000000.00", "Төрийн сан", row_no="6", description="Үлдэгдэл төвлөрүүлэв"),
+            tx("2025-03", "14742197014742196.00", "Эх голомтын элч ХХК", row_no="7")]
+    connection = load_transactions(rows)
+    reasons = excluded_rows(connection)
+    assert sorted(reasons.values()) == sorted(["date_blank", "recipient_blank", "financing_received",
+                                               "bounced_or_mistaken", "non_spending", "doubtful_amount"])
+    assert set(reasons.values()) <= set(EXCLUSION_REASONS)
+    assert list(load_transactions_for_ml(connection)["amount_100th_mnt"]) == [20_000_000 * 100]
