@@ -102,8 +102,8 @@ python -m pytest
 ## Known data limits
 
 - Transactions: 447 rows from `collect` (falls back to the 82-row 2025 pilot CSV if absent); only the
-  ministry's own account (org 4076), all ≥ 5,000,000 MNT, salaries excluded, so "just-below-threshold"
-  features are impossible. Missing reports: 2022-01..11, 2024-08 (answers say so).
+  ministry's own account (org 4076), all ≥ 5,000,000 MNT, salaries excluded (Shilendans' own 5M limit, so
+  nothing below 5M is visible). Missing reports: 2022-01..11, 2024-08 (answers say so).
 - Shilendans backend is undocumented (owner approved 2026-12-09): honest User-Agent, 1 req/s, cache;
   bank accounts and addresses are dropped; citizen registers hashed; "***" → `person:hidden`.
 - Register numbers have typing errors at the source → never merge recipients by register alone
@@ -116,6 +116,12 @@ python -m pytest
   much lower the total would be if it was a duplicate (owner decisions 2026-12-09; logic in
   `ingestion.mark_duplicates`). Real case: 2024-09 rent + building service, 2024-08 report missing.
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.
-- ML: "just below threshold" feature not implemented (no sub-5M data). Repeats require same
+- Procurement ceilings (verified 2026-12-09, Government resolution No. 02 of 2024-01-03, under
+  procurement law art. 10.12; unit million MNT): direct purchase ≤ 20 for goods/works/services;
+  comparison ≤ 100 goods, 150 works, 100 services. They apply to a purchase's budgeted cost, not to
+  one payment. Before 2024-01-03 resolution No. 124 (2021) applied — its numbers are unverified, so
+  don't use a ceiling for 2023 rows. Ministry rows since 2024-01-03: 40 at 18–20M vs 3 at 20–22M,
+  but 23 of the 40 are one monthly rent — a "just below ceiling" feature must skip regular series.
+- ML: "just below ceiling" feature not implemented yet (owner/accountant to decide). Repeats require same
   recipient + amount + description within 7 days; ratio counts only "larger than usual".
   Shilendans descriptions can be copy-pasted (e.g. "6-р сар" used for Jun–Oct) — don't trust them blindly.
