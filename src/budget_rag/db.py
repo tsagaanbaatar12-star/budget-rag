@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     org_id INTEGER NOT NULL DEFAULT 4076,  -- the organization that PAID (Shilendans org id)
     org_name TEXT NOT NULL DEFAULT '',
     org_group TEXT NOT NULL DEFAULT 'Яам', -- "Яам" / "Соёлын харьяа" / "Спортын салбар"
-    internal_transfer INTEGER NOT NULL DEFAULT 0  -- 1 = the recipient is itself a portfolio organization
+    internal_transfer INTEGER NOT NULL DEFAULT 0, -- 1 = the recipient is itself a portfolio organization
+    amount_error INTEGER NOT NULL DEFAULT 0       -- 1 = impossible amount (typing error at the source); never summed
 );
 CREATE TABLE IF NOT EXISTS organizations (
     org_id INTEGER PRIMARY KEY,
@@ -93,7 +94,7 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connection:

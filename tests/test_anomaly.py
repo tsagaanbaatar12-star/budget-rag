@@ -156,3 +156,8 @@ def test_review_reason_mentions_missing_previous_report():
     features = build_features(frame(monthly + late))
     found = reasons(features.iloc[-1], features)
     assert any("2025-08" in reason and "хоцорсон төлбөр" in reason for reason in found)
+
+
+def test_blank_recipient_is_not_treated_as_a_person():
+    from budget_rag.shilendans import BLANK_RECIPIENT
+    assert not is_individual(BLANK_RECIPIENT, "recipient:blank")

@@ -199,3 +199,10 @@ def test_org_without_the_form_is_recorded_as_no_form_months(tmp_path):
     records, months, problems = s.collect(client, [org_x], [2025], last_month={2025: 3}, log=logged.append)
     assert records == [] and [m["status"] for m in months] == ["no_form"] * 3
     assert "маягт 1116 нийтлээгүй" in logged[0] and len(problems) == 1
+
+
+def test_payment_without_recipient_is_kept_as_blank():
+    line = {**LINE, "F": " ", "G": ""}  # no name and no register
+    records, problems = s.to_records({1: line}, org_id=7, year=2025, month=6, recurring_id=1, data_id=2)
+    assert records[0]["recipient_name"] == s.BLANK_RECIPIENT and records[0]["recipient_id"] == "recipient:blank"
+    assert "recipient blank (kept)" in problems[0]

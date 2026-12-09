@@ -82,3 +82,21 @@ def test_org_without_the_form_is_named_as_a_gap(load_transactions):
     result = answer_sql(load_transactions(ROWS, orgs=ORGS, months=months), "transactions",
                         "Улсын филармони 2025 онд хэдэн төгрөг зарцуулсан бэ?")
     assert any("Дараах сарын тайлан санд алга: 2025-01" in c for c in result.caveats)
+
+
+def test_impossible_amount_is_shown_but_never_summed(load_transactions):
+    # Seen at the source: "14742197014742196" — more than the whole portfolio's yearly budget.
+    rows = ROWS + [tx("2025-05", "14742197014742196.00", "Шүтээн уул ХХК", org_id=42217)]
+    result = answer_sql(load_transactions(rows, orgs=ORGS), "transactions",
+                        "2025 онд Шүтээн уул ХХК-д хэдэн төгрөг шилжүүлсэн бэ?")
+    assert "70,000,000.00 төгрөг" in result.text
+    assert any("1 гүйлгээний дүн эх сурвалждаа алдаатай" in c and "14,742,197,014,742,196.00" in c
+               for c in result.caveats)
+
+
+def test_one_row_dominating_the_total_is_pointed_out(load_transactions):
+    rows = [tx("2025-06", "6000000.00", "Шүтээн уул ХХК", row_no=str(i), org_id=42217) for i in range(1, 10)]
+    rows.append(tx("2025-06", "96196160600.00", "Шүтээн уул ХХК", row_no="10", org_id=33429))
+    result = answer_sql(load_transactions(rows, orgs=ORGS), "transactions", "2025 онд нийт хэдэн төгрөг зарцуулсан бэ?")
+    assert any("нийлбэрийн 99%-ийг дангаараа эзэлж" in c and "Биеийн тамир спортын улсын хороо" in c
+               for c in result.caveats)

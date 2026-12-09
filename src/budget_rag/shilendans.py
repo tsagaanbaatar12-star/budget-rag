@@ -40,6 +40,7 @@ ORG_SERVICE = "/gap-organization-service"
 PORTAL_URL = "https://shilendans.gov.mn/organization/{org}?ry={year}&group=117&rfor={rfor}&rf={rf}&rm={month}"
 USER_AGENT = "budget-rag-research/0.1 (public transparency data; low request rate)"
 FORM_TRANSACTIONS = 1116
+BLANK_RECIPIENT = "(хүлээн авагч бичээгүй)"
 MINISTRY_ID = 4076
 MINISTRY_NAME = "Соёл, спорт, аялал жуулчлал, залуучуудын яам"
 
@@ -272,10 +273,14 @@ def to_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, mont
         named = {name: cells.get(col, "") for col, name in COLUMNS.items()}
         amount = parse_amount(named["amount"])
         date = parse_date(named["transaction_date"])
-        if amount is None or not named["recipient_name"]:
+        if amount is None:  # nothing to count (blank line, or a recipient without an amount)
             if any(cells.values()):
                 problems.append(f"org {org_id} {year}-{month:02d} line {line}: amount/recipient missing {cells}")
             continue
+        if not named["recipient_name"].strip():
+            # Money was paid but the org left the recipient empty: keep it so totals stay
+            # complete; it can never match a recipient question.
+            problems.append(f"org {org_id} {year}-{month:02d} line {line}: recipient blank (kept)")
         if date is None:
             problems.append(f"org {org_id} {year}-{month:02d} line {line}: unreadable date {named['transaction_date']!r}")
         report_month = f"{year}-{month:02d}"
@@ -285,14 +290,14 @@ def to_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, mont
             "transaction_date": date or f"{report_month}-01",
             "amount_mnt": f"{amount:.2f}",
             "currency_unit": "MNT",
-            "recipient_name": " ".join(named["recipient_name"].split()),
+            "recipient_name": " ".join(named["recipient_name"].split()) or BLANK_RECIPIENT,
             "transaction_description": " ".join(named["transaction_description"].split()),
             "source_url": url,
             "duplicate_candidate": "false",
             "report_month_date_mismatch": "true" if date and date[:7] != report_month else "false",
             "econ_code": named["econ_code"],
             "econ_name": " ".join(named["econ_name"].split()),
-            "recipient_id": recipient_id(named["recipient_register"]),
+            "recipient_id": recipient_id(named["recipient_register"]) or ("recipient:blank" if not named["recipient_name"].strip() else ""),
             "payer_account_name": " ".join(named["payer_account_name"].split()),
             "org_id": org_id,
             "org_name": org_name,

@@ -254,6 +254,11 @@ def _load_budget_facts(connection: sqlite3.Connection) -> tuple[int, bool]:
     return len(rows), True
 
 
+# The whole ministry portfolio's approved 2026 budget: 510,969.7 million MNT ("анх баталсан хууль",
+# нийт зардал, 2026_tosviin_tovch.csv). No single payment by a portfolio organization can exceed it.
+IMPOSSIBLE_PAYMENT_100TH_MNT = 510_969_700_000 * 100
+
+
 def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     # Reload when the CSV changes OR the name/duplicate rules change (aliases live in
     # recipients.py, merging and duplicate logic in this file).
@@ -305,6 +310,9 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
         # Money sent to another portfolio organization (e.g. ministry -> sport committee).
         # Recognised by name only: register numbers have typing errors at the source.
         record["internal_transfer"] = int(loose_key(record["recipient_canonical"]) in org_keys)
+        # One payment larger than the whole portfolio's yearly budget cannot be right; the
+        # source has typing errors such as "14742197014742196". Kept and shown, never summed.
+        record["amount_error"] = int(record["amount_100th_mnt"] > IMPOSSIBLE_PAYMENT_100TH_MNT)
     mark_duplicates(records, reported=_reported_by_org(month_rows, records))
     columns = list(records[0]) if records else []
     connection.execute("DELETE FROM transactions")

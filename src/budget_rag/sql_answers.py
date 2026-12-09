@@ -85,8 +85,9 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if payer:
         scope_where += " AND org_id = ?"
         params.append(payer[0])
-    # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates).
-    where = scope_where + " AND duplicate_of IS NULL"
+    # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates)
+    # and impossible amounts (typing errors at the source, ingestion.IMPOSSIBLE_PAYMENT_100TH_MNT).
+    where = scope_where + " AND duplicate_of IS NULL AND amount_error = 0"
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
         f"date_month_mismatch, late_payment_for, org_id, org_name, internal_transfer "
@@ -96,6 +97,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     left_out = connection.execute(
         f"SELECT csv_row, duplicate_of, amount_100th_mnt FROM transactions "
         f"WHERE {scope_where} AND duplicate_of IS NOT NULL ORDER BY csv_row",
+        params,
+    ).fetchall()
+    errors = connection.execute(
+        f"SELECT csv_row, amount_100th_mnt, org_name, source_url FROM transactions "
+        f"WHERE {scope_where} AND amount_error = 1 ORDER BY csv_row",
         params,
     ).fetchall()
     if not matched:
@@ -183,6 +189,21 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"⚠ Хоцорсон төлбөр байж болзошгүй: ижил огноо, дүн, хүлээн авагчтай төлбөр давтагдсан ({rows}), "
             f"харин өмнөх сарын ({months}) тайлан санд алга. Тусдаа төлбөр гэж тооцов. "
             f"Хэрэв давхардал бол нийт дүн {_format_mnt(late_total)}өөр бага байна."
+        )
+    if errors:
+        listed = "; ".join(f"CSV мөр {row['csv_row']}: {_format_mnt(row['amount_100th_mnt'])} ({row['org_name']}, "
+                           f"{row['source_url']})" for row in errors[:5])
+        caveats.append(
+            f"⚠ {len(errors)} гүйлгээний дүн эх сурвалждаа алдаатай бичигдсэн (яамны багцын 2026 оны нийт "
+            f"төсөв 510,969.7 сая төгрөгөөс их тул боломжгүй), нийлбэрт оруулаагүй: {listed}."
+        )
+    biggest = max(matched, key=lambda row: int(row["amount_100th_mnt"]))
+    if len(matched) >= 10 and total and int(biggest["amount_100th_mnt"]) * 4 > total:
+        share = 100 * int(biggest["amount_100th_mnt"]) // total  # rounded down: 99.9% must not read "100%"
+        caveats.append(
+            f"⚠ Нэг гүйлгээ (CSV мөр {biggest['csv_row']}, {_format_mnt(biggest['amount_100th_mnt'])}, "
+            f"төлөгч {biggest['org_name']}) нийлбэрийн {share}%-ийг дангаараа эзэлж байна. "
+            f"Дүнг эх сурвалжаас шалгана уу: {biggest['source_url']}"
         )
     if month_mismatches:
         caveats.append(f"report_month ба transaction_date сар зөрсөн {month_mismatches} мөр байна; тайлангийн сарыг хугацааны шүүлтэд ашиглав.")
