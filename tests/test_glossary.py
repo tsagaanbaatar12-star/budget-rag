@@ -1,0 +1,68 @@
+import pytest
+
+from budget_rag.glossary import GlossaryEntry, find_terms, format_entries, is_definition_question
+
+
+def entry(term: str, row: int = 2) -> GlossaryEntry:
+    return GlossaryEntry(
+        term=term,
+        explanation=f"{term} тайлбар",
+        example="Жишээ (хийсвэр): ...",
+        source="Төсвийн тухай хууль (https://legalinfo.mn/mn/detail/12254)",
+        row=row,
+    )
+
+
+GLOSSARY = [
+    entry("батлагдсан төсөв", 2),
+    entry("тодотгосон төсөв", 3),
+    entry("үлдэгдэл", 4),
+    entry("санхүүжилт", 5),
+    entry("гадаад зээл, тусламжийн санхүүжилт", 6),
+    entry("төсвийн ерөнхийлөн захирагч", 7),
+]
+
+
+def terms(question: str) -> list[str]:
+    return [e.term for e in find_terms(question, GLOSSARY)]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Батлагдсан төсөв гэж юу вэ?", ["батлагдсан төсөв"]),
+        # inflected form: "төсөв" -> "төсвийн", "үлдэгдэл" -> "үлдэгдлийн"
+        ("Тодотгосон төсвийн утгыг тайлбарла", ["тодотгосон төсөв"]),
+        ("Үлдэгдлийн тухай тайлбарла", ["үлдэгдэл"]),
+        # two terms in a "difference" question, in question order
+        ("Батлагдсан төсөв ба тодотгосон төсвийн ялгаа юу вэ?", ["батлагдсан төсөв", "тодотгосон төсөв"]),
+        # the longer term wins over the shorter one inside it
+        ("Гадаад зээл, тусламжийн санхүүжилт гэж юу вэ?", ["гадаад зээл, тусламжийн санхүүжилт"]),
+        # abbreviation alias, and no false match inside another word
+        ("ТЕЗ гэж хэн бэ?", ["төсвийн ерөнхийлөн захирагч"]),
+        ("Тезис гэж юу вэ?", []),
+        ("Тодотгол гэж юу вэ?", ["тодотгосон төсөв"]),
+    ],
+)
+def test_find_terms(question, expected):
+    assert terms(question) == expected
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Төсвийн хязгаар гэж юу вэ?", True),
+        ("Урсгал зардал гэдэг нь юу вэ?", True),
+        ("Шилэн данс юу вэ?", True),
+        ("2026 оны тодотгосон төсвийн нийт зардал хэд вэ?", False),
+    ],
+)
+def test_is_definition_question(question, expected):
+    assert is_definition_question(question) is expected
+
+
+def test_format_keeps_example_label_and_source_link():
+    text = format_entries([entry("үлдэгдэл", 4)])
+    assert "Жишээ (хийсвэр)" in text  # examples must never look like real figures
+    assert "https://legalinfo.mn/mn/detail/12254" in text
+    assert "мөр 4" in text

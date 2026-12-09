@@ -2,7 +2,8 @@
 __pycache__/
 *.pyc
 .env
-data/
+data/*
+!data/glossary/
 *.csv
 *.xlsx
 *.xls
@@ -10,4 +11,4 @@ data/
 
 # Small, hand-reviewed files belong in git even though *.csv is ignored above.
 !eval/**/*.csv
-!glossary/**/*.csv
+!data/glossary/*.csv

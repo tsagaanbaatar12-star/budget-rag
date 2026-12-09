@@ -9,10 +9,13 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Iterable
 
-from .config import DATA_ROOT, Settings
+from .config import DATA_ROOT, GLOSSARY_PATH, Settings
 from .db import connect
 from .embeddings import create_embedder
+from .glossary import load_glossary
 from .recipients import canonical_recipient, name_key
+
+GLOSSARY_PREFIX = "GLOSSARY::"
 
 
 CORPUS = DATA_ROOT / "research_dataset_v2" / "data" / "processed" / "rag" / "corpus.jsonl"
@@ -114,7 +117,9 @@ def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int 
     scope = f"corpus:{limit if limit is not None else 'all'}"
     model = settings.embedding_model
     if not _needs_sync(connection, scope, digest, model):
-        return connection.execute("SELECT COUNT(*) FROM evidence_chunks").fetchone()[0], False
+        return connection.execute(
+            f"SELECT COUNT(*) FROM evidence_chunks WHERE chunk_id NOT LIKE '{GLOSSARY_PREFIX}%'"
+        ).fetchone()[0], False
 
     entries: list[dict] = []
     source_count = 0
@@ -141,7 +146,7 @@ def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int 
     vectors = embedder.documents([entry["_search_text"] for entry in entries])
     if len(vectors) != len(entries):
         raise RuntimeError("Embedding болон баримтын хэсгийн тоо таарахгүй байна.")
-    connection.execute("DELETE FROM evidence_chunks")
+    connection.execute(f"DELETE FROM evidence_chunks WHERE chunk_id NOT LIKE '{GLOSSARY_PREFIX}%'")
     rows = []
     for entry, vector in zip(entries, vectors, strict=True):
         metadata = {key: value for key, value in entry.items() if not key.startswith("_") and key not in {"original_text", "normalized_text"}}
@@ -162,6 +167,54 @@ def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int 
     )
     connection.execute("DELETE FROM sync_state WHERE dataset LIKE 'corpus:%'")
     _mark_sync(connection, scope, digest, model)
+    return len(rows), True
+
+
+def _load_glossary(connection: sqlite3.Connection, settings: Settings) -> tuple[int, bool]:
+    """Embed each glossary row as one evidence chunk so RAG can find definitions.
+
+    fiscal_period and budget_status are left empty on purpose: definitions are
+    valid for every year, so year/status filters in retrieval.py never hide them.
+    """
+    if not GLOSSARY_PATH.is_file():
+        return 0, False
+    digest = _sha256(GLOSSARY_PATH)
+    model = settings.embedding_model
+    if not _needs_sync(connection, "glossary", digest, model):
+        return connection.execute(
+            f"SELECT COUNT(*) FROM evidence_chunks WHERE chunk_id LIKE '{GLOSSARY_PREFIX}%'"
+        ).fetchone()[0], False
+    entries = load_glossary(GLOSSARY_PATH)
+    texts = [f"{entry.term}: {entry.explanation}\n{entry.example}" for entry in entries]
+    vectors = create_embedder(settings).documents(texts) if entries else []
+    connection.execute(f"DELETE FROM evidence_chunks WHERE chunk_id LIKE '{GLOSSARY_PREFIX}%'")
+    rows = []
+    for entry, text, vector in zip(entries, texts, vectors, strict=True):
+        metadata = {
+            "source_id": "GLOSSARY",
+            "document_title": f"Нэр томьёоны толь — {entry.term}",
+            "page_or_section": f"glossary.csv мөр {entry.row}",
+            "source_url": entry.source_url,
+            "local_file_path": str(GLOSSARY_PATH.relative_to(GLOSSARY_PATH.parents[2])),
+            "content_type": "glossary",
+            "fiscal_period": "",
+            "budget_status": "",
+            "notes": f"Эх сурвалж: {entry.source}. Жишээний тоо хийсвэр бөгөөд бодит төсвийн дүн биш.",
+        }
+        rows.append((
+            f"{GLOSSARY_PREFIX}{entry.row}",
+            text,
+            " ".join(text.split()),
+            json.dumps(metadata, ensure_ascii=False),
+            vector.astype("float32").tobytes(),
+            model,
+        ))
+    connection.executemany(
+        "INSERT INTO evidence_chunks(chunk_id, body, search_text, metadata_json, embedding, embedding_model) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    _mark_sync(connection, "glossary", digest, model)
     return len(rows), True
 
 
@@ -303,6 +356,7 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
         with connection:
             return {
                 "corpus": _load_corpus(connection, settings, limit),
+                "glossary": _load_glossary(connection, settings),
                 "budget_facts": _load_budget_facts(connection),
                 "transactions": _load_transactions(connection),
                 "investments": _load_investments(connection),

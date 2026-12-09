@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-RouteKind = Literal["sql", "rag", "mixed", "unsupported_sql"]
+RouteKind = Literal["sql", "rag", "mixed", "unsupported_sql", "glossary"]
 
 _AGGREGATION = re.compile(
     r"нийт|нийлбэр|дундаж|хамгийн\s+(их|бага)|эрэмб|top\s*\d*|average|sum|total|rank|ranking|сколько|средн",

@@ -35,7 +35,7 @@ get approval before architectural changes.
 | LLM | Gemini free tier (`gemini-3.5-flash-lite`); tell the owner before anything costs money | Free for dev; free-tier inputs may be used by Google — fine for public data, mention for citizen questions |
 | Database | Local SQLite file (`data/index/budget_rag.sqlite3`); Supabase only if shared writes are needed | Read-only public data; no server to maintain |
 | UI (later) | Streamlit only, 3 tabs: Chat, Overview, Review | Pure Python, student-friendly |
-| Git | `data/` not versioned; `eval/` and `glossary/` CSVs are versioned | Raw data is large; hand-reviewed files must not be lost |
+| Git | `data/` not versioned, except `data/glossary/`; `eval/` CSVs are versioned | Raw data is large; hand-reviewed files must not be lost |
 
 ## Layout
 
@@ -45,6 +45,7 @@ src/budget_rag/
   db.py           SQLite schema + SCHEMA_VERSION (bump when tables change)
   ingestion.py    load corpus.jsonl (embed) + CSVs (budget, transactions, investments)
   recipients.py   recipient-name normalization (verified aliases only)
+  glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
   routing.py      regex router: sql / rag / mixed / unsupported_sql
   sql_answers.py  fixed SQL answers with caveats and row-level citations
   retrieval.py    dense + lexical hybrid search over evidence_chunks
@@ -53,6 +54,7 @@ src/budget_rag/
   cli.py          `ingest`, `ask`, `chat`
 tests/            pytest; tests must not depend on data/ (not in git)
 eval/             hand-reviewed evaluation questions
+data/glossary/glossary.csv     owner's plain-language glossary (versioned); exact lookup + embedded for RAG
 data/Soyolyn_yam_2026_tosov/   raw + processed data (gitignored); see its README and
                                research_dataset_v2/metadata/coverage_gaps.md
 ```
@@ -74,7 +76,8 @@ python -m pytest
 ## Roadmap
 
 - [x] Phase 0 — baseline commit, CLAUDE.md, recipient-name fix, tests, smoke test
-- [ ] Phase 1 — glossary (term, plain_explanation_mn, example, source) as exact lookup + RAG
+- [x] Phase 1 — glossary: "X гэж юу вэ?" answered exactly from the glossary; other questions get a
+      "Холбогдох нэр томьёо" block; rows also embedded for RAG. Examples are always labelled хийсвэр.
 - [ ] Phase 2 — 20-question eval (8 numeric, 8 explanation, 4 not-in-database) + eval script
 - [ ] Phase 3 — Streamlit Chat + Overview tabs
 - [ ] Phase 4 — collect more data: Shilendans transactions 2023–2026 (backend at

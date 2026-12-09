@@ -8,6 +8,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = PROJECT_ROOT / "data" / "Soyolyn_yam_2026_tosov"
 INDEX_PATH = PROJECT_ROOT / "data" / "index" / "budget_rag.sqlite3"
+GLOSSARY_PATH = PROJECT_ROOT / "data" / "glossary" / "glossary.csv"
 
 
 def _load_dotenv() -> None:
