@@ -62,7 +62,8 @@ ALIASES: dict[str, str] = {
     ": Багцын гүйлгээ": "Багцын гүйлгээ",
     # NOT merged on purpose (same register, but a different name -> probably a
     # typing error at the source; listed in docs/data_collection.md for review):
-    # "Соёлын яам" (the ministry's name before 2024), "Биеийн тамир спортын газар",
+    # "Соёлын яам" (the ministry's name before 2024; owner decided 2026-12-09: keep it separate),
+    # "Биеийн тамир спортын газар",
     # "ТЗГАБААЗ", "UNDP", and the company pairs under 2789655, 6638341, 6718043.
 }
 
