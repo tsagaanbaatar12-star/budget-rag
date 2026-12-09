@@ -38,6 +38,9 @@ get approval before architectural changes.
 | Git | `data/` not versioned, except `data/glossary/`; `eval/` CSVs are versioned | Raw data is large; hand-reviewed files must not be lost |
 | Portfolio orgs (2026-12-09) | Shilendans budget type 31 (the ministry + 53 culture bodies, the list on the ministry's own Shilendans page) and 16391 (34 sport bodies). Not: soum/district culture centers (local budgets), Tourism Development Center (Shilendans files it under the environment ministry) | Type 31 is Shilendans' own definition; the ministry's 2025 internal audit covers "Спортын салбарын 32 байгууллага" |
 | Payer vs recipient (2026-12-09) | Totals cover the whole portfolio and always show "Төлсөн байгууллагаар" (who paid). A named portfolio org filters by payer; the Mongolian case ending decides the role ("музейд" received, "музей зарцуулсан" / "яамнаас" paid). Transfers between portfolio orgs are flagged (`internal_transfer`) and warned about (double counting) | Label every number; never add the ministry's transfer and the subordinate's spending of it silently |
+| Reporting completeness (2026-12-09) | Collect Shilendans form 1590 (budget execution by treasury account + econ code; the newest report of each year) and compare its non-salary spending with the payments reported in form 1116, per account and code. Org-years with no form, missing months, a spending line ≥ months × 5M with no payment, a regular > 5M payment absent in an "empty"/missing month, or reported ≥ 20M and ≥ 10% more than spent go to a "тайлагналт дутуу — нягтлах" list (`completeness`). A 1590 account whose detail lines do not add up to its own "НИЙТ ЗАРЛАГА" is not compared | The owner wants under-reporting surfaced prominently; Rule 4 still applies — the list states facts and legitimate causes (salaries and < 5M are not required), never "suspicious" |
+| Balance returns (2026-12-09) | Payments that send unspent money back ("үлдэгдэл төвлөрүүлэв", "төвлөрүүлэх шилжүүлэг", "санхүүжилт буцаан татав"; `ingestion.is_balance_return`) are left out of spending totals, the completeness comparison and the ML, and every answer lists them per organization and year; "үлдэгдэл буцаасан" questions are answered from them | Not spending: form 1590 books them under 261090, apart from expenses. "Гэрээний үлдэгдэл төлбөр", "дэлгүүрийн буцаалт", "Ахмадын сан", "орлого төвлөрүүлэв" are not returns |
+| Late payment after an "empty" month (2026-12-09) | A repeated payment also counts as late when the month before was reported "empty" but the payment is regular (same org, recipient, amount > 5M in ≥ 3 months) | The ministry's 2024-08 report is "empty" yet its monthly rents were paid twice on 2024-09-11 |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -50,7 +53,9 @@ src/budget_rag/
   months.py       "YYYY-MM" helpers: shift, missing report months
   recipients.py   recipient-name normalization (verified aliases only, each with evidence)
   shilendans.py   polite cached collector for Shilendans form 1116 (`collect`): portfolio org list,
-                  month status (submitted / empty / missing), cleaning + privacy
+                  month status (submitted / empty / missing / no_form), cleaning + privacy;
+                  form 1590 budget execution (`collect-execution`)
+  completeness.py reporting completeness: form 1590 execution vs. form 1116 payments, review list
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
   anomaly.py      unusual-transaction ML: features, Isolation Forest + LOF, injection recall, reasons
   routing.py      regex router: sql / rag / mixed / unsupported_sql
@@ -58,7 +63,7 @@ src/budget_rag/
   retrieval.py    dense + lexical hybrid search over evidence_chunks
   generation.py   optional OpenAI/Gemini phrasing, evidence-only prompt
   answer.py       glue: route → SQL and/or RAG → formatted answer
-  cli.py          `collect`, `ingest`, `ask`, `chat`, `anomalies`
+  cli.py          `collect`, `collect-execution`, `ingest`, `ask`, `chat`, `anomalies`, `completeness`
 tests/            pytest; tests must not depend on data/ (not in git)
 docs/ml_anomaly.md  ML method, results, manual top-10 review (Mongolian)
 docs/data_collection.md  how Shilendans data is fetched, cleaned, validated; register conflicts
@@ -81,6 +86,8 @@ PYTHONPATH=src python -m budget_rag ingest --limit 10   # small smoke test
 PYTHONPATH=src python -m budget_rag ingest              # full index
 PYTHONPATH=src python -m budget_rag ask "..."
 PYTHONPATH=src python -m budget_rag anomalies [--top 10] [--evaluate]
+PYTHONPATH=src python -m budget_rag collect-execution   # form 1590, newest report per org-year
+PYTHONPATH=src python -m budget_rag completeness [--year 2025] [--top 15]
 python -m pytest
 ```
 
@@ -91,21 +98,28 @@ python -m pytest
       "Холбогдох нэр томьёо" block; rows also embedded for RAG. Examples are always labelled хийсвэр.
 - [ ] Phase 2 — 20-question eval (8 numeric, 8 explanation, 4 not-in-database) + eval script
 - [ ] Phase 3 — Streamlit Chat + Overview tabs
-- [~] Phase 4 — done: ministry's own Shilendans form 1116, 2022-12..2026-11, 447 rows (2025 matches
-      the pilot CSV exactly); aliases extended with register evidence. Still to do: subordinate
-      organizations, 2024/2025 budget laws, citizens' budget
-- [~] Phase 5 — done: Isolation Forest (main) + LOF, 20 injected anomalies; on 447 rows Recall@20
-      70.0% vs 35% sorting by amount (chance 4.3%); manual top-10 review in docs/ml_anomaly.md.
-      Still to do: econ_code feature; Review tab in Streamlit
+- [~] Phase 4 — done: form 1116 for the whole portfolio (88 orgs, 2023-01..2026-11, 18,456 rows; the
+      ministry's rows match its own earlier file exactly); month statuses; form 1590 execution and the
+      reporting-completeness list. Still to do: 2024/2025 budget laws, citizens' budget
+- [~] Phase 5 — done: Isolation Forest (main) + LOF, 20 injected anomalies; ministry only (447 rows)
+      Recall@20 70.0%; whole portfolio without balance returns (18,255 rows) 29.5% vs 12.5% sorting by
+      amount (chance 0.1%); manual top-10 reviews in docs/ml_anomaly.md. Still to do: per-payer features
+      (payer_ratio), econ_code feature, non-spending transfers; Review tab in Streamlit
 - [ ] Phase 6 — enable Gemini LLM, compare on eval set
 
 ## Known data limits
 
-- Transactions: 447 rows from `collect` (falls back to the 82-row 2025 pilot CSV if absent); only the
-  ministry's own account (org 4076), all ≥ 5,000,000 MNT, salaries excluded (Shilendans' own 5M limit, so
-  nothing below 5M is visible). Missing reports: 2022-01..11, 2024-08 (answers say so).
+- Transactions: 18,456 rows from `collect` (88 portfolio orgs, 2023-01..2026-11; falls back to the
+  82-row 2025 pilot CSV if absent). Salaries excluded by law; only payments > 5M must be reported, but
+  some orgs also report smaller ones (3,029 rows < 5M) — never call a total "all spending".
+  Month statuses (4,136 org-months): submitted 2,684, empty ("nothing over 5M") 1,232, missing 32
+  (4 orgs), no_form 188 (4 orgs publish no form 1116 at all). Answers name missing/no_form months.
+- Source errors: 3 amounts are impossible (> the portfolio's whole 2026 budget) → `amount_error`, shown
+  but never summed; 33 payments without a recipient kept as "(хүлээн авагч бичээгүй)"; 112 lines without
+  an amount dropped; 212 unreadable dates kept as the report month's 1st day (collect_problems.txt).
 - Shilendans backend is undocumented (owner approved 2026-12-09): honest User-Agent, 1 req/s, cache;
-  bank accounts and addresses are dropped; citizen registers hashed; "***" → `person:hidden`.
+  recipients' bank accounts and addresses are dropped (the paying org's own treasury account is kept to
+  match form 1590); citizen registers hashed; "***" → `person:hidden`.
 - Register numbers have typing errors at the source → never merge recipients by register alone
   (see docs/data_collection.md). Payments to the ministry's own accounts and "Багцын гүйлгээ"
   (batch payouts to many people) hide the final recipient.
@@ -114,7 +128,16 @@ python -m pytest
   were separate payments — **unless** the report(s) right before that month are missing: then one
   copy per missing month is counted as a late payment (`late_payment_for`) and the answer warns how
   much lower the total would be if it was a duplicate (owner decisions 2026-12-09; logic in
-  `ingestion.mark_duplicates`). Real case: 2024-09 rent + building service, 2024-08 report missing.
+  `ingestion.mark_duplicates`). For a regular payment an "empty" previous month counts like a missing
+  one (owner decision 2026-12-09). Real case: 2024-09 rent + building service; the 2024-08 report is
+  "empty" (nothing over 5M) although both are paid every month.
+- Balance returns (~215 rows: 4.2bn in 2023, 5.8bn in 2024, 5.1bn in 2025) are not counted as
+  spending; answers list them per organization and year.
+- Form 1590 (18,739 lines, 2023..2026-11): its layout varies (tree ids or not, flat lists, doubled
+  lines, blank/IBAN/named accounts — `completeness.detail_lines`). 380 of 570 org-year-accounts add up
+  to their own "НИЙТ ЗАРЛАГА", 107 do not (all in id-less older layouts) → 43 org-years not compared.
+  Many orgs pay from a sibling account ("…34410" next to "…34010") that 1590 does not list; not merged
+  (unverified). Completeness list: 84 of 352 org-years (docs/data_collection.md).
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.
 - Procurement ceilings (verified 2026-12-09, Government resolution No. 02 of 2024-01-03, under
   procurement law art. 10.12; unit million MNT): direct purchase ≤ 20 for goods/works/services;

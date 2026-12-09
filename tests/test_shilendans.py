@@ -206,3 +206,57 @@ def test_payment_without_recipient_is_kept_as_blank():
     records, problems = s.to_records({1: line}, org_id=7, year=2025, month=6, recurring_id=1, data_id=2)
     assert records[0]["recipient_name"] == s.BLANK_RECIPIENT and records[0]["recipient_id"] == "recipient:blank"
     assert "recipient blank (kept)" in problems[0]
+
+
+EXEC_LINES = {
+    1: {"A": "100900034001", "B": "210101", "C": "НИЙТ ЗАРЛАГА", "D": "7718681800", "F": "7075728586.03",
+        "recordId": "131208"},
+    2: {"A": "100900034001", "B": "210304", "C": "Байрны түрээс", "D": "349197800", "E": "349197800",
+        "F": "349197800", "parentId": "131208", "recordId": "221011", "sourceFrom": "integration"},
+    3: {"A": "", "B": "", "C": "Тайлбар мөр"},
+}
+
+
+def test_execution_records_keep_tree_and_amounts():
+    rows = s.execution_records(EXEC_LINES, org_id=4076, year=2025, month=12, recurring_id=6598, data_id=7140936)
+    assert [r["econ_code"] for r in rows] == ["210101", "210304"]  # a line without a code is skipped
+    rent = rows[1]
+    assert rent["executed_to_date"] == "349197800.00" and rent["parent_id"] == "131208"
+    assert rows[0]["approved_to_date"] == "0.00"  # empty cell -> 0, never a guess
+    assert "rf=1590" in rent["source_url"] and "rm=12" in rent["source_url"]
+
+
+def test_collect_execution_uses_the_newest_report_of_the_year(tmp_path):
+    org_x = s.Org(id=9, name="Театр", sector="Соёл", budget_governor=3, in_ulaanbaatar=True)
+
+    def fake_fetch(url, headers):
+        if "Recurrings" in url:
+            return json.dumps({"data": [{"reportFormOrganizationRecurrings": [{"reportFormId": 1590, "id": 5}]}]})
+        if "publishHistory" in url:
+            month = int(s.urllib.parse.parse_qs(s.urllib.parse.urlparse(url).query)["month"][0])
+            return json.dumps([{"id": 700 + month, "status": True, "isLog": False, "createdAt": "x"}] if month <= 10 else [])
+        if "bodyInfo" in url:
+            return json.dumps({"pages": [{"beginLine": 1, "endLine": 3}]})
+        return json.dumps([{"col": c, "line": n, "data": v} for n, cells in EXEC_LINES.items() for c, v in cells.items()])
+
+    client = s.Client(cache_dir=tmp_path, delay_seconds=0, fetch=fake_fetch)
+    records, problems = s.collect_execution(client, [org_x], [2025], log=lambda _: None)
+    assert problems == [] and {r["report_month"] for r in records} == {"2025-10"}  # Nov, Dec not filed yet
+
+
+def test_payer_account_is_kept():
+    records, _ = s.to_records({1: LINE}, org_id=4076, year=2025, month=2, recurring_id=1, data_id=2)
+    assert records[0]["payer_account"] == "100900034001"
+
+
+def test_blank_account_cell_takes_the_account_above():
+    lines = {1: {"A": "100900034001", "B": "2101", "C": "Цалин"}, 2: {"A": "", "B": "210102", "C": "Нэмэгдэл", "F": "5"}}
+    rows = s.execution_records(lines, org_id=4076, year=2024, month=12, recurring_id=1, data_id=2)
+    assert [r["account"] for r in rows] == ["100900034001", "100900034001"]
+
+
+def test_account_number_forms():
+    assert s.account_number("Төрийн сан 100200208009") == "100200208009"
+    assert s.account_number("860090100110034010") == "100110034010"
+    assert s.account_number("100900034001 Улсын дуурь") == "100900034001"
+    assert s.account_number("80101") == "80101"   # a programme code, not an account: left as is

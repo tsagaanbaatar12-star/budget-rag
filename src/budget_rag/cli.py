@@ -34,6 +34,14 @@ def _parser() -> argparse.ArgumentParser:
     collect.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага (өгөхгүй бол яам + бүх харьяа)")
     collect.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     collect.add_argument("--list-orgs", action="store_true", help="Байгууллагын жагсаалтыг л харуулах")
+    complete = sub.add_parser("completeness", help="тайлагналт дутуу байж болзошгүй байгууллагууд (нягтлах)")
+    complete.add_argument("--year", type=int, help="зөвхөн энэ он")
+    complete.add_argument("--top", type=int, default=15)
+    complete.add_argument("--index", type=Path, default=INDEX_PATH)
+    execution = sub.add_parser("collect-execution",
+                               help="Шилэн данснаас төсвийн гүйцэтгэл (маягт 1590) татах (кэштэй, 1 хүсэлт/сек)")
+    execution.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага")
+    execution.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     return parser
 
 
@@ -84,6 +92,20 @@ def _print_review(connection: sqlite3.Connection, top: int) -> None:
         print(f"   Эх сурвалж: {row['source_url']} (CSV мөр {row['csv_row']})\n")
 
 
+def _print_completeness(connection: sqlite3.Connection, year: int | None, top: int) -> None:
+    from .anomaly import display_name  # the review view hides private individuals
+    from .completeness import DISCLAIMER, describe, review_list
+
+    items = review_list(connection, year)
+    print(f"ТАЙЛАГНАЛТ ДУТУУ БАЙЖ БОЛЗОШГҮЙ — НЯГТЛАХ ({year or 'бүх он'}): {len(items)} байгууллага-жил.")
+    print(f"Анхаар: {DISCLAIMER}\n")
+    for number, item in enumerate(items[:top], 1):
+        print(f"{number}. {item.org_name} — {item.year}")
+        for line in describe(item, display_name):
+            print(f"   • {line}")
+        print()
+
+
 def _print_evaluation(connection: sqlite3.Connection, runs: int) -> None:
     from .anomaly import INJECTION_TYPES, evaluate
 
@@ -108,12 +130,35 @@ def _ask(connection: sqlite3.Connection, settings: Settings, question: str, verb
     print(answer)
 
 
+def _collect_execution(org_ids: list[int] | None, years: list[int]) -> None:
+    from datetime import date
+
+    from .config import DATA_ROOT
+    from .shilendans import EXECUTION_FIELDS, Client, collect_execution, find_portfolio_orgs, write_csv
+
+    out_dir = DATA_ROOT / "shilendans_raw"
+    client = Client(cache_dir=out_dir / "cache")
+    orgs = find_portfolio_orgs(client)
+    if org_ids:
+        orgs = [org for org in orgs if org.id in set(org_ids)]
+    today = date.today()
+    print(f"{len(orgs)} байгууллага, он: {years}. Хүсэлт бүрийн хооронд 1 сек; кэшлэгдэнэ.")
+    records, problems = collect_execution(client, orgs, years, last_month={today.year: today.month - 1})
+    write_csv(records, out_dir / "execution_1590.csv", EXECUTION_FIELDS)
+    (out_dir / "execution_problems.txt").write_text("\n".join(problems), encoding="utf-8")
+    print(f"\n{len(records)} мөр -> {out_dir / 'execution_1590.csv'}")
+    print(f"Шинэ хүсэлт: {client.requests_made}; анхааруулга: {len(problems)} (execution_problems.txt)")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         settings = Settings.load()
         if args.command == "collect":
             _collect(args.org, args.years, args.list_orgs)
+            return 0
+        if args.command == "collect-execution":
+            _collect_execution(args.org, args.years)
             return 0
         if args.command == "ingest":
             outcomes = ingest_all(args.index, settings, limit=args.limit)
@@ -129,6 +174,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.command == "ask":
                 _ask(connection, settings, args.question, args.verbose)
+                return 0
+            if args.command == "completeness":
+                _print_completeness(connection, args.year, args.top)
                 return 0
             if args.command == "anomalies":
                 if args.evaluate:

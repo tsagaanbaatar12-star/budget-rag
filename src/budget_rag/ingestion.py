@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import re
 import json
 import sqlite3
 from collections import Counter
@@ -17,7 +18,7 @@ from .glossary import load_glossary
 from . import recipients
 from .recipients import base_key, canonical_recipient, loose_key, name_key
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
-from .months import missing_months_before
+from .months import shift_month
 
 GLOSSARY_PREFIX = "GLOSSARY::"
 
@@ -259,6 +260,30 @@ def _load_budget_facts(connection: sqlite3.Connection) -> tuple[int, bool]:
 IMPOSSIBLE_PAYMENT_100TH_MNT = 510_969_700_000 * 100
 
 
+# Balance returns ("үлдэгдэл буцаалт"): unspent money sent back to the state treasury or to the
+# parent organization, mostly at year end. Not spending, so totals leave them out (owner decision
+# 2026-12-09) and answers list them per organization and year. Form 1590 books them under code
+# 261090 "Төвлөрүүлэх шилжүүлэг", apart from expenses; form 1116 codes them inconsistently, so the
+# description decides. Reviewed on all 18,456 rows: "гэрээний үлдэгдэл төлбөр" (the rest of a
+# contract), "дэлгүүрийн буцаалт" (shop returns), "Ахмадын санд төвлөрүүлсэн" (veterans' fund) and
+# "орлого төвлөрүүлэв" (own revenue passed on) are NOT balance returns.
+_BALANCE_RETURN = re.compile(
+    r"үлдэгд\w*\s+(?:\S+\s+){0,2}төвлөрүүл"         # үлдэгдэл төвлөрүүлэв, ... буцаан / татан төвлөрүүлэв
+    r"|(?:буцаан|татан)\s+төвлөрүүл"
+    r"|(?:төвлөрүүлэх|төлвөрүүлэх)\s+(?:шилжүүл|гүйлгээ)"  # төвлөрүүлэх шилжүүлэг; typo "төлвөрүүлэх гүйлгээ"
+    r"|санхүүжилт\w*\s+(?:\S+\s+)?буцаа",           # санхүүжилт буцаан татав, санхүүжилтийг буцаав
+    re.IGNORECASE,
+)
+
+
+def is_balance_return(description: str, econ_code: str = "", econ_name: str = "") -> bool:
+    text = description.lower()
+    if "орлог" in text or "ахмадын сан" in text:
+        return False
+    return bool(_BALANCE_RETURN.search(text)) or econ_code == "261090" or "261090" in econ_name \
+        or "төвлөрүүлэх шилжүүлэг" in econ_name.lower()
+
+
 def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     # Reload when the CSV changes OR the name/duplicate rules change (aliases live in
     # recipients.py, merging and duplicate logic in this file).
@@ -298,6 +323,7 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
             # Only in the collected file; the 2025 pilot CSV leaves them empty.
             "econ_code": row.get("econ_code", "") or "",
             "econ_name": row.get("econ_name", "") or "",
+            "payer_account": row.get("payer_account", "") or "",
             "recipient_id": row.get("recipient_id", "") or "",
             # The pilot and ministry-only files have no org column: they are all the ministry.
             "org_id": int(row.get("org_id") or MINISTRY_ID),
@@ -313,7 +339,13 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
         # One payment larger than the whole portfolio's yearly budget cannot be right; the
         # source has typing errors such as "14742197014742196". Kept and shown, never summed.
         record["amount_error"] = int(record["amount_100th_mnt"] > IMPOSSIBLE_PAYMENT_100TH_MNT)
-    mark_duplicates(records, reported=_reported_by_org(month_rows, records))
+        record["balance_return"] = int(is_balance_return(
+            record["transaction_description"], record["econ_code"], record["econ_name"]))
+    empty = {}
+    for row in month_rows:
+        if row["status"] == "empty":
+            empty.setdefault(int(row["org_id"]), set()).add(row["report_month"])
+    mark_duplicates(records, reported=_reported_by_org(month_rows, records), empty=empty)
     columns = list(records[0]) if records else []
     connection.execute("DELETE FROM transactions")
     connection.executemany(
@@ -322,6 +354,43 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     )
     _mark_sync(connection, "transactions", digest)
     return len(records), True
+
+
+def _load_execution(connection: sqlite3.Connection) -> tuple[int, bool]:
+    """Form 1590 (budget execution) from execution_1590.csv next to the transactions file, if present.
+
+    Group lines ("НИЙТ ЗАРЛАГА", "Цалин хөлс ...") repeat the money of their parts; only detail
+    lines are summed (`completeness.detail_lines` explains the two layouts).
+    """
+    from .completeness import check_account, detail_lines
+    path = TRANSACTIONS.parent / "execution_1590.csv"
+    digest = hashlib.sha256(((_sha256(path) if path.is_file() else "none") + _sha256(Path(__file__))).encode()).hexdigest()
+    if not _needs_sync(connection, "budget_execution", digest):
+        return connection.execute("SELECT COUNT(*) FROM budget_execution").fetchone()[0], False
+    rows = [row for _, row in _csv_rows(path)] if path.is_file() else []
+    by_account: dict[tuple[str, str, str], list[dict]] = {}
+    for row in rows:
+        by_account.setdefault((row["org_id"], row["year"], row["account"]), []).append(row)
+    details: set[tuple[tuple[str, str, str], int]] = set()
+    checks: dict[tuple[str, str, str], str] = {}
+    for key, lines in by_account.items():
+        lines_of_key = detail_lines(lines)
+        details |= {(key, line) for line in lines_of_key}
+        checks[key] = check_account(lines, lines_of_key)
+    connection.execute("DELETE FROM budget_execution")
+    connection.executemany(
+        "INSERT INTO budget_execution(org_id, year, report_month, line_no, account, econ_code, econ_name, is_detail, "
+        "account_check, approved_year_100th_mnt, executed_100th_mnt, source_url) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(int(row["org_id"]), int(row["year"]), row["report_month"], int(row["line_no"]), row["account"],
+          row["econ_code"], row["econ_name"],
+          int(((row["org_id"], row["year"], row["account"]), int(row["line_no"])) in details),
+          checks[(row["org_id"], row["year"], row["account"])],
+          _amount_hundredths(row["approved_year"]) or 0, _amount_hundredths(row["executed_to_date"]) or 0,
+          row["source_url"]) for row in rows],
+    )
+    _mark_sync(connection, "budget_execution", digest)
+    return len(rows), True
 
 
 def _load_organizations(connection: sqlite3.Connection, path: Path) -> dict[int, dict]:
@@ -392,19 +461,48 @@ def register_conflicts(records: list[dict]) -> dict[str, list[str]]:
     return {rid: sorted(found) for rid, found in sorted(names.items()) if len(found) > 1}
 
 
-def mark_duplicates(records: list[dict], reported: dict[int, set[str]] | None = None) -> None:
+# A regular payment: same paying org, recipient and amount over 5M (must be reported) in this
+# many different report months.
+REGULAR_MIN_MONTHS = 3
+MUST_REPORT_100TH_MNT = 5_000_000 * 100
+
+
+def _late_months(month: str, reported: set[str], empty: set[str], regular: bool) -> list[str]:
+    """Months right before `month` whose payment may have been made late, closest first.
+
+    A month counts when its report is missing, or - for a regular payment only - when the
+    org reported it "empty" (nothing over 5M) although the payment is due every month.
+    """
+    if not reported:
+        return []
+    first, found, previous = min(reported), [], shift_month(month, -1)
+    while previous >= first and (previous not in reported or (regular and previous in empty)):
+        found.append(previous)
+        previous = shift_month(previous, -1)
+    return found
+
+
+def mark_duplicates(records: list[dict], reported: dict[int, set[str]] | None = None,
+                    empty: dict[int, set[str]] | None = None) -> None:
     """Decide which copies of a repeated payment are counted in totals.
 
     A group = rows flagged duplicate_candidate in the source that have the same
     date, amount, recipient and description. The first row is always counted.
     A later copy is either
-    - a late payment for a missing month (late_payment_for = "YYYY-MM", counted), or
+    - a late payment for a missing month, or for an "empty" month when the payment is a
+      regular one (late_payment_for = "YYYY-MM", counted), or
     - a duplicate (duplicate_of = first row's csv_row, left out of totals).
     A flagged row with no identical partner is counted normally. Answers warn
     about both cases and say how the total would change under the other reading.
     """
     if reported is None:  # months that have a report, per paying organization
         reported = _reported_by_org([], records)
+    empty = empty or {}
+    months_seen: dict[tuple, set[str]] = {}
+    for record in records:
+        if record["amount_100th_mnt"] > MUST_REPORT_100TH_MNT:
+            key = (record.get("org_id", MINISTRY_ID), record["recipient_canonical"], record["amount_100th_mnt"])
+            months_seen.setdefault(key, set()).add(record["report_month"])
     groups: dict[tuple, list[dict]] = {}
     for record in records:
         record["duplicate_of"] = None
@@ -420,11 +518,15 @@ def mark_duplicates(records: list[dict], reported: dict[int, set[str]] | None = 
         )
         groups.setdefault(key, []).append(record)
     for first, *copies in groups.values():
-        # Owner decision 2026-12-09: if the report(s) right before this month are
-        # missing, a copy is probably the missing month's payment made late
-        # (2024-08 report missing -> two rents paid on 2024-09-11). One copy per
-        # missing month is counted; any further copy is a duplicate.
-        missing = missing_months_before(first["report_month"], reported.get(first.get("org_id", MINISTRY_ID), set()))
+        # Owner decisions 2026-12-09: if the report(s) right before this month are
+        # missing - or "empty" while this is a regular monthly payment - a copy is probably
+        # that month's payment made late (the ministry's 2024-08 report is "empty", yet two
+        # rents were paid on 2024-09-11). One copy per such month is counted; any further
+        # copy is a duplicate.
+        org = first.get("org_id", MINISTRY_ID)
+        regular = len(months_seen.get((org, first["recipient_canonical"], first["amount_100th_mnt"]), ())) \
+            >= REGULAR_MIN_MONTHS
+        missing = _late_months(first["report_month"], reported.get(org, set()), empty.get(org, set()), regular)
         for number, record in enumerate(copies):
             if number < len(missing):
                 record["late_payment_for"] = missing[number]
@@ -477,6 +579,7 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
                 "glossary": _load_glossary(connection, settings),
                 "budget_facts": _load_budget_facts(connection),
                 "transactions": _load_transactions(connection),
+                "budget_execution": _load_execution(connection),
                 "investments": _load_investments(connection),
             }
     finally:

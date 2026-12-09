@@ -57,6 +57,11 @@ def _has_named_recipient(question: str) -> bool:
 
 
 
+# "2024 онд хэдэн төгрөгийн үлдэгдэл буцаасан бэ?" asks about balance returns themselves.
+_RETURNS_QUESTION = re.compile(r"үлдэгд\w*\s+(?:\S+\s+)?(?:буцаа|төвлөрүүл)|буцаасан\s+үлдэгд", re.IGNORECASE)
+RETURN_LABEL = "үлдэгдэл буцаалт (ашиглаагүй мөнгийг төрийн сан эсвэл дээд байгууллагад буцаасан)"
+
+
 def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     years = [int(match) for match in _YEAR.findall(question)]
     year = years[0] if years else None  # no year in the question -> the whole period in the data
@@ -87,7 +92,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         params.append(payer[0])
     # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates)
     # and impossible amounts (typing errors at the source, ingestion.IMPOSSIBLE_PAYMENT_100TH_MNT).
+    # Balance returns are not spending: counted only when the question asks about them.
+    returns_question = bool(_RETURNS_QUESTION.search(question))
     where = scope_where + " AND duplicate_of IS NULL AND amount_error = 0"
+    returns_where = where + " AND balance_return = 1"
+    where += f" AND balance_return = {int(returns_question)}"
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
         f"date_month_mismatch, late_payment_for, org_id, org_name, internal_transfer "
@@ -96,12 +105,13 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     ).fetchall()
     left_out = connection.execute(
         f"SELECT csv_row, duplicate_of, amount_100th_mnt FROM transactions "
-        f"WHERE {scope_where} AND duplicate_of IS NOT NULL ORDER BY csv_row",
+        f"WHERE {scope_where} AND duplicate_of IS NOT NULL AND balance_return = {int(returns_question)} "
+        f"ORDER BY csv_row",
         params,
     ).fetchall()
     errors = connection.execute(
         f"SELECT csv_row, amount_100th_mnt, org_name, source_url FROM transactions "
-        f"WHERE {scope_where} AND amount_error = 1 ORDER BY csv_row",
+        f"WHERE {scope_where} AND amount_error = 1 AND balance_return = {int(returns_question)} ORDER BY csv_row",
         params,
     ).fetchall()
     if not matched:
@@ -110,7 +120,10 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             subject += f" {payer[1]} (төлөгч)"
         if recipient:
             subject += f" {recipient} хүлээн авагчийн"
-        return SqlResult(f"{subject} гүйлгээний мэдээлэл одоогийн санд алга.", (str(TRANSACTION_FILE),))
+        what = "үлдэгдэл буцаалтын" if returns_question else "гүйлгээний"
+        note = _missing_reports_note(connection, available, year, payer[0]) if payer else ""
+        return SqlResult(f"{subject} {what} мэдээлэл одоогийн санд алга." + (f" {note}" if note else ""),
+                         (str(TRANSACTION_FILE),))
 
     total = sum(int(row["amount_100th_mnt"]) for row in matched)
     payers = {int(row["org_id"]) for row in matched}
@@ -120,7 +133,10 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     scope = f"{period} Шилэн дансны {len(matched)} гүйлгээний"
     if recipient:
         scope += f" {recipient} хүлээн авагчийн"
-    if count_question:
+    if returns_question:
+        text = (f"{period} {RETURN_LABEL}: {len(matched)} гүйлгээ, нийт {_format_mnt(total)}.\n"
+                + _by_org_year(matched, top=15))
+    elif count_question:
         text = f"{scope} бүртгэлд давхардсан байж болзошгүй мөрийг хасаад {len(matched)} гүйлгээ байна."
     elif amount_question:
         avg_100th_mnt = Decimal(total) / len(matched)  # _format_mnt converts hundredths to MNT
@@ -143,20 +159,40 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
     if payer:
         text += f"\nТөлсөн байгууллага: {payer[1]}."
-    elif len(payers) > 1:
+    elif len(payers) > 1 and not returns_question:
         text += "\n" + _by_payer(matched)
 
     org_count = connection.execute("SELECT COUNT(*) FROM organizations").fetchone()[0]
     if org_count > 1:
         caveats = [
-            f"Зөвхөн яам болон харьяа {org_count - 1} байгууллагын Шилэн дансанд тайлагнасан 5 сая төгрөгөөс "
-            "дээш (цалингаас бусад) зарлагын гүйлгээ; нийт зарлага гэж үзэж болохгүй."
+            f"Зөвхөн яам болон харьяа {org_count - 1} байгууллагын Шилэн дансанд тайлагнасан цалингаас бусад "
+            "зарлагын гүйлгээ: 5 сая төгрөгөөс дээшхийг заавал тайлагнадаг, зарим байгууллага бага дүнтэйг ч "
+            "оруулсан. Нийт зарлага гэж үзэж болохгүй."
         ]
     else:
         caveats = [
             "Зөвхөн яамны Шилэн дансанд тайлагнасан 5 сая төгрөгөөс дээш (цалингаас бусад) зарлагын гүйлгээ; "
             "яамны нийт зарлага гэж үзэж болохгүй."
         ]
+    if payer and year:
+        from .completeness import coverage_sentence, org_years  # form 1590 vs. 1116 for this payer
+
+        for item in org_years(connection, year, org_id=payer[0]):
+            if item.executed_100th_mnt is not None:
+                caveats.append(f"Харьцуулбал: {payer[1]} — {coverage_sentence(item)} Цалин, 5 саяас бага төлбөрийг "
+                               f"заавал тайлагнадаггүй тул 100% байх албагүй. Эх сурвалж: {item.execution_url}")
+    if not returns_question:
+        returned = connection.execute(
+            f"SELECT csv_row, report_month, amount_100th_mnt, org_id, org_name FROM transactions "
+            f"WHERE {returns_where} ORDER BY report_month, org_id, csv_row", params,
+        ).fetchall()
+        if returned:
+            returned_total = sum(int(row["amount_100th_mnt"]) for row in returned)
+            rows_cited = ", ".join(str(row["csv_row"]) for row in returned[:10]) + (" …" if len(returned) > 10 else "")
+            caveats.append(
+                f"Нийлбэрт оруулаагүй — {RETURN_LABEL}: {len(returned)} гүйлгээ, {_format_mnt(returned_total)}. "
+                f"{_by_org_year(returned, top=8)} (CSV мөр {rows_cited})"
+            )
     missing_note = _missing_reports_note(connection, available, year, payer[0] if payer else None)
     if missing_note:
         caveats.append(missing_note)
@@ -184,10 +220,20 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         rows = ", ".join(f"CSV мөр {row['csv_row']} нь {row['late_payment_for']} сарынх байж болно" for row in late[:10])
         if len(late) > 10:
             rows += f" … +{len(late) - 10}"
-        months = ", ".join(sorted({row["late_payment_for"] for row in late}))
+        status = {(int(org), month): state for org, month, state in connection.execute(
+            "SELECT org_id, report_month, status FROM report_months")}
+        empty = sorted({row["late_payment_for"] for row in late
+                        if status.get((int(row["org_id"]), row["late_payment_for"])) == "empty"})
+        absent = sorted({row["late_payment_for"] for row in late} - set(empty))
+        reasons = []
+        if absent:
+            reasons.append(f"өмнөх сарын ({', '.join(absent)}) тайлан санд алга")
+        if empty:
+            reasons.append(f"өмнөх сарын ({', '.join(empty)}) тайланг \"5 саяас дээш гүйлгээгүй\" гэж илгээсэн ч "
+                           "сар бүр төлдөг энэ төлбөр тэр сард алга")
         caveats.append(
             f"⚠ Хоцорсон төлбөр байж болзошгүй: ижил огноо, дүн, хүлээн авагчтай төлбөр давтагдсан ({rows}), "
-            f"харин өмнөх сарын ({months}) тайлан санд алга. Тусдаа төлбөр гэж тооцов. "
+            f"харин {'; '.join(reasons)}. Тусдаа төлбөр гэж тооцов. "
             f"Хэрэв давхардал бол нийт дүн {_format_mnt(late_total)}өөр бага байна."
         )
     if errors:
@@ -260,6 +306,21 @@ def _by_payer(rows: list[sqlite3.Row], top: int = 5) -> str:
         rest = ordered[top:]
         parts.append(f"бусад {len(rest)} байгууллага — {_format_mnt(sum(a for _, (a, _) in rest))}")
     return "Төлсөн байгууллагаар: " + "; ".join(parts) + "."
+
+
+def _by_org_year(rows: list[sqlite3.Row], top: int = 8) -> str:
+    """"Байгууллага, оноор: Театр (2024) — X (n); ..." — each organization's year marked separately."""
+    totals: dict[tuple[str, str], list[int]] = {}
+    for row in rows:
+        entry = totals.setdefault((row["org_name"] or str(row["org_id"]), row["report_month"][:4]), [0, 0])
+        entry[0] += int(row["amount_100th_mnt"])
+        entry[1] += 1
+    ordered = sorted(totals.items(), key=lambda item: -item[1][0])
+    parts = [f"{name} ({year}) — {_format_mnt(amount)} ({n})" for (name, year), (amount, n) in ordered[:top]]
+    if len(ordered) > top:
+        rest = ordered[top:]
+        parts.append(f"бусад {len(rest)} байгууллага-он — {_format_mnt(sum(a for _, (a, _) in rest))}")
+    return "Байгууллага, оноор: " + "; ".join(parts) + "."
 
 
 def _missing_reports_note(connection: sqlite3.Connection, available: list[str], year: int | None,

@@ -48,7 +48,9 @@ CREATE TABLE IF NOT EXISTS transactions (
     org_name TEXT NOT NULL DEFAULT '',
     org_group TEXT NOT NULL DEFAULT 'Яам', -- "Яам" / "Соёлын харьяа" / "Спортын салбар"
     internal_transfer INTEGER NOT NULL DEFAULT 0, -- 1 = the recipient is itself a portfolio organization
-    amount_error INTEGER NOT NULL DEFAULT 0       -- 1 = impossible amount (typing error at the source); never summed
+    amount_error INTEGER NOT NULL DEFAULT 0,      -- 1 = impossible amount (typing error at the source); never summed
+    balance_return INTEGER NOT NULL DEFAULT 0,    -- 1 = unspent money returned (ingestion.is_balance_return); not spending
+    payer_account TEXT NOT NULL DEFAULT ''        -- the paying org's treasury account (matches budget_execution)
 );
 CREATE TABLE IF NOT EXISTS organizations (
     org_id INTEGER PRIMARY KEY,
@@ -62,8 +64,23 @@ CREATE TABLE IF NOT EXISTS organizations (
 CREATE TABLE IF NOT EXISTS report_months (
     org_id INTEGER NOT NULL,
     report_month TEXT NOT NULL,
-    status TEXT NOT NULL,                  -- "submitted" / "empty" (nothing over 5M) / "missing"
+    status TEXT NOT NULL,                  -- "submitted" / "empty" (nothing over 5M) / "missing" / "no_form"
     PRIMARY KEY (org_id, report_month)
+);
+CREATE TABLE IF NOT EXISTS budget_execution (  -- Shilendans form 1590, the newest report of each year
+    org_id INTEGER NOT NULL,
+    year INTEGER NOT NULL,
+    report_month TEXT NOT NULL,            -- amounts are cumulative from January to this month
+    line_no INTEGER NOT NULL,
+    account TEXT NOT NULL,                 -- treasury account; matches transactions.payer_account
+    econ_code TEXT NOT NULL,
+    econ_name TEXT NOT NULL,
+    is_detail INTEGER NOT NULL,            -- 1 = no other line is its part; sum only these (no double counting)
+    account_check TEXT NOT NULL,           -- details vs. the report's own total: match / mismatch / unchecked
+    approved_year_100th_mnt INTEGER NOT NULL,
+    executed_100th_mnt INTEGER NOT NULL,
+    source_url TEXT NOT NULL,
+    PRIMARY KEY (org_id, year, line_no)
 );
 CREATE TABLE IF NOT EXISTS investments (
     id INTEGER PRIMARY KEY,
@@ -94,7 +111,7 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 9
 
 
 def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connection:

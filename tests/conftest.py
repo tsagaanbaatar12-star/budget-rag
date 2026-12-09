@@ -17,13 +17,13 @@ from budget_rag.db import connect
 COLUMNS = [
     "report_month", "source_row_no", "transaction_date", "amount_mnt", "currency_unit",
     "recipient_name", "transaction_description", "source_url", "duplicate_candidate",
-    "report_month_date_mismatch", "org_id", "org_name",
+    "report_month_date_mismatch", "org_id", "org_name", "econ_code", "econ_name", "payer_account",
 ]
 MINISTRY = {"org_id": 4076, "org_name": "Соёл, спорт, аялал жуулчлал, залуучуудын яам", "org_group": "Яам"}
 
 
 def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_no: str = "1",
-       org_id: int | str = "") -> dict[str, str]:
+       org_id: int | str = "", econ_code: str = "", account: str = "", description: str = "test") -> dict[str, str]:
     """One fake transaction row with sensible defaults."""
     return {
         "report_month": month,
@@ -32,13 +32,26 @@ def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_
         "amount_mnt": amount,
         "currency_unit": "MNT",
         "recipient_name": recipient,
-        "transaction_description": "test",
+        "transaction_description": description,
         "source_url": f"https://shilendans.gov.mn/test?rm={month[-2:]}",
         "duplicate_candidate": "true" if duplicate else "false",
         "report_month_date_mismatch": "false",
         "org_id": str(org_id),  # "" = the old single-organization files (the ministry)
         "org_name": "",
+        "econ_code": econ_code,
+        "econ_name": "",
+        "payer_account": account,
     }
+
+
+def execution_row(org_id: int, year: int, line_no: int, code: str, executed: str, *, account: str = "A1",
+                  record_id: str = "", parent_id: str = "", month: int = 12, name: str = "") -> dict:
+    """One form 1590 line (budget execution, cumulative to `month`)."""
+    return {"org_id": org_id, "year": year, "report_month": f"{year}-{month:02d}", "line_no": line_no,
+            "account": account, "econ_code": code, "econ_name": name or code, "record_id": record_id,
+            "parent_id": parent_id, "approved_year": executed, "approved_to_date": executed,
+            "executed_to_date": executed, "source_url": f"https://shilendans.gov.mn/test?rf=1590&org={org_id}",
+            "data_id": 1}
 
 
 def org(org_id: int, name: str, group: str = "Соёлын харьяа") -> dict:
@@ -49,8 +62,10 @@ def org(org_id: int, name: str, group: str = "Соёлын харьяа") -> dic
 def load_transactions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Return a function: rows -> open SQLite connection with those rows loaded."""
 
-    def _load(rows: list[dict[str, str]], *, orgs: list[dict] | None = None, months: list[tuple] | None = None):
-        """orgs / months (org_id, "YYYY-MM", status) imitate organizations.csv / report_months.csv."""
+    def _load(rows: list[dict[str, str]], *, orgs: list[dict] | None = None, months: list[tuple] | None = None,
+              execution: list[dict] | None = None):
+        """orgs / months (org_id, "YYYY-MM", status) / execution (form 1590 rows, see execution_row)
+        imitate organizations.csv / report_months.csv / execution_1590.csv."""
         csv_path = tmp_path / "transactions.csv"
         _write(csv_path, COLUMNS, rows)
         if orgs:
@@ -61,10 +76,14 @@ def load_transactions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         if months:
             _write(tmp_path / "report_months.csv", ["org_id", "report_month", "status"],
                    [dict(zip(["org_id", "report_month", "status"], m)) for m in months])
+        if execution:
+            from budget_rag.shilendans import EXECUTION_FIELDS
+            _write(tmp_path / "execution_1590.csv", EXECUTION_FIELDS, execution)
         monkeypatch.setattr(ingestion, "TRANSACTIONS", csv_path)
         connection = connect(tmp_path / "index.sqlite3", rebuild_if_outdated=True)
         with connection:
             ingestion._load_transactions(connection)
+            ingestion._load_execution(connection)
         return connection
 
     return _load

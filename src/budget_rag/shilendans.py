@@ -40,6 +40,7 @@ ORG_SERVICE = "/gap-organization-service"
 PORTAL_URL = "https://shilendans.gov.mn/organization/{org}?ry={year}&group=117&rfor={rfor}&rf={rf}&rm={month}"
 USER_AGENT = "budget-rag-research/0.1 (public transparency data; low request rate)"
 FORM_TRANSACTIONS = 1116
+FORM_EXECUTION = 1590  # approved budget and its execution by economic code (from the treasury system)
 BLANK_RECIPIENT = "(хүлээн авагч бичээгүй)"
 MINISTRY_ID = 4076
 MINISTRY_NAME = "Соёл, спорт, аялал жуулчлал, залуучуудын яам"
@@ -58,6 +59,7 @@ UB_CITY_ID = 1  # Shilendans refCityId of Ulaanbaatar
 # Column layout of form 1116, active since 2022-12-23 (reportFormHeaders).
 COLUMNS = {
     "A": "transaction_date",     # Өдөр цаг
+    "B": "payer_account",        # the paying org's own treasury account (public; matches form 1590)
     "C": "payer_account_name",   # Дансны нэр (which of the org's own accounts paid)
     "D": "econ_code",            # Эдийн засгийн ангиллын код
     "E": "econ_name",            # Эдийн засгийн ангилал
@@ -65,14 +67,14 @@ COLUMNS = {
     "G": "recipient_register",   # Регистрийн дугаар (converted, see recipient_id)
     "I": "amount",               # Дүн
     "J": "transaction_description",  # Гүйлгээний утга
-    # B (own account number), H (recipient account), K (address), L (attachment) are dropped.
+    # H (recipient's bank account), K (address), L (attachment) are dropped.
 }
 
 CSV_FIELDS = [
     "report_month", "source_row_no", "transaction_date", "amount_mnt", "currency_unit",
     "recipient_name", "transaction_description", "source_url", "duplicate_candidate",
     "report_month_date_mismatch", "econ_code", "econ_name", "recipient_id",
-    "payer_account_name", "org_id", "org_name", "data_id",
+    "payer_account_name", "org_id", "org_name", "data_id", "payer_account",
 ]
 ORG_FIELDS = ["org_id", "org_name", "org_group", "sector", "location", "budget_governor", "register_no"]
 
@@ -229,6 +231,20 @@ def month_lines(client: Client, org_id: int, recurring_id: int, data_id: int) ->
 # ---------------------------------------------------------------- cleaning
 
 _PERSON_REGISTER = re.compile(r"^[А-ЯӨҮЁ]{2}\d{8}$")
+_ACCOUNT_NUMBER = re.compile(r"\d{8,}")
+# IBAN-style treasury number: 2 check digits + bank code 0090 + the 12-digit account
+# ("860090100110034010" in form 1590 = "100110034010" in form 1116).
+_IBAN_ACCOUNT = re.compile(r"\d{2}0090(\d{12})")
+
+
+def account_number(text: str) -> str:
+    """The account number alone: some cells add a name ("Төрийн сан 100200208009") or write it
+    in IBAN form; both forms of the same account must match."""
+    found = _ACCOUNT_NUMBER.search(text or "")
+    if not found:
+        return (text or "").strip()
+    iban = _IBAN_ACCOUNT.fullmatch(found.group())
+    return iban.group(1) if iban else found.group()
 
 
 def recipient_id(register: str) -> str:
@@ -299,6 +315,7 @@ def to_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, mont
             "econ_name": " ".join(named["econ_name"].split()),
             "recipient_id": recipient_id(named["recipient_register"]) or ("recipient:blank" if not named["recipient_name"].strip() else ""),
             "payer_account_name": " ".join(named["payer_account_name"].split()),
+            "payer_account": account_number(named["payer_account"]),
             "org_id": org_id,
             "org_name": org_name,
             "data_id": data_id,
@@ -371,3 +388,89 @@ def write_csv(records: list[dict], path: Path, fields: list[str] = CSV_FIELDS) -
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(records)
+
+
+# ---------------------------------------------------------------- form 1590: budget execution
+
+# Columns of form 1590 ("Төсвийн байгууллагын батлагдсан төсөв, гүйцэтгэл ... эдийн засгийн ангиллаар").
+# Amounts are cumulative from January ("өссөн дүнгээр"), so the year's last report covers the year.
+EXECUTION_COLUMNS = {
+    "A": "account",            # Данс (treasury account)
+    "B": "econ_code",          # Эдийн засгийн ангиллын код
+    "C": "econ_name",          # Эдийн засгийн ангилал
+    "D": "approved_year",      # Батлагдсан төсөв жилээр
+    "E": "approved_to_date",   # Батлагдсан төсөв тайлант үе /өссөн дүнгээр/
+    "F": "executed_to_date",   # Батлагдсан төсвийн гүйцэтгэл /өссөн дүнгээр/
+}
+EXECUTION_FIELDS = [
+    "org_id", "year", "report_month", "line_no", "account", "econ_code", "econ_name", "record_id", "parent_id",
+    "approved_year", "approved_to_date", "executed_to_date", "source_url", "data_id",
+]
+
+
+def latest_submission(client: Client, org_id: int, recurring_id: int, year: int, last_month: int) -> tuple[int, int] | None:
+    """(month, data id) of the newest report from `last_month` back to January, or None."""
+    for month in range(last_month, 0, -1):
+        _, data_id = month_submission(client, org_id, recurring_id, year, month)
+        if data_id is not None:
+            return month, data_id
+    return None
+
+
+def execution_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, month: int,
+                      recurring_id: int, data_id: int) -> list[dict]:
+    """Form 1590 lines as CSV records. recordId / parentId keep the tree (totals vs. detail lines)."""
+    url = PORTAL_URL.format(org=org_id, year=year, rfor=recurring_id, rf=FORM_EXECUTION, month=month)
+    records = []
+    account = ""
+    for line, cells in sorted(lines.items()):
+        named = {name: cells.get(col, "") for col, name in EXECUTION_COLUMNS.items()}
+        # Some reports leave the account cell blank on random lines (e.g. the ministry's 2024
+        # report, one account throughout): such a line belongs to the account of the line above.
+        account = account_number(named["account"]) or account
+        if not named["econ_code"].strip():
+            continue
+
+        def money(key: str) -> str:
+            value = parse_amount(named[key])
+            return f"{value:.2f}" if value is not None else "0.00"
+
+        records.append({
+            "org_id": org_id, "year": year, "report_month": f"{year}-{month:02d}", "line_no": line,
+            "account": account, "econ_code": named["econ_code"].strip(),
+            "econ_name": " ".join(named["econ_name"].split()),
+            "record_id": cells.get("recordId", ""), "parent_id": cells.get("parentId", ""),
+            "approved_year": money("approved_year"), "approved_to_date": money("approved_to_date"),
+            "executed_to_date": money("executed_to_date"), "source_url": url, "data_id": data_id,
+        })
+    return records
+
+
+def collect_execution(client: Client, orgs: list[Org], years: list[int], *, last_month: dict[int, int] | None = None,
+                      log: Callable[[str], None] = print) -> tuple[list[dict], list[str]]:
+    """The newest form 1590 report of every org and year. Returns (records, problems).
+
+    Same rules as `collect`: an error skips only that org-year, and the cache makes re-runs cheap.
+    """
+    records: list[dict] = []
+    problems: list[str] = []
+    for number, org in enumerate(orgs, 1):
+        for year in years:
+            try:
+                recurring_id = find_recurring_id(client, org.id, year, FORM_EXECUTION)
+                found = latest_submission(client, org.id, recurring_id, year, (last_month or {}).get(year, 12)) \
+                    if recurring_id else None
+                if found is None:
+                    reason = "no form" if recurring_id is None else "no report"
+                    problems.append(f"org {org.id} {year}: form {FORM_EXECUTION} {reason}")
+                    log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: гүйцэтгэлийн тайлан алга ({reason})")
+                    continue
+                month, data_id = found
+                rows = execution_records(month_lines(client, org.id, recurring_id, data_id), org_id=org.id,
+                                         year=year, month=month, recurring_id=recurring_id, data_id=data_id)
+                records += rows
+                log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: {month}-р сар хүртэлх гүйцэтгэл, {len(rows)} мөр")
+            except Exception as exc:  # noqa: BLE001 - a long batch must not die on one odd response
+                problems.append(f"org {org.id} {year}: {type(exc).__name__}: {exc}")
+                log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: АЛДАА {type(exc).__name__}: {exc}")
+    return records, problems

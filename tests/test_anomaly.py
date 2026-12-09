@@ -161,3 +161,11 @@ def test_review_reason_mentions_missing_previous_report():
 def test_blank_recipient_is_not_treated_as_a_person():
     from budget_rag.shilendans import BLANK_RECIPIENT
     assert not is_individual(BLANK_RECIPIENT, "recipient:blank")
+
+
+def test_balance_returns_are_not_given_to_the_model(load_transactions):
+    from budget_rag.anomaly import load_transactions as load_for_model
+    rows = [tx("2025-11", "9000000.00", "Түрээслүүлэгч ХХК"),
+            tx("2025-12", "400000000.00", "Төв төрийн сан", row_no="2", description="Үлдэгдэл төвлөрүүлэв")]
+    frame = load_for_model(load_transactions(rows))
+    assert list(frame["amount_100th_mnt"]) == [9_000_000 * 100]
