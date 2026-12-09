@@ -49,7 +49,7 @@ def load_transactions(connection: sqlite3.Connection) -> pd.DataFrame:
         "SELECT csv_row, report_month, transaction_date, amount_100th_mnt, recipient_name, "
         "recipient_canonical, recipient_id, transaction_description, source_url, org_id, org_name "
         # typing errors would dwarf everything; balance returns are not spending
-        "FROM transactions WHERE amount_error = 0 AND balance_return = 0 ORDER BY csv_row",
+        "FROM transactions WHERE amount_error = 0 AND non_spending = '' ORDER BY csv_row",
         connection,
     )
     df["amount_mnt"] = df["amount_100th_mnt"] / 100

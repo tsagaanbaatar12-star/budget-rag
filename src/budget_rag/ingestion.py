@@ -284,6 +284,39 @@ def is_balance_return(description: str, econ_code: str = "", econ_name: str = ""
         or "төвлөрүүлэх шилжүүлэг" in econ_name.lower()
 
 
+# Money moved between the paying organization's own accounts: it never leaves the organization.
+_OWN_TRANSFER = re.compile(
+    r"данс\w*\s+хооронд"                                  # "Данс хооронд шилжүүлэв"
+    r"|өөрийн\s+данс"
+    r"|(?:шинэ|нэмэлтийн|зөв)\s+дансанд\s+(?:шилжүүл|төвлөрүүл)"  # "Орлого нэмэлтийн дансанд төвлөрүүлэв"
+    r"|данс\s+солигдсон",                                  # "Данс солигдсон үлдэгдэл шинэ дансанд шилжүүлэв"
+    re.IGNORECASE,
+)
+# Revenue the organization earned (tickets, rent, asset sales), passed on to the budget.
+_REVENUE_TRANSFER = re.compile(
+    r"орлог\w*\s+(?:\S+\s+){0,2}(?:төвлөрүүл|төвөлрүүл)"    # "Орлого төвлөрүүлэв", "Орлогоос 20% төвлөрүүлэв"
+    r"|орлог(?:ыг|о)\s+шилжүүл"                            # "давсан орлогыг шилжүүлэв" (not "орлогоос урамшуулал")
+    r"|орлог\w*\s+хаа",                                   # "орлого хаав"
+    re.IGNORECASE,
+)
+
+
+def non_spending_kind(description: str, econ_code: str = "", econ_name: str = "") -> str:
+    """'' for spending, else the kind of payment that is not spending (owner decisions 2026-12-09).
+    Money received by mistake ("буцсан орлого", "нэр данс зөрүү орлого", "НДЗ") stays as it is: the
+    same words are used for paying it back to the sender and for moving it to the right own account."""
+    if is_balance_return(description, econ_code, econ_name):
+        return "balance_return"
+    text = description.lower().strip(" .")
+    if re.search(r"зөрүү|ндз|буцсан", text):
+        return ""
+    if _OWN_TRANSFER.search(text) and "буца" not in text:
+        return "own_transfer"
+    if _REVENUE_TRANSFER.search(text):
+        return "revenue_transfer"
+    return ""
+
+
 def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     # Reload when the CSV changes OR the name/duplicate rules change (aliases live in
     # recipients.py, merging and duplicate logic in this file).
@@ -339,8 +372,8 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
         # One payment larger than the whole portfolio's yearly budget cannot be right; the
         # source has typing errors such as "14742197014742196". Kept and shown, never summed.
         record["amount_error"] = int(record["amount_100th_mnt"] > IMPOSSIBLE_PAYMENT_100TH_MNT)
-        record["balance_return"] = int(is_balance_return(
-            record["transaction_description"], record["econ_code"], record["econ_name"]))
+        record["non_spending"] = non_spending_kind(
+            record["transaction_description"], record["econ_code"], record["econ_name"])
     empty = {}
     for row in month_rows:
         if row["status"] == "empty":

@@ -1,5 +1,5 @@
 """Reporting completeness: budget execution (form 1590) vs. reported payments (form 1116)."""
-from budget_rag.completeness import detail_lines, org_years, payment_code, review_list
+from budget_rag.completeness import budget_account, describe, detail_lines, org_years, payment_code, review_list
 
 from conftest import MINISTRY, execution_row, org, tx
 
@@ -162,7 +162,35 @@ def test_balance_return_is_not_compared_as_spending(load_transactions):
             tx("2025-12", "400000000.00", "УТБ-ын татан төвлөрүүлэлт", row_no="2", org_id=42217, account="A1",
                description="Үлдэгдэл төвлөрүүлэв")]
     [item] = org_years(load_transactions(rows, orgs=ORGS, execution=execution), 2025, org_id=42217)
-    assert item.share == 1.0 and item.returned_100th_mnt == 400_000_000 * 100 and not item.needs_review
+    assert item.share == 1.0 and not item.needs_review
+    assert item.non_spending_100th_mnt == {"balance_return": 400_000_000 * 100}
+
+
+def test_own_account_transfer_is_not_compared_as_spending(load_transactions):
+    # The film fund's real case: a transfer between its own accounts looked like 7.4bn of extra spending.
+    execution = [execution_row(42217, 2025, 1, "210304", "100000000")]
+    rows = [tx("2025-05", "100000000.00", "Түрээслүүлэгч ХХК", org_id=42217, econ_code="210304", account="A1"),
+            tx("2025-11", "7404152000.00", "Улсын филармони н.с", row_no="2", org_id=42217, account="A1",
+               description="6854001 - Данс хооронд шилжүүлэв")]
+    [item] = org_years(load_transactions(rows, orgs=ORGS, execution=execution), 2025, org_id=42217)
+    assert item.share == 1.0 and item.excess_100th_mnt == 0
+    assert any(line.startswith("Өөрийн данс хооронд шилжүүлэг 7,404.2 сая ₮") for line in describe(item))
+
+
+def test_payment_account_34410_counts_as_its_budget_account(load_transactions):
+    assert budget_account("100110034410") == "100110034010"
+    assert budget_account("100110034401") == "100110034401"   # other pairs are not verified
+    assert budget_account("1002001134410") == "1002001134410"  # 13 digits: a typing error, left alone
+    execution = [execution_row(42217, 2025, 1, "210304", "100000000", account="100110034010")]
+    rows = [tx("2025-05", "60000000.00", "Түрээслүүлэгч ХХК", org_id=42217, econ_code="210304", account="100110034010"),
+            tx("2025-06", "40000000.00", "Түрээслүүлэгч ХХК", row_no="2", org_id=42217, econ_code="210304",
+               account="100110034410"),
+            tx("2025-07", "9000000.00", "Өөр ХХК", row_no="3", org_id=42217, econ_code="210304", account="100110034401")]
+    [item] = org_years(load_transactions(rows, orgs=ORGS, execution=execution), 2025, org_id=42217)
+    assert item.reported_100th_mnt == 100_000_000 * 100 and item.share == 1.0
+    assert item.payment_accounts_100th_mnt == 40_000_000 * 100
+    assert item.other_accounts_100th_mnt == 9_000_000 * 100
+    assert "…34410 төлбөрийн данснаас 40.0 сая ₮" in describe(item)[0]
 
 
 def test_flat_list_without_group_lines_counts_every_line():
@@ -185,3 +213,16 @@ def test_social_insurance_payments_are_not_compared_with_non_salary_spending(loa
     rows[1]["econ_name"] = "210201"
     [item] = org_years(load_transactions(rows, orgs=ORGS, execution=execution), 2025, org_id=42217)
     assert item.share == 1.0
+
+
+def test_excess_from_the_payment_account_names_that_account(load_transactions):
+    # Real pattern (e.g. a culture agency's festival costs): the payment account pays more than the
+    # budget account spent; the money probably came from elsewhere. Stated as a possible cause only.
+    execution = [execution_row(42217, 2024, 1, "210801", "100000000", account="100900034010")]
+    rows = [tx("2024-05", "60000000.00", "Наадам ХХК", org_id=42217, econ_code="210801", account="100900034010"),
+            tx("2024-07", "200000000.00", "Наадам ХХК", row_no="2", org_id=42217, econ_code="210801",
+               account="100900034410")]
+    [item] = org_years(load_transactions(rows, orgs=ORGS, execution=execution), 2024, org_id=42217)
+    assert item.excess_100th_mnt == 160_000_000 * 100 and item.needs_review
+    [line] = [l for l in describe(item) if l.startswith("Тайлагнасан гүйлгээ")]
+    assert "…34410 төлбөрийн данснаас төлсөн" in line and "сэжиг" not in line

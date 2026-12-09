@@ -57,9 +57,21 @@ def _has_named_recipient(question: str) -> bool:
 
 
 
-# "2024 онд хэдэн төгрөгийн үлдэгдэл буцаасан бэ?" asks about balance returns themselves.
-_RETURNS_QUESTION = re.compile(r"үлдэгд\w*\s+(?:\S+\s+)?(?:буцаа|төвлөрүүл)|буцаасан\s+үлдэгд", re.IGNORECASE)
-RETURN_LABEL = "үлдэгдэл буцаалт (ашиглаагүй мөнгийг төрийн сан эсвэл дээд байгууллагад буцаасан)"
+# Payments that are not spending (ingestion.non_spending_kind): left out of every spending total,
+# listed in a note instead; a question about one kind ("хэдэн төгрөгийн үлдэгдэл буцаасан бэ?")
+# is answered from that kind alone.
+NON_SPENDING_LABELS = {
+    "balance_return": "үлдэгдэл буцаалт (ашиглаагүй мөнгийг төрийн сан эсвэл дээд байгууллагад буцаасан)",
+    "own_transfer": "өөрийн данс хооронд шилжүүлэг (мөнгө байгууллагаасаа гараагүй)",
+    "revenue_transfer": "орлого төвлөрүүлэлт (байгууллагын олсон орлогыг төсөвт шилжүүлсэн)",
+}
+_NON_SPENDING_NOUNS = {"balance_return": "үлдэгдэл буцаалтын", "own_transfer": "данс хоорондын шилжүүлгийн",
+                       "revenue_transfer": "орлого төвлөрүүлэлтийн"}
+_NON_SPENDING_QUESTIONS = {
+    "balance_return": re.compile(r"үлдэгд\w*\s+(?:\S+\s+)?(?:буцаа|төвлөрүүл)|буцаасан\s+үлдэгд", re.IGNORECASE),
+    "own_transfer": re.compile(r"данс\w*\s+хооронд|өөрийн\s+данс", re.IGNORECASE),
+    "revenue_transfer": re.compile(r"орлог\w*\s+(?:\S+\s+)?төвлөрүүл", re.IGNORECASE),
+}
 
 
 def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
@@ -92,11 +104,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         params.append(payer[0])
     # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates)
     # and impossible amounts (typing errors at the source, ingestion.IMPOSSIBLE_PAYMENT_100TH_MNT).
-    # Balance returns are not spending: counted only when the question asks about them.
-    returns_question = bool(_RETURNS_QUESTION.search(question))
-    where = scope_where + " AND duplicate_of IS NULL AND amount_error = 0"
-    returns_where = where + " AND balance_return = 1"
-    where += f" AND balance_return = {int(returns_question)}"
+    # Balance returns and transfers are not spending: counted only when the question asks about them.
+    # `asked` is one of our own keys, so it is safe inside the SQL text.
+    asked = next((kind for kind, pattern in _NON_SPENDING_QUESTIONS.items() if pattern.search(question)), "")
+    counted_where = scope_where + " AND duplicate_of IS NULL AND amount_error = 0"
+    where = counted_where + f" AND non_spending = '{asked}'"
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
         f"date_month_mismatch, late_payment_for, org_id, org_name, internal_transfer "
@@ -105,13 +117,13 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     ).fetchall()
     left_out = connection.execute(
         f"SELECT csv_row, duplicate_of, amount_100th_mnt FROM transactions "
-        f"WHERE {scope_where} AND duplicate_of IS NOT NULL AND balance_return = {int(returns_question)} "
+        f"WHERE {scope_where} AND duplicate_of IS NOT NULL AND non_spending = '{asked}' "
         f"ORDER BY csv_row",
         params,
     ).fetchall()
     errors = connection.execute(
         f"SELECT csv_row, amount_100th_mnt, org_name, source_url FROM transactions "
-        f"WHERE {scope_where} AND amount_error = 1 AND balance_return = {int(returns_question)} ORDER BY csv_row",
+        f"WHERE {scope_where} AND amount_error = 1 AND non_spending = '{asked}' ORDER BY csv_row",
         params,
     ).fetchall()
     if not matched:
@@ -120,7 +132,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             subject += f" {payer[1]} (төлөгч)"
         if recipient:
             subject += f" {recipient} хүлээн авагчийн"
-        what = "үлдэгдэл буцаалтын" if returns_question else "гүйлгээний"
+        what = _NON_SPENDING_NOUNS.get(asked, "гүйлгээний")
         note = _missing_reports_note(connection, available, year, payer[0]) if payer else ""
         return SqlResult(f"{subject} {what} мэдээлэл одоогийн санд алга." + (f" {note}" if note else ""),
                          (str(TRANSACTION_FILE),))
@@ -133,8 +145,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     scope = f"{period} Шилэн дансны {len(matched)} гүйлгээний"
     if recipient:
         scope += f" {recipient} хүлээн авагчийн"
-    if returns_question:
-        text = (f"{period} {RETURN_LABEL}: {len(matched)} гүйлгээ, нийт {_format_mnt(total)}.\n"
+    if asked:
+        text = (f"{period} {NON_SPENDING_LABELS[asked]}: {len(matched)} гүйлгээ, нийт {_format_mnt(total)}.\n"
                 + _by_org_year(matched, top=15))
     elif count_question:
         text = f"{scope} бүртгэлд давхардсан байж болзошгүй мөрийг хасаад {len(matched)} гүйлгээ байна."
@@ -159,7 +171,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
     if payer:
         text += f"\nТөлсөн байгууллага: {payer[1]}."
-    elif len(payers) > 1 and not returns_question:
+    elif len(payers) > 1 and not asked:
         text += "\n" + _by_payer(matched)
 
     org_count = connection.execute("SELECT COUNT(*) FROM organizations").fetchone()[0]
@@ -175,23 +187,26 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             "яамны нийт зарлага гэж үзэж болохгүй."
         ]
     if payer and year:
-        from .completeness import coverage_sentence, org_years  # form 1590 vs. 1116 for this payer
+        from .completeness import coverage_sentence, excess_sentence, org_years  # form 1590 vs. 1116
 
         for item in org_years(connection, year, org_id=payer[0]):
             if item.executed_100th_mnt is not None:
-                caveats.append(f"Харьцуулбал: {payer[1]} — {coverage_sentence(item)} Цалин, 5 саяас бага төлбөрийг "
-                               f"заавал тайлагнадаггүй тул 100% байх албагүй. Эх сурвалж: {item.execution_url}")
-    if not returns_question:
-        returned = connection.execute(
+                excess = f" {excess_sentence(item)}" if item.excess_100th_mnt else ""
+                caveats.append(f"Харьцуулбал: {payer[1]} — {coverage_sentence(item)}{excess} Цалин, 5 саяас бага "
+                               f"төлбөрийг заавал тайлагнадаггүй тул 100% байх албагүй. Эх сурвалж: {item.execution_url}")
+    for kind, label in NON_SPENDING_LABELS.items():
+        if kind == asked:
+            continue
+        left = connection.execute(
             f"SELECT csv_row, report_month, amount_100th_mnt, org_id, org_name FROM transactions "
-            f"WHERE {returns_where} ORDER BY report_month, org_id, csv_row", params,
+            f"WHERE {counted_where} AND non_spending = '{kind}' ORDER BY report_month, org_id, csv_row", params,
         ).fetchall()
-        if returned:
-            returned_total = sum(int(row["amount_100th_mnt"]) for row in returned)
-            rows_cited = ", ".join(str(row["csv_row"]) for row in returned[:10]) + (" …" if len(returned) > 10 else "")
+        if left:
+            left_total = sum(int(row["amount_100th_mnt"]) for row in left)
+            rows_cited = ", ".join(str(row["csv_row"]) for row in left[:10]) + (" …" if len(left) > 10 else "")
             caveats.append(
-                f"Нийлбэрт оруулаагүй — {RETURN_LABEL}: {len(returned)} гүйлгээ, {_format_mnt(returned_total)}. "
-                f"{_by_org_year(returned, top=8)} (CSV мөр {rows_cited})"
+                f"Нийлбэрт оруулаагүй — {label}: {len(left)} гүйлгээ, {_format_mnt(left_total)}. "
+                f"{_by_org_year(left, top=8)} (CSV мөр {rows_cited})"
             )
     missing_note = _missing_reports_note(connection, available, year, payer[0] if payer else None)
     if missing_note:

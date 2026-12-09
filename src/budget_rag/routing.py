@@ -21,7 +21,8 @@ _EXPLANATION = re.compile(
 )
 _TRANSACTION = re.compile(
     r"гүйлгээ|шилжүүл|төлсөн|төлбөр|хүлээн\s+авагч|компан|нийлүүлэгч|зарцуулсан|зарцуулалт"
-    r"|үлдэгд\w*\s+(?:\S+\s+)?(?:буцаа|төвлөрүүл)",  # balance returns: "үлдэгдэл буцаасан"
+    r"|үлдэгд\w*\s+(?:\S+\s+)?(?:буцаа|төвлөрүүл)"  # balance returns: "үлдэгдэл буцаасан"
+    r"|орлог\w*\s+(?:\S+\s+)?төвлөрүүл",              # revenue passed on to the budget
     re.IGNORECASE,
 )
 # "төсв" covers inflected forms where ө drops: төсвийн, төсвөөс, төсвөө (but not "төсөл" = project).

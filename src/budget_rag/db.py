@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     org_group TEXT NOT NULL DEFAULT 'Яам', -- "Яам" / "Соёлын харьяа" / "Спортын салбар"
     internal_transfer INTEGER NOT NULL DEFAULT 0, -- 1 = the recipient is itself a portfolio organization
     amount_error INTEGER NOT NULL DEFAULT 0,      -- 1 = impossible amount (typing error at the source); never summed
-    balance_return INTEGER NOT NULL DEFAULT 0,    -- 1 = unspent money returned (ingestion.is_balance_return); not spending
+    non_spending TEXT NOT NULL DEFAULT '',        -- '' = spending; else balance_return / own_transfer /
+                                                  -- revenue_transfer (ingestion.non_spending_kind); never summed as spending
     payer_account TEXT NOT NULL DEFAULT ''        -- the paying org's treasury account (matches budget_execution)
 );
 CREATE TABLE IF NOT EXISTS organizations (
@@ -111,7 +112,7 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connection:

@@ -39,7 +39,8 @@ get approval before architectural changes.
 | Portfolio orgs (2026-12-09) | Shilendans budget type 31 (the ministry + 53 culture bodies, the list on the ministry's own Shilendans page) and 16391 (34 sport bodies). Not: soum/district culture centers (local budgets), Tourism Development Center (Shilendans files it under the environment ministry) | Type 31 is Shilendans' own definition; the ministry's 2025 internal audit covers "Спортын салбарын 32 байгууллага" |
 | Payer vs recipient (2026-12-09) | Totals cover the whole portfolio and always show "Төлсөн байгууллагаар" (who paid). A named portfolio org filters by payer; the Mongolian case ending decides the role ("музейд" received, "музей зарцуулсан" / "яамнаас" paid). Transfers between portfolio orgs are flagged (`internal_transfer`) and warned about (double counting) | Label every number; never add the ministry's transfer and the subordinate's spending of it silently |
 | Reporting completeness (2026-12-09) | Collect Shilendans form 1590 (budget execution by treasury account + econ code; the newest report of each year) and compare its non-salary spending with the payments reported in form 1116, per account and code. Org-years with no form, missing months, a spending line ≥ months × 5M with no payment, a regular > 5M payment absent in an "empty"/missing month, or reported ≥ 20M and ≥ 10% more than spent go to a "тайлагналт дутуу — нягтлах" list (`completeness`). A 1590 account whose detail lines do not add up to its own "НИЙТ ЗАРЛАГА" is not compared | The owner wants under-reporting surfaced prominently; Rule 4 still applies — the list states facts and legitimate causes (salaries and < 5M are not required), never "suspicious" |
-| Balance returns (2026-12-09) | Payments that send unspent money back ("үлдэгдэл төвлөрүүлэв", "төвлөрүүлэх шилжүүлэг", "санхүүжилт буцаан татав"; `ingestion.is_balance_return`) are left out of spending totals, the completeness comparison and the ML, and every answer lists them per organization and year; "үлдэгдэл буцаасан" questions are answered from them | Not spending: form 1590 books them under 261090, apart from expenses. "Гэрээний үлдэгдэл төлбөр", "дэлгүүрийн буцаалт", "Ахмадын сан", "орлого төвлөрүүлэв" are not returns |
+| Non-spending payments (2026-12-09) | Balance returns ("үлдэгдэл төвлөрүүлэв", "төвлөрүүлэх шилжүүлэг", "санхүүжилт буцаан татав"), own-account transfers ("Данс хооронд шилжүүлэв", "шинэ дансанд шилжүүлэв") and revenue transfers ("Орлого төвлөрүүлэв", "орлого хаав") are tagged in `transactions.non_spending` (`ingestion.non_spending_kind`), left out of spending totals, the completeness comparison and the ML, and every answer lists each kind per organization and year; a question about one kind is answered from it | Not spending: form 1590 books returns under 261090, apart from expenses; transfers never leave the org. "Гэрээний үлдэгдэл төлбөр", "дэлгүүрийн буцаалт", "Ахмадын сан", "орлогоос урамшуулал" and mistaken receipts ("нэр данс зөрүү", "НДЗ", "буцсан орлого": the same words mean a refund to the sender or a move to the right own account) stay as spending |
+| Payment accounts (2026-12-09) | A payment from an account ending "34410" counts as a payment from the budget account with the same leading digits and "34010" (`completeness.budget_account`); answers show that part separately. Other look-alike pairs (34430/34030, 34401/34001 …) are not merged | Owner's statement; the other pairs are unverified. In 21 org-years the 34410 account pays more than the 34010 budget spent (money from outside the org's budget, e.g. event funding) — stated as a possible cause |
 | Late payment after an "empty" month (2026-12-09) | A repeated payment also counts as late when the month before was reported "empty" but the payment is regular (same org, recipient, amount > 5M in ≥ 3 months) | The ministry's 2024-08 report is "empty" yet its monthly rents were paid twice on 2024-09-11 |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
@@ -102,8 +103,8 @@ python -m pytest
       ministry's rows match its own earlier file exactly); month statuses; form 1590 execution and the
       reporting-completeness list. Still to do: 2024/2025 budget laws, citizens' budget
 - [~] Phase 5 — done: Isolation Forest (main) + LOF, 20 injected anomalies; ministry only (447 rows)
-      Recall@20 70.0%; whole portfolio without balance returns (18,255 rows) 29.5% vs 12.5% sorting by
-      amount (chance 0.1%); manual top-10 reviews in docs/ml_anomaly.md. Still to do: per-payer features
+      Recall@20 70.0%; whole portfolio without non-spending payments (18,219 rows) 28.5% vs 15.0% sorting
+      by amount (chance 0.1%; runs vary ±10 points); manual top-10 reviews in docs/ml_anomaly.md. Still to do: per-payer features
       (payer_ratio), econ_code feature, non-spending transfers; Review tab in Streamlit
 - [ ] Phase 6 — enable Gemini LLM, compare on eval set
 
@@ -131,13 +132,15 @@ python -m pytest
   `ingestion.mark_duplicates`). For a regular payment an "empty" previous month counts like a missing
   one (owner decision 2026-12-09). Real case: 2024-09 rent + building service; the 2024-08 report is
   "empty" (nothing over 5M) although both are paid every month.
-- Balance returns (~215 rows: 4.2bn in 2023, 5.8bn in 2024, 5.1bn in 2025) are not counted as
-  spending; answers list them per organization and year.
+- Not counted as spending, listed per organization and year: balance returns (218 rows: 4.2bn in 2023,
+  5.8bn in 2024, 5.1bn in 2025), own-account transfers (6 rows, 15.9bn, 14.8bn of it the film fund's
+  2023 "Данс хооронд шилжүүлэв"), revenue transfers (10 rows, 0.2bn). Loans (film fund) and mistaken
+  receipts (~83 rows, 1.8bn) are still counted — not decided.
 - Form 1590 (18,739 lines, 2023..2026-11): its layout varies (tree ids or not, flat lists, doubled
   lines, blank/IBAN/named accounts — `completeness.detail_lines`). 380 of 570 org-year-accounts add up
   to their own "НИЙТ ЗАРЛАГА", 107 do not (all in id-less older layouts) → 43 org-years not compared.
-  Many orgs pay from a sibling account ("…34410" next to "…34010") that 1590 does not list; not merged
-  (unverified). Completeness list: 84 of 352 org-years (docs/data_collection.md).
+  "…34410" payments (22.6bn) count for the "…34010" budget account; other look-alike payment accounts
+  (43.2bn) are not merged. Completeness list: 99 of 352 org-years (docs/data_collection.md).
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.
 - Procurement ceilings (verified 2026-12-09, Government resolution No. 02 of 2024-01-03, under
   procurement law art. 10.12; unit million MNT): direct purchase ≤ 20 for goods/works/services;

@@ -61,13 +61,29 @@ class Payment:
     source_url: str
 
 
+# A treasury account ending "34410" is the payment account of the budget account with the same
+# leading digits and the ending "34010" (owner, 2026-12-09): payments from it count as payments from
+# the budget account. Other endings that look like pairs ("34401" / "34001", ...) are not verified.
+PAYMENT_ACCOUNT_ENDINGS = {"34410": "34010"}
+
+# Not spending (ingestion.non_spending_kind): left out of the comparison and named separately.
+NON_SPENDING_NAMES = {"balance_return": "Үлдэгдэл буцаалт", "own_transfer": "Өөрийн данс хооронд шилжүүлэг",
+                      "revenue_transfer": "Орлого төвлөрүүлэлт"}
+
+
+def budget_account(account: str) -> str:
+    """The budget account a payment account belongs to; any other account is returned unchanged."""
+    budget_ending = PAYMENT_ACCOUNT_ENDINGS.get(account[-5:]) if len(account) == 12 and account.isdigit() else None
+    return account[:-5] + budget_ending if budget_ending else account
+
+
 @dataclass
 class OrgYear:
     org_id: int
     org_name: str
     year: int
     executed_100th_mnt: int | None        # non-salary spending (form 1590); None = no execution report
-    reported_100th_mnt: int               # form 1116 payments on the same treasury accounts
+    reported_100th_mnt: int               # form 1116 payments on the same treasury accounts (incl. ...34410)
     other_accounts_100th_mnt: int         # form 1116 payments on accounts form 1590 does not list
     execution_month: str = ""             # the 1590 report used (cumulative to this month)
     execution_url: str = ""
@@ -78,7 +94,8 @@ class OrgYear:
     no_form: bool = False                 # the org publishes no form 1116 that year
     largest: list[Payment] = field(default_factory=list)  # biggest payments on the same accounts
     execution_ok: bool = True             # False: a 1590 account's lines do not add up to its own total
-    returned_100th_mnt: int = 0           # balance returns in form 1116 (not spending, not in "reported")
+    non_spending_100th_mnt: dict[str, int] = field(default_factory=dict)  # by kind; not in "reported"
+    payment_accounts_100th_mnt: int = 0   # part of "reported" paid from a payment account (...34410)
 
     @property
     def share(self) -> float | None:
@@ -223,15 +240,15 @@ def org_years(connection: sqlite3.Connection, year: int | None = None, org_id: i
     paid: dict[tuple[int, int], list[tuple[str, str, str, int, Payment]]] = defaultdict(list)
     tx_where = where.replace("year = ?", "substr(report_month, 1, 4) = ?")
     tx_params = [str(p) if i == 0 and year is not None else p for i, p in enumerate(params)]
-    returned: dict[tuple[int, int], int] = defaultdict(int)
-    for org, month, account, code, name, amount, recipient, recipient_id, description, url, returned_flag in connection.execute(
+    not_spent: dict[tuple[int, int], dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for org, month, account, code, name, amount, recipient, recipient_id, description, url, kind in connection.execute(
         f"SELECT org_id, report_month, payer_account, econ_code, econ_name, amount_100th_mnt, recipient_canonical, "
-        f"recipient_id, transaction_description, source_url, balance_return FROM transactions "
+        f"recipient_id, transaction_description, source_url, non_spending FROM transactions "
         f"WHERE {tx_where} AND duplicate_of IS NULL AND amount_error = 0",
         tx_params,
     ):
-        if returned_flag:  # unspent money sent back: form 1590 books it apart from expenses (261090)
-            returned[(int(org), int(month[:4]))] += int(amount)
+        if kind:  # e.g. unspent money sent back: form 1590 books it apart from expenses (261090)
+            not_spent[(int(org), int(month[:4]))][kind] += int(amount)
             continue
         code = payment_code(code or "", name or "")
         if _is_salary(code):  # salaries and social insurance are left out on the form 1590 side too
@@ -247,17 +264,16 @@ def org_years(connection: sqlite3.Connection, year: int | None = None, org_id: i
         months[(int(org), int(month[:4]))][status].append(month)
 
     result = []
-    for key in sorted(set(execution) | set(paid) | set(months) | set(returned)):
+    for key in sorted(set(execution) | set(paid) | set(months) | set(not_spent)):
         org, yr = key
         entry = execution.get(key)
         # Same period on both sides: form 1590 may end before December (e.g. 2026 through October).
         rows = [r for r in paid.get(key, []) if not entry or r[0] <= entry["month"]]
         accounts = entry["accounts"] if entry else set()
         # Older transaction files have no payer account: then every payment counts as matched.
-        on_accounts = [r for r in rows if not r[1] or r[1] in accounts] if entry else []
-        # A code gap needs no payment with that code on ANY account: orgs often pay through a sibling
-        # treasury account ("...34410" next to the budget account "...34010") that form 1590 does
-        # not list. How the two relate is not verified, so they are not merged.
+        on_accounts = [r for r in rows if not r[1] or budget_account(r[1]) in accounts] if entry else []
+        # A code gap needs no payment with that code on ANY account: some orgs pay through other
+        # treasury accounts that form 1590 does not list and whose link is not verified.
         reported_by_code: dict[str, int] = defaultdict(int)
         for _, _, code, amount, _ in rows:
             reported_by_code[code] += amount
@@ -266,14 +282,16 @@ def org_years(connection: sqlite3.Connection, year: int | None = None, org_id: i
             org_id=org, org_name=names.get(org, str(org)), year=yr,
             executed_100th_mnt=sum(v[1] for v in entry["codes"].values()) if entry else None,
             reported_100th_mnt=sum(r[3] for r in on_accounts),
-            other_accounts_100th_mnt=sum(r[3] for r in rows if r[1] and r[1] not in accounts) if entry else 0,
+            other_accounts_100th_mnt=sum(r[3] for r in rows if r[1] and budget_account(r[1]) not in accounts)
+            if entry else 0,
             execution_month=entry["month"] if entry else "", execution_url=entry["url"] if entry else "",
             missing_months=sorted(status.get("missing", [])),
             empty_months=len(status.get("empty", [])),
             no_form=bool(status.get("no_form")) and not status.get("submitted"),
             largest=[r[4] for r in sorted(on_accounts, key=lambda r: -r[3])[:3]],
             execution_ok=entry["ok"] if entry else True,
-            returned_100th_mnt=returned.get(key, 0),
+            non_spending_100th_mnt=dict(not_spent.get(key, {})),
+            payment_accounts_100th_mnt=sum(r[3] for r in on_accounts if r[1] and r[1] not in accounts),
         )
         if entry and entry["ok"] and not item.no_form:
             large = int(entry["month"][-2:]) * MUST_REPORT_100TH_MNT
@@ -354,9 +372,24 @@ def coverage_sentence(item: OrgYear) -> str:
     share = item.share
     text += (f"үүнээс ижил дансаар Шилэн дансны гүйлгээгээр {_million(item.reported_100th_mnt)}"
              + (f" ({share:.0%})" if share is not None else "") + " тайлагнасан")
+    if item.payment_accounts_100th_mnt:
+        text += (f" (үүнд төсвийн дансны …34410 төлбөрийн данснаас {_million(item.payment_accounts_100th_mnt)})")
     if item.other_accounts_100th_mnt:
         text += f"; үүнээс гадна маягт 1590-д байхгүй данснаас {_million(item.other_accounts_100th_mnt)} төлсөн"
     return text + "."
+
+
+def excess_sentence(item: OrgYear) -> str:
+    """Why reported payments can exceed spending: possible causes only, never a judgement."""
+    causes = ("эх сурвалжид дүн буруу бичигдсэн, зардлыг өөр ангиллаар (жишээ нь цалин) тайлагнасан, эсвэл "
+              "зарлага биш гүйлгээ (зээл олгох, андуурч орсон мөнгийг буцаах) байж болно")
+    if item.payment_accounts_100th_mnt >= item.excess_100th_mnt:
+        # Without the payment account the org-year would not be over: that account probably also pays
+        # money that is not in this budget account (e.g. event funding from elsewhere). Not verified.
+        causes = (f"үүний {_million(item.payment_accounts_100th_mnt)}-ийг …34410 төлбөрийн данснаас төлсөн; "
+                  "энэ данс төсвийн дансны мөнгөөс гадна өөр эх үүсвэрийн (жишээ нь тусгай арга хэмжээний "
+                  "санхүүжилт) мөнгийг төлдөг байж болно. Мөн " + causes)
+    return f"Тайлагнасан гүйлгээ гүйцэтгэлээс {_million(item.excess_100th_mnt)}-өөр ИХ — {causes}."
 
 
 def describe(item: OrgYear, display_name=lambda name, recipient_id="": name) -> list[str]:
@@ -368,9 +401,7 @@ def describe(item: OrgYear, display_name=lambda name, recipient_id="": name) -> 
         lines.append("Сар бүр тэнцүү төлсөн ч төлбөр бүр 5 саяас давах хэмжээний зардалтай боловч нэг ч "
                      f"гүйлгээ тайлагнаагүй ангилал: {gaps}{more}")
     if item.excess_100th_mnt:
-        lines.append(f"Тайлагнасан гүйлгээ гүйцэтгэлээс {_million(item.excess_100th_mnt)}-өөр ИХ — эх сурвалжид "
-                     "дүн буруу бичигдсэн, эсвэл зарлага биш гүйлгээ (үлдэгдэл буцаалт, данс хооронд шилжүүлэг) "
-                     "байж болно. Хамгийн том гүйлгээ:")
+        lines.append(excess_sentence(item) + " Хамгийн том гүйлгээ:")
         lines += [f"  {p.month} — {_million(p.amount_100th_mnt)} — {display_name(p.recipient, p.recipient_id)}: "
                   f"\"{p.description}\" ({p.source_url})" for p in item.largest]
     if item.missing_months:
@@ -380,11 +411,11 @@ def describe(item: OrgYear, display_name=lambda name, recipient_id="": name) -> 
             f"{g.month} ({'хоосон тайлан' if g.status == 'empty' else 'тайлангүй'}) — {display_name(g.recipient)}, "
             f"{_million(g.amount_100th_mnt)}" for g in item.series_gaps[:5])
         lines.append(f"Сар бүр төлдөг төлбөр алга болсон сар: {gaps}")
-    if item.returned_100th_mnt:
-        lines.append(f"Үлдэгдэл буцаалт {_million(item.returned_100th_mnt)} — зарлага биш тул харьцуулалтад оруулаагүй")
+    for kind, amount in item.non_spending_100th_mnt.items():
+        lines.append(f"{NON_SPENDING_NAMES.get(kind, kind)} {_million(amount)} — зарлага биш тул харьцуулалтад оруулаагүй")
     if item.other_accounts_100th_mnt:
         lines.append("Маягт 1590-д байхгүй дансны гүйлгээ: дансны дугаар буруу бичигдсэн, эсвэл төсвийн дансны "
-                     "хажуугийн өөр дансаар (жишээ нь …34410) төлсөн байж болно — эдгээрийг харьцуулалтад оруулаагүй")
+                     "холбоо нь баталгаажаагүй өөр дансаар төлсөн байж болно — эдгээрийг харьцуулалтад оруулаагүй")
     if item.execution_url:
         lines.append(f"Эх сурвалж: {item.execution_url}")
     return lines
