@@ -1,0 +1,121 @@
+import pandas as pd
+import pytest
+
+from budget_rag.anomaly import (
+    FEATURES,
+    INJECTION_TYPES,
+    build_features,
+    evaluate,
+    inject_anomalies,
+    is_individual,
+    mask_people,
+    ranked,
+    review_list,
+    score,
+)
+
+from conftest import tx
+
+
+def frame(rows: list[tuple[str, float, str, str]]) -> pd.DataFrame:
+    """rows: (date, amount, recipient, description)"""
+    return pd.DataFrame(
+        {
+            "csv_row": range(2, len(rows) + 2),
+            "report_month": [d[:7] for d, *_ in rows],
+            "transaction_date": [d for d, *_ in rows],
+            "amount_mnt": [a for _, a, *_ in rows],
+            "amount_100th_mnt": [int(a * 100) for _, a, *_ in rows],
+            "recipient_name": [r for _, _, r, _ in rows],
+            "recipient_canonical": [r for _, _, r, _ in rows],
+            "transaction_description": [t for *_, t in rows],
+            "source_url": "u",
+            "is_injected": False,
+            "injection_type": "",
+        }
+    )
+
+
+def test_ratio_uses_other_payments_and_only_counts_larger():
+    f = build_features(frame([
+        ("2025-03-10", 10_000_000, "A", "x"),
+        ("2025-04-10", 10_000_000, "A", "x"),
+        ("2025-05-10", 40_000_000, "A", "x"),  # 4x the mean of the other two
+        ("2025-05-10", 7_000_000, "B", "x"),   # no other payments for B
+    ]))
+    assert f.loc[2, "ratio_to_recipient"] == pytest.approx(4.0)
+    assert f.loc[2, "log_ratio_to_recipient"] == pytest.approx(0.60206, abs=1e-4)
+    assert f.loc[0, "log_ratio_to_recipient"] == 0.0  # smaller than usual -> not a signal
+    assert f.loc[3, "log_ratio_to_recipient"] == 0.0  # no history -> neutral
+
+
+def test_repeats_need_same_description():
+    f = build_features(frame([
+        ("2025-05-29", 23_129_150, "A", "төлбөр 1-р сар"),  # catching up on several months:
+        ("2025-05-29", 23_129_150, "A", "төлбөр 2-р сар"),  # different descriptions -> normal
+        ("2025-03-03", 18_747_120, "B", "түрээс"),
+        ("2025-03-05", 18_747_120, "B", "түрээс"),          # same everything, 2 days later
+        ("2025-04-20", 18_747_120, "B", "түрээс"),          # 46 days later -> outside window
+    ]))
+    assert f["same_amount_repeats"].tolist() == [0, 0, 1, 1, 0]
+
+
+def test_calendar_flags():
+    f = build_features(frame([
+        ("2025-12-30", 1e7, "A", "x"),
+        ("2025-11-03", 1e7, "A", "x"),
+        ("2025-02-26", 1e7, "A", "x"),  # Feb has 28 days -> last 5 days
+        ("2025-06-10", 1e7, "A", "x"),
+    ]))
+    assert f["is_year_end"].tolist() == [1, 1, 0, 0]
+    assert f["is_month_end"].tolist() == [1, 0, 1, 0]
+
+
+def test_huge_payment_is_ranked_first():
+    rows = [(f"2025-{m:02d}-10", 10_000_000 + m * 1000, "A", "x") for m in range(1, 13)]
+    rows += [(f"2025-{m:02d}-12", 8_000_000 + m * 1000, "B", "y") for m in range(1, 13)]
+    rows.append(("2025-06-15", 1_000_000_000, "A", "x"))
+    f = build_features(frame(rows))
+    top = ranked(f, score(f)).iloc[0]
+    assert top["amount_mnt"] == 1_000_000_000
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Б.Ариунцэцэг", True),
+        ("СҮХБАТ СУТАЙБИЛЬГЭ", True),
+        ("Соколов Энхбаяр", True),
+        ("Сангийн яам", False),
+        ("Кореа фасад ХХК", False),
+        ("ССАЖЗЯ Ахмадын сан", False),
+        ("Эхбүрдэн", False),
+        ("UNDP", False),
+    ],
+)
+def test_is_individual(name, expected):
+    assert is_individual(name) is expected
+
+
+def test_mask_people_in_description():
+    assert mask_people("ХХОАТ О.Хулан") == "ХХОАТ [хувь хүн]"
+
+
+def test_inject_adds_20_labelled_rows():
+    real = frame([(f"2025-{m:02d}-10", 1e7 * m, f"R{m % 4}", "x") for m in range(1, 13)] * 2)
+    data = inject_anomalies(real, per_type=5, seed=1)
+    fakes = data[data["is_injected"]]
+    assert len(fakes) == 20
+    assert sorted(fakes["injection_type"].unique()) == sorted(INJECTION_TYPES)
+    assert (real["amount_mnt"].values == data.loc[~data["is_injected"], "amount_mnt"].values).all()  # real rows unchanged
+
+
+def test_evaluate_and_review_run_on_database(load_transactions):
+    rows = [tx(f"2025-{m:02d}", f"{(m * 3 % 7 + 5) * 1_000_000}.00", f"Байгууллага {m % 5} ХХК") for m in range(1, 13)]
+    connection = load_transactions(rows * 3)
+    result = evaluate(connection, runs=2)
+    for mean, _ in result["recall"].values():
+        assert 0.0 <= mean <= 1.0
+    review = review_list(connection, top=5)
+    assert len(review) == 5 and all(review["reasons"].map(len) > 0)
+    assert set(FEATURES) <= set(review.columns)

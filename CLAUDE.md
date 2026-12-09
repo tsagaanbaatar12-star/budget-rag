@@ -46,6 +46,7 @@ src/budget_rag/
   ingestion.py    load corpus.jsonl (embed) + CSVs (budget, transactions, investments)
   recipients.py   recipient-name normalization (verified aliases only)
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
+  anomaly.py      unusual-transaction ML: features, Isolation Forest + LOF, injection recall, reasons
   routing.py      regex router: sql / rag / mixed / unsupported_sql
   sql_answers.py  fixed SQL answers with caveats and row-level citations
   retrieval.py    dense + lexical hybrid search over evidence_chunks
@@ -53,6 +54,7 @@ src/budget_rag/
   answer.py       glue: route → SQL and/or RAG → formatted answer
   cli.py          `ingest`, `ask`, `chat`
 tests/            pytest; tests must not depend on data/ (not in git)
+docs/ml_anomaly.md  ML method, results, manual top-10 review (Mongolian)
 eval/             hand-reviewed evaluation questions
 data/glossary/glossary.csv     owner's plain-language glossary (versioned); exact lookup + embedded for RAG
 data/Soyolyn_yam_2026_tosov/   raw + processed data (gitignored); see its README and
@@ -70,6 +72,7 @@ pip install -r requirements-dev.txt
 PYTHONPATH=src python -m budget_rag ingest --limit 10   # small smoke test
 PYTHONPATH=src python -m budget_rag ingest              # full index
 PYTHONPATH=src python -m budget_rag ask "..."
+PYTHONPATH=src python -m budget_rag anomalies [--top 10] [--evaluate]
 python -m pytest
 ```
 
@@ -83,7 +86,9 @@ python -m pytest
 - [ ] Phase 4 — collect more data: Shilendans transactions 2023–2026 (backend at
       `back.shilendans.gov.mn/proxy/`, undocumented — be polite, cache), 2024/2025 budget laws,
       citizens' budget; recipient alias table; units/dates normalized
-- [ ] Phase 5 — Isolation Forest + LOF, injected-anomaly recall, manual top-10 review, Review tab
+- [~] Phase 5 — done on the 82 rows: Isolation Forest (main) + LOF, 20 injected anomalies, Recall@20
+      75.5% vs 51% for sorting by amount; manual top-10 review in docs/ml_anomaly.md.
+      Still to do: retrain on Phase 4 data; Review tab in Streamlit
 - [ ] Phase 6 — enable Gemini LLM, compare on eval set
 
 ## Known data limits
@@ -94,3 +99,6 @@ python -m pytest
   description) are **counted once** and the answer warns how much higher the total would be if they
   were separate payments (owner decision 2026-12-09; logic in `ingestion.mark_duplicates`).
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.
+- ML: "just below threshold" feature not implemented (no sub-5M data). Repeats require same
+  recipient + amount + description within 7 days; ratio counts only "larger than usual".
+  Shilendans descriptions can be copy-pasted (e.g. "6-р сар" used for Jun–Oct) — don't trust them blindly.

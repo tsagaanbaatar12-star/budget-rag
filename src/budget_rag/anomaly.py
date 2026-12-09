@@ -1,0 +1,263 @@
+"""Unusual-transaction detection with unsupervised ML (CEO plan, section 3).
+
+There are no labels saying "this payment is a violation", so we cannot train a
+classifier. Instead, Isolation Forest and Local Outlier Factor (LOF) learn what
+the *typical* transaction looks like and give each row an "unusualness" score.
+
+The result is a REVIEW LIST ("нягтлах гүйлгээ"): rows that differ from the
+others and deserve a human look. A high score is never proof of wrongdoing.
+
+Pipeline:  SQLite -> load_transactions -> build_features -> score -> explain
+Evaluation: inject_anomalies -> score -> recall (how many fakes were caught)
+"""
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import IsolationForest
+from sklearn.neighbors import LocalOutlierFactor
+from sklearn.preprocessing import StandardScaler
+
+FEATURES = [
+    "log_amount",              # log10 of the amount: 5M and 50M differ by 1, not by 45M
+    "log_ratio_to_recipient",  # log10(how many times LARGER than this recipient's other payments); 0 = not larger / no history
+    "is_year_end",             # 1 if paid in November or December
+    "is_month_end",            # 1 if paid in the last 5 days of the month
+    "same_amount_repeats",     # other payments: same recipient, amount AND description, within 7 days
+]
+# Two choices made after the manual top-10 review (docs/ml_anomaly.md):
+# - "smaller than usual" is not a risk signal, so the ratio only counts upward;
+# - paying several months' bills on one day ("1-р сар", "2-р сар", ...) is normal,
+#   so a repeat must also have the same description to count as a possible double payment.
+REPEAT_WINDOW_DAYS = 7
+MONTH_END_DAYS = 5
+
+
+# ---------------------------------------------------------------- data + features
+
+def load_transactions(connection: sqlite3.Connection) -> pd.DataFrame:
+    """All transaction rows, including repeated payments (the ML should see them)."""
+    df = pd.read_sql_query(
+        "SELECT csv_row, report_month, transaction_date, amount_100th_mnt, recipient_name, "
+        "recipient_canonical, transaction_description, source_url FROM transactions ORDER BY csv_row",
+        connection,
+    )
+    df["amount_mnt"] = df["amount_100th_mnt"] / 100
+    df["is_injected"] = False
+    df["injection_type"] = ""
+    return df
+
+
+def build_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Add the FEATURES columns (plus helper columns used for explanations)."""
+    out = df.copy()
+    out["date"] = pd.to_datetime(out["transaction_date"], errors="coerce")
+    # A missing/invalid date falls back to the 15th of the report month.
+    fallback = pd.to_datetime(out["report_month"] + "-15", errors="coerce")
+    out["date"] = out["date"].fillna(fallback)
+
+    out["log_amount"] = np.log10(out["amount_mnt"].clip(lower=1))
+
+    # Leave-one-out mean: compare a payment with the recipient's *other* payments,
+    # otherwise one huge payment pulls its own average up and hides itself.
+    group = out.groupby("recipient_canonical")["amount_mnt"]
+    count = group.transform("count")
+    others_mean = (group.transform("sum") - out["amount_mnt"]) / (count - 1).replace(0, np.nan)
+    out["recipient_history"] = count - 1
+    out["ratio_to_recipient"] = out["amount_mnt"] / others_mean
+    out["log_ratio_to_recipient"] = np.log10(out["ratio_to_recipient"]).clip(lower=0).fillna(0.0)
+
+    out["is_year_end"] = out["date"].dt.month.isin([11, 12]).astype(int)
+    out["is_month_end"] = (out["date"].dt.days_in_month - out["date"].dt.day < MONTH_END_DAYS).astype(int)
+
+    repeats = np.zeros(len(out), dtype=int)
+    positions = {index: pos for pos, index in enumerate(out.index)}
+    for _, rows in out.groupby(["recipient_canonical", "amount_100th_mnt", "transaction_description"]):
+        if len(rows) < 2:
+            continue
+        dates = rows["date"].to_numpy()
+        for index, date in zip(rows.index, dates):
+            gap_days = np.abs((dates - date) / np.timedelta64(1, "D"))
+            repeats[positions[index]] = int((gap_days <= REPEAT_WINDOW_DAYS).sum()) - 1  # minus itself
+    out["same_amount_repeats"] = repeats
+    return out
+
+
+# ---------------------------------------------------------------- models
+
+@dataclass(frozen=True)
+class Scores:
+    isolation_forest: np.ndarray  # higher = more unusual
+    lof: np.ndarray               # higher = more unusual
+
+
+def score(features: pd.DataFrame, *, seed: int = 42) -> Scores:
+    """Fit both models on the rows and return an unusualness score per row.
+
+    Features are standardized (mean 0, std 1) so that no feature dominates the
+    distance LOF uses just because of its units.
+    """
+    X = StandardScaler().fit_transform(features[FEATURES].to_numpy(dtype=float))
+    forest = IsolationForest(n_estimators=300, random_state=seed).fit(X)
+    lof = LocalOutlierFactor(n_neighbors=min(20, len(X) - 1)).fit(X)
+    return Scores(
+        isolation_forest=-forest.score_samples(X),
+        lof=-lof.negative_outlier_factor_,
+    )
+
+
+def ranked(features: pd.DataFrame, scores: Scores) -> pd.DataFrame:
+    out = features.copy()
+    out["if_score"] = scores.isolation_forest
+    out["lof_score"] = scores.lof
+    out["if_rank"] = out["if_score"].rank(ascending=False, method="first").astype(int)
+    out["lof_rank"] = out["lof_score"].rank(ascending=False, method="first").astype(int)
+    return out.sort_values("if_rank")
+
+
+# ---------------------------------------------------------------- explanations
+
+_ORG_WORDS = re.compile(
+    r"ххк|\bхк\b|газар|яам|сан\b|хороо|төв|театр|музей|сургууль|холбоо|нийгэмлэг|ордон|алба|"
+    r"комисс|захиргаа|байгууллага|undp|нүб|llc|ltd|трейвэл|н\.с",
+    re.IGNORECASE,
+)
+_INITIAL_NAME = re.compile(r"\b[А-ЯӨҮЁ]\.\s?[А-ЯӨҮЁ][а-яөүё]+")
+
+
+def is_individual(name: str) -> bool:
+    """Heuristic: "Б.Ариунцэцэг" or two plain words with no organization word."""
+    name = " ".join(name.split())
+    if _INITIAL_NAME.fullmatch(name):
+        return True
+    return len(name.split()) == 2 and not _ORG_WORDS.search(name)
+
+
+def display_name(name: str) -> str:
+    return "Хувь хүн (нэрийг нууцалсан)" if is_individual(name) else name
+
+
+def mask_people(text: str) -> str:
+    return _INITIAL_NAME.sub("[хувь хүн]", text)
+
+
+def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
+    """Plain-Mongolian reasons why a row looks unusual (facts only, no judgement)."""
+    found = []
+    percentile = (all_rows["amount_mnt"] < row["amount_mnt"]).mean() * 100
+    if percentile >= 90:
+        found.append(f"Дүн нь бүх гүйлгээний {percentile:.0f}%-иас их ({row['amount_mnt']:,.0f} ₮)")
+    ratio = row["ratio_to_recipient"]
+    if pd.notna(ratio) and ratio >= 3:
+        found.append(f"Энэ хүлээн авагчийн бусад {int(row['recipient_history'])} гүйлгээний дунджаас {ratio:.1f} дахин их")
+    if row["same_amount_repeats"] >= 1:
+        found.append(
+            f"Ижил хүлээн авагчид ижил дүн, ижил утгатай төлбөр {REPEAT_WINDOW_DAYS} хоногийн дотор "
+            f"{int(row['same_amount_repeats']) + 1} удаа шилжсэн"
+        )
+    if row["is_year_end"]:
+        found.append(f"Жилийн эцэст ({row['date'].month}-р сар) хийгдсэн")
+    if row["is_month_end"]:
+        found.append("Сарын сүүлийн 5 хоногт хийгдсэн")
+    if row["recipient_history"] == 0 and percentile >= 75:
+        found.append("Энэ хүлээн авагчид өөр гүйлгээ байхгүй (харьцуулах түүх алга)")
+    return found or ["Хэд хэдэн шинжийн хослол бусдаас ялгаатай (нэг тод шалтгаангүй)"]
+
+
+def review_list(connection: sqlite3.Connection, *, top: int = 10, seed: int = 42) -> pd.DataFrame:
+    """Top rows by Isolation Forest, with LOF rank and reasons, names masked."""
+    features = build_features(load_transactions(connection))
+    result = ranked(features, score(features, seed=seed)).head(top).copy()
+    result["reasons"] = [reasons(row, features) for _, row in result.iterrows()]
+    result["recipient_display"] = result["recipient_name"].map(display_name)
+    result["description_display"] = result["transaction_description"].map(mask_people)
+    return result
+
+
+# ---------------------------------------------------------------- evaluation
+
+INJECTION_TYPES = ("amount_x100", "duplicate_payment", "year_end_x10", "month_end_x5")
+
+
+def inject_anomalies(df: pd.DataFrame, *, per_type: int = 5, seed: int = 0) -> pd.DataFrame:
+    """Copy real rows and distort them into 4 kinds of fake anomalies (CEO: 20 rows).
+
+    amount_x100       amount multiplied by 100
+    duplicate_payment exact copy paid again 0-3 days later
+    year_end_x10      moved to 26-31 December with 10x the amount
+    month_end_x5      moved to the last day of its month with 5x the amount (subtle)
+    """
+    rng = np.random.default_rng(seed)
+    real = df[~df["is_injected"]]
+    fakes = []
+    next_row = int(df["csv_row"].max()) + 1
+    for kind in INJECTION_TYPES:
+        for source_index in rng.choice(real.index, size=per_type, replace=False):
+            fake = real.loc[source_index].copy()
+            date = pd.to_datetime(fake["transaction_date"])
+            amount = fake["amount_mnt"]
+            if kind == "amount_x100":
+                amount *= 100
+            elif kind == "duplicate_payment":
+                date += pd.Timedelta(days=int(rng.integers(0, 4)))
+            elif kind == "year_end_x10":
+                date = pd.Timestamp(year=date.year, month=12, day=int(rng.integers(26, 32)))
+                amount *= 10
+            elif kind == "month_end_x5":
+                date = date + pd.offsets.MonthEnd(0)
+                amount *= 5
+            fake["amount_mnt"] = round(amount, 2)
+            fake["amount_100th_mnt"] = int(round(amount * 100))
+            fake["transaction_date"] = date.strftime("%Y-%m-%d")
+            fake["report_month"] = date.strftime("%Y-%m")
+            fake["csv_row"] = next_row
+            fake["is_injected"] = True
+            fake["injection_type"] = kind
+            next_row += 1
+            fakes.append(fake)
+    return pd.concat([df, pd.DataFrame(fakes)], ignore_index=True)
+
+
+def _recall_at(order: np.ndarray, is_fake: np.ndarray, k: int) -> float:
+    return float(is_fake[order[:k]].sum() / is_fake.sum())
+
+
+def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 5) -> dict:
+    """Recall@K (K = number of fakes) over several random injections.
+
+    Also reports two baselines, so we can see whether ML adds anything:
+    'largest amount first' and pure chance.
+    """
+    real = load_transactions(connection)
+    totals = {"isolation_forest": [], "lof": [], "largest_amount": []}
+    by_type = {name: {kind: [] for kind in INJECTION_TYPES} for name in totals}
+    for run in range(runs):
+        data = build_features(inject_anomalies(real, per_type=per_type, seed=run))
+        scores = score(data, seed=run)
+        is_fake = data["is_injected"].to_numpy()
+        k = int(is_fake.sum())
+        orders = {
+            "isolation_forest": np.argsort(-scores.isolation_forest),
+            "lof": np.argsort(-scores.lof),
+            "largest_amount": np.argsort(-data["amount_mnt"].to_numpy()),
+        }
+        for name, order in orders.items():
+            totals[name].append(_recall_at(order, is_fake, k))
+            flagged = np.zeros(len(data), dtype=bool)
+            flagged[order[:k]] = True
+            for kind in INJECTION_TYPES:
+                mask = (data["injection_type"] == kind).to_numpy()
+                by_type[name][kind].append(float(flagged[mask].mean()))
+    n_rows = len(real) + per_type * len(INJECTION_TYPES)
+    return {
+        "runs": runs,
+        "rows": n_rows,
+        "fakes": per_type * len(INJECTION_TYPES),
+        "recall": {name: (float(np.mean(v)), float(np.std(v))) for name, v in totals.items()},
+        "chance": per_type * len(INJECTION_TYPES) / n_rows,
+        "by_type": {name: {kind: float(np.mean(v)) for kind, v in kinds.items()} for name, kinds in by_type.items()},
+    }

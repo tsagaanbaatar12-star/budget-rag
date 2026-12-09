@@ -24,7 +24,46 @@ def _parser() -> argparse.ArgumentParser:
     chat = sub.add_parser("chat", help="терминалын интерактив асуулт-хариулт")
     chat.add_argument("--verbose", action="store_true")
     chat.add_argument("--index", type=Path, default=INDEX_PATH)
+    anomalies = sub.add_parser("anomalies", help="нягтлах шаардлагатай (ердийн бус) гүйлгээний жагсаалт")
+    anomalies.add_argument("--top", type=int, default=10, help="хэдэн гүйлгээ харуулах")
+    anomalies.add_argument("--evaluate", action="store_true", help="зохиомол 20 гүйлгээ нэмж recall хэмжих")
+    anomalies.add_argument("--runs", type=int, default=10, help="үнэлгээг хэдэн удаа санамсаргүй давтах")
+    anomalies.add_argument("--index", type=Path, default=INDEX_PATH)
     return parser
+
+
+def _print_review(connection: sqlite3.Connection, top: int) -> None:
+    from .anomaly import review_list  # imported here: ML libraries load only when needed
+
+    print("НЯГТЛАХ ГҮЙЛГЭЭНҮҮД — Isolation Forest-ын оноогоор эрэмбэлэв.")
+    print("Анхаар: энэ жагсаалт бусдаас ЯЛГААТАЙ гүйлгээг харуулна; зөрчил гэсэн үг БИШ.\n")
+    for _, row in review_list(connection, top=top).iterrows():
+        print(
+            f"#{row['if_rank']} (LOF эрэмбэ #{row['lof_rank']}) {row['transaction_date']} — "
+            f"{row['amount_mnt']:,.2f} ₮ — {row['recipient_display']}"
+        )
+        print(f"   Утга: {row['description_display']}")
+        for reason in row["reasons"]:
+            print(f"   • {reason}")
+        print(f"   Эх сурвалж: {row['source_url']} (CSV мөр {row['csv_row']})\n")
+
+
+def _print_evaluation(connection: sqlite3.Connection, runs: int) -> None:
+    from .anomaly import INJECTION_TYPES, evaluate
+
+    result = evaluate(connection, runs=runs)
+    print(
+        f"Үнэлгээ: {result['rows']} мөр (жинхэнэ + {result['fakes']} зохиомол), {result['runs']} удаа давтав.\n"
+        f"Recall@{result['fakes']} = эхний {result['fakes']} мөрөнд зохиомол гүйлгээний хэдэн хувь орсон бэ.\n"
+    )
+    labels = {"isolation_forest": "Isolation Forest", "lof": "LOF", "largest_amount": "Зөвхөн дүнгээр эрэмбэлэх"}
+    for name, (mean, std) in result["recall"].items():
+        print(f"  {labels[name]:<26} {mean:6.1%} ± {std:.1%}")
+    print(f"  {'Санамсаргүй таавар':<26} {result['chance']:6.1%}\n")
+    print("Төрөл тус бүрээр (барьсан хувь):")
+    print(f"  {'':<18}" + "".join(f"{labels[n][:16]:>18}" for n in labels))
+    for kind in INJECTION_TYPES:
+        print(f"  {kind:<18}" + "".join(f"{result['by_type'][n][kind]:>18.0%}" for n in labels))
 
 
 def _ask(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> None:
@@ -51,6 +90,12 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.command == "ask":
                 _ask(connection, settings, args.question, args.verbose)
+                return 0
+            if args.command == "anomalies":
+                if args.evaluate:
+                    _print_evaluation(connection, args.runs)
+                else:
+                    _print_review(connection, args.top)
                 return 0
             print("Төсвийн мэдээлэл хайх горим. Гарахдаа exit эсвэл quit бичнэ үү.")
             while True:
