@@ -74,7 +74,9 @@ def test_ranking_groups_case_variants(load_transactions):
     ])
     result = answer_sql(connection, "transactions", "2025 онд хамгийн их мөнгө авсан хүлээн авагч?")
     first_line = result.text.splitlines()[1]
-    assert first_line.startswith("1. ЗГБНҮГазар") and "8,000,000.00" in first_line
+    # Case variants merge, and the verified alias shows the full name.
+    assert first_line.startswith("1. Засгийн газрын байруудын нийтлэг үйлчилгээний газар")
+    assert "8,000,000.00" in first_line
 
 
 def test_year_not_in_data_is_reported_not_guessed(load_transactions):
@@ -110,3 +112,22 @@ def test_outdated_index_asks_for_reingest(tmp_path):
     with pytest.raises(RuntimeError, match="ingest"):
         connect(path)
     connect(path, rebuild_if_outdated=True).close()  # ingest path rebuilds it
+
+
+def test_no_year_means_whole_period_and_gaps_are_reported(load_transactions):
+    connection = load_transactions([
+        tx("2024-06", "1000000.00", DIPLOMAT),
+        tx("2024-09", "2000000.00", DIPLOMAT),  # 2024-07 and 2024-08 have no report
+        tx("2025-01", "4000000.00", DIPLOMAT),
+    ])
+    result = answer_sql(connection, "transactions", f"{DIPLOMAT}т нийт хэдэн төгрөг шилжүүлсэн бэ?")
+    assert "2024-06 – 2025-01 хугацааны" in result.text
+    assert "7,000,000.00 төгрөг" in result.text
+    assert any("2024-07, 2024-08" in caveat for caveat in result.caveats)
+
+
+def test_year_outside_data_says_which_period_exists(load_transactions):
+    connection = load_transactions([tx("2025-01", "1000000.00", DIPLOMAT)])
+    result = answer_sql(connection, "transactions", f"2019 онд {DIPLOMAT}т хэдэн төгрөг шилжүүлсэн бэ?")
+    assert "2019 оны гүйлгээний мөр одоогийн санд алга" in result.text
+    assert "2025-01 – 2025-01" in result.text

@@ -43,7 +43,7 @@ def load_transactions(connection: sqlite3.Connection) -> pd.DataFrame:
     """All transaction rows, including repeated payments (the ML should see them)."""
     df = pd.read_sql_query(
         "SELECT csv_row, report_month, transaction_date, amount_100th_mnt, recipient_name, "
-        "recipient_canonical, transaction_description, source_url FROM transactions ORDER BY csv_row",
+        "recipient_canonical, recipient_id, transaction_description, source_url FROM transactions ORDER BY csv_row",
         connection,
     )
     df["amount_mnt"] = df["amount_100th_mnt"] / 100
@@ -129,28 +129,48 @@ _ORG_WORDS = re.compile(
 _INITIAL_NAME = re.compile(r"\b[А-ЯӨҮЁ]\.\s?[А-ЯӨҮЁ][а-яөүё]+")
 
 
-def is_individual(name: str) -> bool:
-    """Heuristic: "Б.Ариунцэцэг" or two plain words with no organization word."""
+def is_individual(name: str, recipient_id: str = "") -> bool:
+    """Is the recipient probably a private person? When unsure, say yes (privacy first).
+
+    Strongest evidence is the register column of Shilendans: "***" (hidden by
+    Shilendans itself) or a citizen register "АБ12345678" become "person:..."
+    in shilendans.recipient_id. A digits-only register is an organization.
+    Without a register, use the name: "Б.Дулмаа", "ДОРЖ БОЛД" (two plain
+    words) or a single plain word ("Ганцэцэг") with no organization word.
+    """
+    if recipient_id.startswith("person:"):
+        return True
+    if recipient_id:
+        return False
     name = " ".join(name.split())
     if _INITIAL_NAME.fullmatch(name):
         return True
-    return len(name.split()) == 2 and not _ORG_WORDS.search(name)
+    return len(name.split()) in (1, 2) and not _ORG_WORDS.search(name)
 
 
-def display_name(name: str) -> str:
-    return "Хувь хүн (нэрийг нууцалсан)" if is_individual(name) else name
+def display_name(name: str, recipient_id: str = "") -> str:
+    return "Хувь хүн (нэрийг нууцалсан)" if is_individual(name, recipient_id) else name
 
 
-def mask_people(text: str) -> str:
-    return _INITIAL_NAME.sub("[хувь хүн]", text)
+def mask_people(text: str, person_name: str = "") -> str:
+    """Hide "О.Сараа"-style names, and the recipient's own name words if it is a person."""
+    text = _INITIAL_NAME.sub("[хувь хүн]", text)
+    for word in person_name.split():
+        if len(word) >= 3:
+            text = re.sub(re.escape(word), "[хувь хүн]", text, flags=re.IGNORECASE)
+    return text
 
 
 def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
     """Plain-Mongolian reasons why a row looks unusual (facts only, no judgement)."""
     found = []
-    percentile = (all_rows["amount_mnt"] < row["amount_mnt"]).mean() * 100
-    if percentile >= 90:
-        found.append(f"Дүн нь бүх гүйлгээний {percentile:.0f}%-иас их ({row['amount_mnt']:,.0f} ₮)")
+    smaller = int((all_rows["amount_mnt"] < row["amount_mnt"]).sum())
+    percentile = smaller / max(len(all_rows) - 1, 1) * 100  # share of the OTHER rows that are smaller
+    if smaller == len(all_rows) - 1:
+        found.append(f"Бүх гүйлгээний дотор хамгийн их дүнтэй ({row['amount_mnt']:,.0f} ₮)")
+    elif percentile >= 90:
+        # floor, so 99.8% never prints as "100%"
+        found.append(f"Дүн нь бусад гүйлгээний {int(percentile)}%-иас их ({row['amount_mnt']:,.0f} ₮)")
     ratio = row["ratio_to_recipient"]
     if pd.notna(ratio) and ratio >= 3:
         found.append(f"Энэ хүлээн авагчийн бусад {int(row['recipient_history'])} гүйлгээний дунджаас {ratio:.1f} дахин их")
@@ -173,8 +193,13 @@ def review_list(connection: sqlite3.Connection, *, top: int = 10, seed: int = 42
     features = build_features(load_transactions(connection))
     result = ranked(features, score(features, seed=seed)).head(top).copy()
     result["reasons"] = [reasons(row, features) for _, row in result.iterrows()]
-    result["recipient_display"] = result["recipient_name"].map(display_name)
-    result["description_display"] = result["transaction_description"].map(mask_people)
+    person = [is_individual(n, i) for n, i in zip(result["recipient_canonical"], result["recipient_id"])]
+    result["recipient_display"] = [
+        "Хувь хүн (нэрийг нууцалсан)" if p else n for p, n in zip(person, result["recipient_canonical"])
+    ]
+    result["description_display"] = [
+        mask_people(d, n if p else "") for p, d, n in zip(person, result["transaction_description"], result["recipient_name"])
+    ]
     return result
 
 

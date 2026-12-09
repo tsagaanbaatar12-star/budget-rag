@@ -6,11 +6,12 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
-from .config import DATA_ROOT
+from .config import DATA_ROOT, TRANSACTIONS_PATH
 from .recipients import find_recipient
 
 
-TRANSACTION_FILE = DATA_ROOT / "transactions_2025" / "transactions_2025.csv"
+TRANSACTION_FILE = TRANSACTIONS_PATH
+MAX_SOURCE_MONTHS = 12  # longer periods list the first 12 monthly reports, then a count
 BUDGET_FILE = DATA_ROOT / "2026_tosviin_tovch.csv"
 INVESTMENT_FILE = DATA_ROOT / "investments" / "2026_soyol_horongo_oruulaltiin_tuuv.csv"
 _YEAR = re.compile(r"\b(20\d{2})\b")
@@ -59,17 +60,17 @@ def _recipient_match(connection: sqlite3.Connection, question: str) -> str | Non
 
 def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     years = [int(match) for match in _YEAR.findall(question)]
-    year = years[0] if years else 2025
-    available_years = {
-        int(row[0][:4])
-        for row in connection.execute("SELECT DISTINCT report_month FROM transactions")
-        if row[0][:4].isdigit()
-    }
-    if year not in available_years:
+    year = years[0] if years else None  # no year in the question -> the whole period in the data
+    available = sorted(row[0] for row in connection.execute("SELECT DISTINCT report_month FROM transactions"))
+    if not available:
+        return SqlResult("Гүйлгээний мэдээлэл одоогийн санд алга.", (str(TRANSACTION_FILE),))
+    if year is not None and not any(month.startswith(f"{year}-") for month in available):
         return SqlResult(
-            f"{year} оны гүйлгээний мөр одоогийн санд алга. Одоогоор 2025 оны туршилтын бүртгэл байна.",
+            f"{year} оны гүйлгээний мөр одоогийн санд алга. Санд {available[0]} – {available[-1]} хугацааны гүйлгээ байна.",
             (str(TRANSACTION_FILE),),
         )
+    period = f"{year} оны" if year else f"{available[0]} – {available[-1]} хугацааны"
+    missing = _missing_months(available, year)
     recipient = _recipient_match(connection, question)
     rank_question = re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
     # "Which recipient got the most?" mentions "хүлээн авагч" but names nobody.
@@ -79,7 +80,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             (str(TRANSACTION_FILE),),
         )
     scope_where = "report_month LIKE ?"
-    params: list[object] = [f"{year}-%"]
+    params: list[object] = [f"{year}-%" if year else "%"]
     if recipient:
         scope_where += " AND recipient_canonical = ?"
         params.append(recipient)
@@ -96,14 +97,14 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         params,
     ).fetchall()
     if not matched:
-        subject = f"{recipient} хүлээн авагчийн" if recipient else f"{year} оны"
+        subject = f"{period} {recipient} хүлээн авагчийн" if recipient else period
         return SqlResult(f"{subject} гүйлгээний мэдээлэл одоогийн санд алга.", (str(TRANSACTION_FILE),))
 
     total = sum(int(row["amount_100th_mnt"]) for row in matched)
     month_mismatches = sum(int(row["date_month_mismatch"]) for row in matched)
     amount_question = re.search(r"дундаж|average", question, re.I)
     count_question = re.search(r"хэдэн\s+гүйлгээ|гүйлгээний\s+тоо|тоо\s+хэд", question, re.I)
-    scope = f"{year} оны туршилтын CSV-д байгаа {len(matched)} мөрийн"
+    scope = f"{period} Шилэн дансны {len(matched)} гүйлгээний"
     if recipient:
         scope += f" {recipient} хүлээн авагчийн"
     if count_question:
@@ -117,13 +118,18 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC LIMIT 10",
             params,
         ).fetchall()
-        lines = ["Давтагдсан төлбөрийг нэг удаа тооцсон, одоогийн туршилтын хүснэгтийн эхний 10 хүлээн авагч:"]
+        lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10 (давтагдсан төлбөрийг нэг удаа тооцсон):"]
         lines.extend(f"{i}. {row['recipient_canonical']} — {_format_mnt(row['amount'])} ({row['n']} мөр)" for i, row in enumerate(grouped, 1))
         text = "\n".join(lines)
     else:
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
 
-    caveats = ["Энэ бол зөвхөн одоогийн 2025 оны туршилтын CSV-д байгаа мөрүүдийн нийлбэр; бүх яамны жилийн нийт зарлага гэж үзэж болохгүй."]
+    caveats = [
+        "Зөвхөн яамны Шилэн дансанд тайлагнасан 5 сая төгрөгөөс дээш (цалингаас бусад) зарлагын гүйлгээ; "
+        "яамны нийт зарлага гэж үзэж болохгүй."
+    ]
+    if missing:
+        caveats.append(f"Дараах сарын тайлан санд алга: {', '.join(missing)}.")
     if left_out:
         left_out_total = sum(int(row["amount_100th_mnt"]) for row in left_out)
         pairs = ", ".join(f"CSV мөр {row['csv_row']} = мөр {row['duplicate_of']}" for row in left_out)
@@ -147,12 +153,26 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         record["source_rows"].append(str(row["source_row_no"]))
         record["csv_rows"].append(str(row["csv_row"]))
     source_lines = []
-    for month, source in sorted(months.items()):
+    for month, source in sorted(months.items())[:MAX_SOURCE_MONTHS]:
         source_lines.append(
             f"[Шилэн дансны {month} тайлангийн мөрүүд {', '.join(source['source_rows'])}]({source['url']}) "
-            f"(туршилтын CSV мөрүүд: {', '.join(source['csv_rows'])})"
+            f"(CSV мөрүүд: {', '.join(source['csv_rows'])})"
         )
+    if len(months) > MAX_SOURCE_MONTHS:
+        source_lines.append(f"… болон өөр {len(months) - MAX_SOURCE_MONTHS} сарын тайлан ({TRANSACTION_FILE.name})")
     return SqlResult(text, tuple(source_lines), tuple(caveats))
+
+
+def _missing_months(available: list[str], year: int | None) -> list[str]:
+    """Months with no report between the first and last month we have (e.g. 2024-08)."""
+    first, last = available[0], available[-1]
+    if year is not None:
+        first, last = max(first, f"{year}-01"), min(last, f"{year}-12")
+    expected, (y, m) = [], (int(first[:4]), int(first[5:7]))
+    while f"{y}-{m:02d}" <= last:
+        expected.append(f"{y}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return [month for month in expected if month not in set(available)]
 
 
 def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:

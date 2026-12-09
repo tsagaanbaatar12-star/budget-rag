@@ -29,7 +29,25 @@ def _parser() -> argparse.ArgumentParser:
     anomalies.add_argument("--evaluate", action="store_true", help="зохиомол 20 гүйлгээ нэмж recall хэмжих")
     anomalies.add_argument("--runs", type=int, default=10, help="үнэлгээг хэдэн удаа санамсаргүй давтах")
     anomalies.add_argument("--index", type=Path, default=INDEX_PATH)
+    collect = sub.add_parser("collect", help="Шилэн данснаас 5 саяас дээш зарлагын гүйлгээ татах (кэштэй, 1 хүсэлт/сек)")
+    collect.add_argument("--org", type=int, default=4076, help="Шилэн дансны байгууллагын дугаар")
+    collect.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     return parser
+
+
+def _collect(org_id: int, years: list[int]) -> None:
+    from .config import DATA_ROOT
+    from .shilendans import Client, collect, write_csv
+
+    out_dir = DATA_ROOT / "shilendans_raw"
+    client = Client(cache_dir=out_dir / "cache")
+    print(f"Байгууллага {org_id}, он: {years}. Хүсэлт бүрийн хооронд 1 сек хүлээнэ; кэштэй.")
+    records, problems = collect(client, org_id, years)
+    path = out_dir / f"transactions_{org_id}.csv"
+    write_csv(records, path)
+    (out_dir / f"collect_problems_{org_id}.txt").write_text("\n".join(problems), encoding="utf-8")
+    print(f"\n{len(records)} гүйлгээ -> {path}")
+    print(f"Шинэ хүсэлт: {client.requests_made}; анхааруулга: {len(problems)}")
 
 
 def _print_review(connection: sqlite3.Connection, top: int) -> None:
@@ -76,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         settings = Settings.load()
+        if args.command == "collect":
+            _collect(args.org, args.years)
+            return 0
         if args.command == "ingest":
             outcomes = ingest_all(args.index, settings, limit=args.limit)
             print(f"Локал индекс: {args.index}")

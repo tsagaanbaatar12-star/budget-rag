@@ -4,22 +4,24 @@ import csv
 import hashlib
 import json
 import sqlite3
+from collections import Counter
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Iterable
 
-from .config import DATA_ROOT, GLOSSARY_PATH, Settings
+from .config import DATA_ROOT, GLOSSARY_PATH, TRANSACTIONS_PATH, Settings
 from .db import connect
 from .embeddings import create_embedder
 from .glossary import load_glossary
-from .recipients import canonical_recipient, name_key
+from . import recipients
+from .recipients import base_key, canonical_recipient, name_key
 
 GLOSSARY_PREFIX = "GLOSSARY::"
 
 
 CORPUS = DATA_ROOT / "research_dataset_v2" / "data" / "processed" / "rag" / "corpus.jsonl"
-TRANSACTIONS = DATA_ROOT / "transactions_2025" / "transactions_2025.csv"
+TRANSACTIONS = TRANSACTIONS_PATH
 BUDGET_FACTS = DATA_ROOT / "2026_tosviin_tovch.csv"
 INVESTMENTS = DATA_ROOT / "investments" / "2026_soyol_horongo_oruulaltiin_tuuv.csv"
 
@@ -251,7 +253,10 @@ def _load_budget_facts(connection: sqlite3.Connection) -> tuple[int, bool]:
 
 
 def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
-    digest = _sha256(TRANSACTIONS)
+    # Reload when the CSV changes OR the name/duplicate rules change (aliases live in
+    # recipients.py, merging and duplicate logic in this file).
+    rules = "".join(_sha256(Path(module)) for module in (__file__, recipients.__file__))
+    digest = hashlib.sha256((_sha256(TRANSACTIONS) + rules).encode()).hexdigest()
     if not _needs_sync(connection, "transactions", digest):
         return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], False
     records: list[dict] = []
@@ -276,7 +281,12 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
             "source_url": row.get("source_url", ""),
             "duplicate_candidate": int(row.get("duplicate_candidate", "false").strip().lower() == "true"),
             "date_month_mismatch": int(row.get("report_month_date_mismatch", "false").strip().lower() == "true"),
+            # Only in the collected file; the 2025 pilot CSV leaves them empty.
+            "econ_code": row.get("econ_code", "") or "",
+            "econ_name": row.get("econ_name", "") or "",
+            "recipient_id": row.get("recipient_id", "") or "",
         })
+    unify_by_recipient_id(records)
     mark_duplicates(records)
     columns = list(records[0]) if records else []
     connection.execute("DELETE FROM transactions")
@@ -286,6 +296,37 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     )
     _mark_sync(connection, "transactions", digest)
     return len(records), True
+
+
+def unify_by_recipient_id(records: list[dict]) -> None:
+    """Merge "НИК" and "НИК ХХК" when both rows carry the same registration number.
+
+    Two conditions, both required:
+    - the same registration number, AND
+    - the same name once case and a trailing company-type word are ignored.
+    The register alone is NOT enough: Shilendans has typing errors (one number
+    used for "Саммит компьютер технологи" and "Чингис хаан музей"). Such
+    conflicts stay separate; `register_conflicts` lists them for a human.
+    Within a group the most common spelling wins (ties: the longest).
+    """
+    groups: dict[tuple[str, str], Counter] = {}
+    for record in records:
+        if record["recipient_id"]:
+            key = (record["recipient_id"], base_key(record["recipient_canonical"]))
+            groups.setdefault(key, Counter())[record["recipient_canonical"]] += 1
+    chosen = {key: max(names.items(), key=lambda item: (item[1], len(item[0])))[0] for key, names in groups.items()}
+    for record in records:
+        if record["recipient_id"]:
+            record["recipient_canonical"] = chosen[(record["recipient_id"], base_key(record["recipient_canonical"]))]
+
+
+def register_conflicts(records: list[dict]) -> dict[str, list[str]]:
+    """Registration numbers used for names we did not merge (needs a human check)."""
+    names: dict[str, set[str]] = {}
+    for record in records:
+        if record["recipient_id"] and not record["recipient_id"].startswith("person:"):
+            names.setdefault(record["recipient_id"], set()).add(record["recipient_canonical"])
+    return {rid: sorted(found) for rid, found in sorted(names.items()) if len(found) > 1}
 
 
 def mark_duplicates(records: list[dict]) -> None:

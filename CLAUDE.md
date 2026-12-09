@@ -41,10 +41,11 @@ get approval before architectural changes.
 
 ```
 src/budget_rag/
-  config.py       settings from .env (providers, models, TOP_K)
+  config.py       settings from .env (providers, models, TOP_K); TRANSACTIONS_PATH picks the data file
   db.py           SQLite schema + SCHEMA_VERSION (bump when tables change)
   ingestion.py    load corpus.jsonl (embed) + CSVs (budget, transactions, investments)
-  recipients.py   recipient-name normalization (verified aliases only)
+  recipients.py   recipient-name normalization (verified aliases only, each with evidence)
+  shilendans.py   polite cached collector for Shilendans form 1116 (`collect`); cleaning + privacy
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
   anomaly.py      unusual-transaction ML: features, Isolation Forest + LOF, injection recall, reasons
   routing.py      regex router: sql / rag / mixed / unsupported_sql
@@ -52,9 +53,10 @@ src/budget_rag/
   retrieval.py    dense + lexical hybrid search over evidence_chunks
   generation.py   optional OpenAI/Gemini phrasing, evidence-only prompt
   answer.py       glue: route → SQL and/or RAG → formatted answer
-  cli.py          `ingest`, `ask`, `chat`
+  cli.py          `collect`, `ingest`, `ask`, `chat`, `anomalies`
 tests/            pytest; tests must not depend on data/ (not in git)
 docs/ml_anomaly.md  ML method, results, manual top-10 review (Mongolian)
+docs/data_collection.md  how Shilendans data is fetched, cleaned, validated; register conflicts
 eval/             hand-reviewed evaluation questions
 data/glossary/glossary.csv     owner's plain-language glossary (versioned); exact lookup + embedded for RAG
 data/Soyolyn_yam_2026_tosov/   raw + processed data (gitignored); see its README and
@@ -69,6 +71,7 @@ Budget CSVs are in **million MNT**; transactions are in **MNT**.
 ```bash
 source .venv/bin/activate
 pip install -r requirements-dev.txt
+PYTHONPATH=src python -m budget_rag collect             # Shilendans 2023-2026 (cached, 1 req/s)
 PYTHONPATH=src python -m budget_rag ingest --limit 10   # small smoke test
 PYTHONPATH=src python -m budget_rag ingest              # full index
 PYTHONPATH=src python -m budget_rag ask "..."
@@ -83,21 +86,28 @@ python -m pytest
       "Холбогдох нэр томьёо" block; rows also embedded for RAG. Examples are always labelled хийсвэр.
 - [ ] Phase 2 — 20-question eval (8 numeric, 8 explanation, 4 not-in-database) + eval script
 - [ ] Phase 3 — Streamlit Chat + Overview tabs
-- [ ] Phase 4 — collect more data: Shilendans transactions 2023–2026 (backend at
-      `back.shilendans.gov.mn/proxy/`, undocumented — be polite, cache), 2024/2025 budget laws,
-      citizens' budget; recipient alias table; units/dates normalized
-- [~] Phase 5 — done on the 82 rows: Isolation Forest (main) + LOF, 20 injected anomalies, Recall@20
-      75.5% vs 51% for sorting by amount; manual top-10 review in docs/ml_anomaly.md.
-      Still to do: retrain on Phase 4 data; Review tab in Streamlit
+- [~] Phase 4 — done: ministry's own Shilendans form 1116, 2022-12..2026-11, 447 rows (2025 matches
+      the pilot CSV exactly); aliases extended with register evidence. Still to do: subordinate
+      organizations, 2024/2025 budget laws, citizens' budget
+- [~] Phase 5 — done: Isolation Forest (main) + LOF, 20 injected anomalies; on 447 rows Recall@20
+      70.0% vs 35% sorting by amount (chance 4.3%); manual top-10 review in docs/ml_anomaly.md.
+      Still to do: econ_code feature; Review tab in Streamlit
 - [ ] Phase 6 — enable Gemini LLM, compare on eval set
 
 ## Known data limits
 
-- Transactions CSV: 82 rows, 2025, one Shilendans org page (4076); all ≥ 5,000,000 MNT (disclosure
-  threshold), so "just-below-threshold" features are impossible with this data.
+- Transactions: 447 rows from `collect` (falls back to the 82-row 2025 pilot CSV if absent); only the
+  ministry's own account (org 4076), all ≥ 5,000,000 MNT, salaries excluded, so "just-below-threshold"
+  features are impossible. Missing reports: 2022-01..11, 2024-08 (answers say so).
+- Shilendans backend is undocumented (owner approved 2026-12-09): honest User-Agent, 1 req/s, cache;
+  bank accounts and addresses are dropped; citizen registers hashed; "***" → `person:hidden`.
+- Register numbers have typing errors at the source → never merge recipients by register alone
+  (see docs/data_collection.md). Payments to the ministry's own accounts and "Багцын гүйлгээ"
+  (batch payouts to many people) hide the final recipient.
 - Repeated payments (rows flagged `duplicate_candidate` with the same date, amount, recipient and
   description) are **counted once** and the answer warns how much higher the total would be if they
   were separate payments (owner decision 2026-12-09; logic in `ingestion.mark_duplicates`).
+  Known counter-example: 2024-09 pairs are probably August's catch-up (2024-08 report missing).
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.
 - ML: "just below threshold" feature not implemented (no sub-5M data). Repeats require same
   recipient + amount + description within 7 days; ratio counts only "larger than usual".

@@ -10,6 +10,7 @@ from budget_rag.anomaly import (
     is_individual,
     mask_people,
     ranked,
+    reasons,
     review_list,
     score,
 )
@@ -83,13 +84,14 @@ def test_huge_payment_is_ranked_first():
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("Б.Ариунцэцэг", True),
-        ("СҮХБАТ СУТАЙБИЛЬГЭ", True),
-        ("Соколов Энхбаяр", True),
+        ("Б.Дулмаа", True),
+        ("ДОРЖ БОЛД", True),
+        ("Иванов Бат", True),
         ("Сангийн яам", False),
         ("Кореа фасад ХХК", False),
         ("ССАЖЗЯ Ахмадын сан", False),
-        ("Эхбүрдэн", False),
+        ("Эх бүрдэн ХХК", False),
+        ("Ганцэцэг", True),  # one plain word, no register: masked (privacy first)
         ("UNDP", False),
     ],
 )
@@ -97,8 +99,26 @@ def test_is_individual(name, expected):
     assert is_individual(name) is expected
 
 
+@pytest.mark.parametrize(
+    ("name", "recipient_id", "expected"),
+    [
+        ("Ричричо", "5388864", False),            # digits = organization register
+        ("Ганбат", "person:hidden", True),     # Shilendans showed "***"
+        ("ДАШ ДОЛГОР", "person:1a2b3c", True),  # citizen register (hashed)
+        ("Кореа фасад ХХК", "person:hidden", True),  # the register wins over the name
+    ],
+)
+def test_register_decides_individual(name, recipient_id, expected):
+    assert is_individual(name, recipient_id) is expected
+
+
 def test_mask_people_in_description():
-    assert mask_people("ХХОАТ О.Хулан") == "ХХОАТ [хувь хүн]"
+    assert mask_people("ХХОАТ О.Сараа") == "ХХОАТ [хувь хүн]"
+
+
+def test_mask_recipients_own_name_in_description():
+    text = "ДОРЖ БОЛД-д томилолтын зардал"
+    assert "БОЛД" not in mask_people(text, "Дорж Болд")
 
 
 def test_inject_adds_20_labelled_rows():
@@ -119,3 +139,12 @@ def test_evaluate_and_review_run_on_database(load_transactions):
     review = review_list(connection, top=5)
     assert len(review) == 5 and all(review["reasons"].map(len) > 0)
     assert set(FEATURES) <= set(review.columns)
+
+
+def test_largest_amount_is_never_called_more_than_100_percent():
+    rows = [(f"2025-{m:02d}-10", 1e7 + m, f"R{m}", "x") for m in range(1, 13)] * 40  # 480 rows
+    rows.append(("2025-06-10", 5e9, "Big", "x"))
+    features = build_features(frame(rows))
+    biggest = reasons(features.iloc[-1], features)
+    assert any("хамгийн их дүнтэй" in reason for reason in biggest)
+    assert not any("100%" in reason for reason in biggest)

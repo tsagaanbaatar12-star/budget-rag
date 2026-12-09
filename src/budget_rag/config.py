@@ -9,6 +9,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = PROJECT_ROOT / "data" / "Soyolyn_yam_2026_tosov"
 INDEX_PATH = PROJECT_ROOT / "data" / "index" / "budget_rag.sqlite3"
 GLOSSARY_PATH = PROJECT_ROOT / "data" / "glossary" / "glossary.csv"
+# Transactions: the file made by `budget_rag collect` (2022-12 .. 2026-11) if it exists,
+# otherwise the original 82-row 2025 pilot CSV.
+_COLLECTED_TRANSACTIONS = DATA_ROOT / "shilendans_raw" / "transactions_4076.csv"
+_PILOT_TRANSACTIONS = DATA_ROOT / "transactions_2025" / "transactions_2025.csv"
+TRANSACTIONS_PATH = _COLLECTED_TRANSACTIONS if _COLLECTED_TRANSACTIONS.is_file() else _PILOT_TRANSACTIONS
 
 
 def _load_dotenv() -> None:

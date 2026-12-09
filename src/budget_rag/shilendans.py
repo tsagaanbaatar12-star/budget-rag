@@ -1,0 +1,267 @@
+"""Download Shilendans form 1116 for one organization:
+"Цалингийн зардлаас бусад таван сая төгрөгөөс дээш үнийн дүн бүхий зарлагын мөнгөн гүйлгээ"
+(spending transactions over 5,000,000 MNT, excluding salaries).
+
+How the website loads one monthly table (found by reading its JavaScript):
+  1. reportFormDatas/publishHistory  -> the data id of that month's submission
+  2. reportFormDatas/bodyInfo/portal -> which lines exist (pages)
+  3. reportFormDatas/bodies/portal   -> the cells (column letter, line, value)
+
+IMPORTANT: this backend is NOT a documented public API. The project owner
+approved using it on 2026-12-09. Rules this module follows:
+- an honest User-Agent, one request per second, no login;
+- every response is cached on disk, so a re-run never downloads twice;
+- if the response shape changes, fail loudly instead of guessing.
+
+Personal-data minimization: bank account numbers and addresses are not kept;
+a citizen's registration number is replaced by a one-way hash (still usable
+to group payments to the same person, but the number itself is not stored).
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Callable
+
+BASE_URL = "https://back.shilendans.gov.mn/proxy/gap-report-service"
+PORTAL_URL = "https://shilendans.gov.mn/organization/{org}?ry={year}&group=117&rfor={rfor}&rf={rf}&rm={month}"
+USER_AGENT = "budget-rag-research/0.1 (public transparency data; low request rate)"
+FORM_TRANSACTIONS = 1116
+RECURRING_TRANSACTIONS = 6593  # same id in 2022-2026 for org 4076; see find_recurring_id
+
+# Column layout of form 1116, active since 2022-12-23 (reportFormHeaders).
+COLUMNS = {
+    "A": "transaction_date",     # Өдөр цаг
+    "C": "payer_account_name",   # Дансны нэр (which of the org's own accounts paid)
+    "D": "econ_code",            # Эдийн засгийн ангиллын код
+    "E": "econ_name",            # Эдийн засгийн ангилал
+    "F": "recipient_name",       # Харилцагч байгууллагын нэр
+    "G": "recipient_register",   # Регистрийн дугаар (converted, see recipient_id)
+    "I": "amount",               # Дүн
+    "J": "transaction_description",  # Гүйлгээний утга
+    # B (own account number), H (recipient account), K (address), L (attachment) are dropped.
+}
+
+CSV_FIELDS = [
+    "report_month", "source_row_no", "transaction_date", "amount_mnt", "currency_unit",
+    "recipient_name", "transaction_description", "source_url", "duplicate_candidate",
+    "report_month_date_mismatch", "econ_code", "econ_name", "recipient_id",
+    "payer_account_name", "org_id", "data_id",
+]
+
+Fetch = Callable[[str, dict[str, str]], str]
+
+
+def _http_get(url: str, headers: dict[str, str]) -> str:
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read().decode("utf-8")
+
+
+@dataclass
+class Client:
+    cache_dir: Path
+    delay_seconds: float = 1.0
+    fetch: Fetch = _http_get
+    requests_made: int = 0
+    _last_request: float = field(default=0.0, repr=False)
+
+    def get(self, path: str, params: dict[str, object], org_id: int):
+        url = f"{BASE_URL}{path}?{urllib.parse.urlencode(params)}"
+        key = hashlib.sha256(f"{url}|{org_id}".encode()).hexdigest()[:24]
+        cached = self.cache_dir / f"{key}.json"
+        if cached.is_file():
+            return json.loads(cached.read_text(encoding="utf-8"))
+        wait = self.delay_seconds - (time.monotonic() - self._last_request)
+        if wait > 0:
+            time.sleep(wait)
+        # "address: warn" is what the website itself sends when it cannot look up the visitor's IP.
+        headers = {"User-Agent": USER_AGENT, "orgId": str(org_id), "address": "warn"}
+        try:
+            body = self.fetch(url, headers)
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Shilendans HTTP {exc.code}: {url}") from None
+        finally:
+            self._last_request = time.monotonic()
+            self.requests_made += 1
+        data = json.loads(body)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        cached.write_text(body, encoding="utf-8")
+        return data
+
+
+# ---------------------------------------------------------------- API steps
+
+def find_recurring_id(client: Client, org_id: int, year: int, form_id: int = FORM_TRANSACTIONS) -> int | None:
+    data = client.get(
+        "/reportFormOrganizationRecurrings/portal",
+        {"year": year, "reportGroupId": 117, "reportFormTypeId": 1},
+        org_id,
+    )
+    for period in data.get("data", []):
+        for recurring in period.get("reportFormOrganizationRecurrings") or []:
+            if recurring.get("reportFormId") == form_id:
+                return int(recurring["id"])
+    return None
+
+
+def month_data_id(client: Client, org_id: int, recurring_id: int, year: int, month: int) -> int | None:
+    """Latest valid submission for the month (organizations sometimes resubmit)."""
+    history = client.get(
+        "/reportFormDatas/publishHistory",
+        {"reportFormOrgRecurringId": recurring_id, "year": year, "month": month},
+        org_id,
+    )
+    valid = [h for h in history if h.get("status") and not h.get("isLog") and not h.get("isEmptyReport")]
+    if not valid:
+        return None
+    return int(max(valid, key=lambda h: h.get("createdAt") or "")["id"])
+
+
+def month_lines(client: Client, org_id: int, recurring_id: int, data_id: int) -> dict[int, dict[str, str]]:
+    """{line number: {column letter: cell text}} for one monthly submission."""
+    info = client.get("/reportFormDatas/bodyInfo/portal", {"id": data_id, "size": 100}, org_id)
+    lines: dict[int, dict[str, str]] = {}
+    for page in info.get("pages") or []:
+        cells = client.get(
+            "/reportFormDatas/bodies/portal",
+            {"reportFormOrgRecurringId": recurring_id, "id": data_id,
+             "beginLine": page["beginLine"], "endLine": page["endLine"]},
+            org_id,
+        )
+        for cell in cells:
+            if cell.get("isDelete"):
+                continue
+            lines.setdefault(int(cell["line"]), {})[cell["col"]] = str(cell.get("data") or "").strip()
+    return lines
+
+
+# ---------------------------------------------------------------- cleaning
+
+_PERSON_REGISTER = re.compile(r"^[А-ЯӨҮЁ]{2}\d{8}$")
+
+
+def recipient_id(register: str) -> str:
+    """Organization register (digits) is kept; a citizen's register is hashed;
+    "***" (Shilendans hid a private person's register) becomes "person:hidden"."""
+    value = register.replace(" ", "").upper()
+    if not value:
+        return ""
+    if "*" in value:
+        return "person:hidden"
+    if _PERSON_REGISTER.match(value):
+        return "person:" + hashlib.sha256(value.encode()).hexdigest()[:12]
+    return value
+
+
+def parse_amount(text: str) -> Decimal | None:
+    cleaned = re.sub(r"[\s,₮]", "", text)
+    try:
+        return Decimal(cleaned) if cleaned else None
+    except InvalidOperation:
+        return None
+
+
+def parse_date(text: str) -> str | None:
+    """Return YYYY-MM-DD, trying the whole text and then its first 10 characters (drops a time)."""
+    text = text.strip()
+    for candidate in (text, text[:10]):
+        for fmt in ("%Y-%m-%d", "%Y.%m.%d", "%Y/%m/%d", "%d.%m.%Y"):
+            try:
+                return datetime.strptime(candidate, fmt).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+    return None
+
+
+def to_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, month: int,
+               recurring_id: int, data_id: int) -> tuple[list[dict], list[str]]:
+    """Convert raw lines to CSV records. Returns (records, problems)."""
+    records, problems = [], []
+    url = PORTAL_URL.format(org=org_id, year=year, rfor=recurring_id, rf=FORM_TRANSACTIONS, month=month)
+    for line, cells in sorted(lines.items()):
+        named = {name: cells.get(col, "") for col, name in COLUMNS.items()}
+        amount = parse_amount(named["amount"])
+        date = parse_date(named["transaction_date"])
+        if amount is None or not named["recipient_name"]:
+            if any(cells.values()):
+                problems.append(f"{year}-{month:02d} line {line}: amount/recipient missing {cells}")
+            continue
+        if date is None:
+            problems.append(f"{year}-{month:02d} line {line}: unreadable date {named['transaction_date']!r}")
+        report_month = f"{year}-{month:02d}"
+        records.append({
+            "report_month": report_month,
+            "source_row_no": line,
+            "transaction_date": date or f"{report_month}-01",
+            "amount_mnt": f"{amount:.2f}",
+            "currency_unit": "MNT",
+            "recipient_name": " ".join(named["recipient_name"].split()),
+            "transaction_description": " ".join(named["transaction_description"].split()),
+            "source_url": url,
+            "duplicate_candidate": "false",
+            "report_month_date_mismatch": "true" if date and date[:7] != report_month else "false",
+            "econ_code": named["econ_code"],
+            "econ_name": " ".join(named["econ_name"].split()),
+            "recipient_id": recipient_id(named["recipient_register"]),
+            "payer_account_name": " ".join(named["payer_account_name"].split()),
+            "org_id": org_id,
+            "data_id": data_id,
+        })
+    return records, problems
+
+
+def flag_duplicates(records: list[dict]) -> None:
+    """Same date, amount, recipient and description more than once -> duplicate_candidate."""
+    def key(r: dict) -> tuple:
+        # The name is always part of the key: all hidden people share the id "person:hidden".
+        return (r["transaction_date"], r["amount_mnt"], r["recipient_id"], r["recipient_name"].casefold(),
+                r["transaction_description"].casefold())
+    counts = Counter(key(r) for r in records)
+    for r in records:
+        r["duplicate_candidate"] = "true" if counts[key(r)] > 1 else "false"
+
+
+# ---------------------------------------------------------------- whole run
+
+def collect(client: Client, org_id: int, years: list[int], *, last_month: dict[int, int] | None = None,
+            log: Callable[[str], None] = print) -> tuple[list[dict], list[str]]:
+    records: list[dict] = []
+    problems: list[str] = []
+    for year in years:
+        recurring_id = find_recurring_id(client, org_id, year)
+        if recurring_id is None:
+            problems.append(f"{year}: form {FORM_TRANSACTIONS} not found for org {org_id}")
+            continue
+        for month in range(1, (last_month or {}).get(year, 12) + 1):
+            data_id = month_data_id(client, org_id, recurring_id, year, month)
+            if data_id is None:
+                log(f"  {year}-{month:02d}: тайлан алга")
+                continue
+            lines = month_lines(client, org_id, recurring_id, data_id)
+            month_records, month_problems = to_records(
+                lines, org_id=org_id, year=year, month=month, recurring_id=recurring_id, data_id=data_id)
+            records += month_records
+            problems += month_problems
+            log(f"  {year}-{month:02d}: {len(month_records)} гүйлгээ (data_id {data_id})")
+    flag_duplicates(records)
+    return records, problems
+
+
+def write_csv(records: list[dict], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
+        writer.writeheader()
+        writer.writerows(records)
