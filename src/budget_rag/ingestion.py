@@ -16,6 +16,7 @@ from .embeddings import create_embedder
 from .glossary import load_glossary
 from . import recipients
 from .recipients import base_key, canonical_recipient, name_key
+from .months import missing_months_before
 
 GLOSSARY_PREFIX = "GLOSSARY::"
 
@@ -330,18 +331,21 @@ def register_conflicts(records: list[dict]) -> dict[str, list[str]]:
 
 
 def mark_duplicates(records: list[dict]) -> None:
-    """Set record["duplicate_of"] so each group of repeated payments is counted once.
+    """Decide which copies of a repeated payment are counted in totals.
 
     A group = rows flagged duplicate_candidate in the source that have the same
-    date, amount, recipient and description. The first row of a group is
-    counted (duplicate_of = None); every later row points to it and is left out
-    of totals. A flagged row with no identical partner is counted normally.
-    Answers always warn about the left-out rows, because they may also be real,
-    separate payments (e.g. two months of rent paid on one day).
+    date, amount, recipient and description. The first row is always counted.
+    A later copy is either
+    - a late payment for a missing month (late_payment_for = "YYYY-MM", counted), or
+    - a duplicate (duplicate_of = first row's csv_row, left out of totals).
+    A flagged row with no identical partner is counted normally. Answers warn
+    about both cases and say how the total would change under the other reading.
     """
-    first_in_group: dict[tuple, int] = {}
+    present = {record["report_month"] for record in records}
+    groups: dict[tuple, list[dict]] = {}
     for record in records:
         record["duplicate_of"] = None
+        record["late_payment_for"] = None
         if not record["duplicate_candidate"]:
             continue
         key = (
@@ -350,9 +354,18 @@ def mark_duplicates(records: list[dict]) -> None:
             record["recipient_canonical"],
             record["transaction_description"],
         )
-        first_row = first_in_group.setdefault(key, record["csv_row"])
-        if first_row != record["csv_row"]:
-            record["duplicate_of"] = first_row
+        groups.setdefault(key, []).append(record)
+    for first, *copies in groups.values():
+        # Owner decision 2026-12-09: if the report(s) right before this month are
+        # missing, a copy is probably the missing month's payment made late
+        # (2024-08 report missing -> two rents paid on 2024-09-11). One copy per
+        # missing month is counted; any further copy is a duplicate.
+        missing = missing_months_before(first["report_month"], present)
+        for number, record in enumerate(copies):
+            if number < len(missing):
+                record["late_payment_for"] = missing[number]
+            else:
+                record["duplicate_of"] = first["csv_row"]
 
 
 def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:

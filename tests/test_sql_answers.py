@@ -131,3 +131,31 @@ def test_year_outside_data_says_which_period_exists(load_transactions):
     result = answer_sql(connection, "transactions", f"2019 онд {DIPLOMAT}т хэдэн төгрөг шилжүүлсэн бэ?")
     assert "2019 оны гүйлгээний мөр одоогийн санд алга" in result.text
     assert "2025-01 – 2025-01" in result.text
+
+
+def test_copy_after_missing_month_is_counted_as_late_payment(load_transactions):
+    connection = load_transactions([
+        tx("2024-07", "12000000.00", DIPLOMAT),
+        # no 2024-08 report at all
+        tx("2024-09", "12000000.00", DIPLOMAT, duplicate=True, row_no="1"),
+        tx("2024-09", "12000000.00", DIPLOMAT, duplicate=True, row_no="2"),  # csv row 4: August's rent, late
+    ])
+    result = answer_sql(connection, "transactions", f"2024 онд {DIPLOMAT}т нийт хэдэн төгрөг шилжүүлсэн бэ?")
+    assert "36,000,000.00 төгрөг" in result.text  # all three counted
+    warning = next(c for c in result.caveats if "Хоцорсон төлбөр" in c)
+    assert "CSV мөр 4 нь 2024-08 сарынх байж болно" in warning
+    assert "12,000,000.00 төгрөгөөр бага" in warning  # the total if it was a duplicate after all
+    assert not any("Давхардсан" in c for c in result.caveats)
+
+
+def test_one_late_copy_per_missing_month_the_rest_are_duplicates(load_transactions):
+    connection = load_transactions([
+        tx("2024-07", "12000000.00", DIPLOMAT),
+        tx("2024-09", "12000000.00", DIPLOMAT, duplicate=True),
+        tx("2024-09", "12000000.00", DIPLOMAT, duplicate=True),
+        tx("2024-09", "12000000.00", DIPLOMAT, duplicate=True),  # only 1 month missing -> duplicate
+    ])
+    result = answer_sql(connection, "transactions", f"2024 онд {DIPLOMAT}т нийт хэдэн төгрөг шилжүүлсэн бэ?")
+    assert "36,000,000.00 төгрөг" in result.text
+    assert any("Хоцорсон төлбөр" in c for c in result.caveats)
+    assert any("Давхардсан байж болзошгүй" in c and "CSV мөр 5 = мөр 3" in c for c in result.caveats)

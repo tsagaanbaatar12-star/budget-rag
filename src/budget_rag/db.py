@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     duplicate_candidate INTEGER NOT NULL,  -- flag copied from the source CSV
     date_month_mismatch INTEGER NOT NULL,
     duplicate_of INTEGER,                  -- csv_row of the counted copy; NULL = counted in totals
+    late_payment_for TEXT,                 -- "YYYY-MM": counted copy that probably pays a missing month
     econ_code TEXT NOT NULL DEFAULT '',    -- economic classification code, e.g. 210304
     econ_name TEXT NOT NULL DEFAULT '',    -- e.g. "Байрны түрээс"
     recipient_id TEXT NOT NULL DEFAULT ''  -- org register digits; 'person:<hash>' / 'person:hidden'; '' unknown
@@ -72,7 +73,7 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connection:

@@ -7,6 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .config import DATA_ROOT, TRANSACTIONS_PATH
+from .months import missing_months
 from .recipients import find_recipient
 
 
@@ -84,10 +85,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if recipient:
         scope_where += " AND recipient_canonical = ?"
         params.append(recipient)
-    # Counted rows: everything except later copies of a repeated payment (see ingestion.mark_duplicates).
+    # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates).
     where = scope_where + " AND duplicate_of IS NULL"
     matched = connection.execute(
-        f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, date_month_mismatch "
+        f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
+        f"date_month_mismatch, late_payment_for "
         f"FROM transactions WHERE {where} ORDER BY report_month, csv_row",
         params,
     ).fetchall()
@@ -108,7 +110,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if recipient:
         scope += f" {recipient} хүлээн авагчийн"
     if count_question:
-        text = f"{scope} бүртгэлд давтагдсан төлбөрийг нэг удаа тооцоход {len(matched)} гүйлгээ байна."
+        text = f"{scope} бүртгэлд давхардсан байж болзошгүй мөрийг хасаад {len(matched)} гүйлгээ байна."
     elif amount_question:
         avg_100th_mnt = Decimal(total) / len(matched)  # _format_mnt converts hundredths to MNT
         text = f"{scope} нэг гүйлгээний дундаж дүн {_format_mnt(avg_100th_mnt)} байна."
@@ -118,7 +120,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC LIMIT 10",
             params,
         ).fetchall()
-        lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10 (давтагдсан төлбөрийг нэг удаа тооцсон):"]
+        lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10 (давхардсан байж болзошгүй мөрийг хассан):"]
         lines.extend(f"{i}. {row['recipient_canonical']} — {_format_mnt(row['amount'])} ({row['n']} мөр)" for i, row in enumerate(grouped, 1))
         text = "\n".join(lines)
     else:
@@ -137,6 +139,16 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"⚠ Давхардсан байж болзошгүй: ижил огноо, дүн, хүлээн авагчтай төлбөр давтагдсан ({pairs}). "
             f"Нэгийг нь тооцож, {len(left_out)} мөрийг ({_format_mnt(left_out_total)}) хасав. "
             f"Хэрэв эдгээр нь тусдаа төлбөр бол нийт дүн {_format_mnt(left_out_total)}өөр их байна."
+        )
+    late = [row for row in matched if row["late_payment_for"]]
+    if late:
+        late_total = sum(int(row["amount_100th_mnt"]) for row in late)
+        rows = ", ".join(f"CSV мөр {row['csv_row']} нь {row['late_payment_for']} сарынх байж болно" for row in late)
+        months = ", ".join(sorted({row["late_payment_for"] for row in late}))
+        caveats.append(
+            f"⚠ Хоцорсон төлбөр байж болзошгүй: ижил огноо, дүн, хүлээн авагчтай төлбөр давтагдсан ({rows}), "
+            f"харин өмнөх сарын ({months}) тайлан санд алга. Тусдаа төлбөр гэж тооцов. "
+            f"Хэрэв давхардал бол нийт дүн {_format_mnt(late_total)}өөр бага байна."
         )
     if month_mismatches:
         caveats.append(f"report_month ба transaction_date сар зөрсөн {month_mismatches} мөр байна; тайлангийн сарыг хугацааны шүүлтэд ашиглав.")
@@ -168,11 +180,7 @@ def _missing_months(available: list[str], year: int | None) -> list[str]:
     first, last = available[0], available[-1]
     if year is not None:
         first, last = max(first, f"{year}-01"), min(last, f"{year}-12")
-    expected, (y, m) = [], (int(first[:4]), int(first[5:7]))
-    while f"{y}-{m:02d}" <= last:
-        expected.append(f"{y}-{m:02d}")
-        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    return [month for month in expected if month not in set(available)]
+    return missing_months(set(available), first, last)
 
 
 def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:

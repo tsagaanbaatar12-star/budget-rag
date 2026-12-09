@@ -148,3 +148,11 @@ def test_largest_amount_is_never_called_more_than_100_percent():
     biggest = reasons(features.iloc[-1], features)
     assert any("хамгийн их дүнтэй" in reason for reason in biggest)
     assert not any("100%" in reason for reason in biggest)
+
+
+def test_review_reason_mentions_missing_previous_report():
+    monthly = [(f"2025-{m:02d}-11", 12e6, "Түрээслэгч", "Байрны түрээс") for m in (1, 2, 3, 4, 5, 6, 7)]
+    late = [("2025-09-11", 12e6, "Түрээслэгч", "Байрны түрээс")] * 2  # 2025-08 has no report
+    features = build_features(frame(monthly + late))
+    found = reasons(features.iloc[-1], features)
+    assert any("2025-08" in reason and "хоцорсон төлбөр" in reason for reason in found)

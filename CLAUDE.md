@@ -45,6 +45,7 @@ src/budget_rag/
   config.py       settings from .env (providers, models, TOP_K); TRANSACTIONS_PATH picks the data file
   db.py           SQLite schema + SCHEMA_VERSION (bump when tables change)
   ingestion.py    load corpus.jsonl (embed) + CSVs (budget, transactions, investments)
+  months.py       "YYYY-MM" helpers: shift, missing report months
   recipients.py   recipient-name normalization (verified aliases only, each with evidence)
   shilendans.py   polite cached collector for Shilendans form 1116 (`collect`); cleaning + privacy
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
@@ -107,8 +108,10 @@ python -m pytest
   (batch payouts to many people) hide the final recipient.
 - Repeated payments (rows flagged `duplicate_candidate` with the same date, amount, recipient and
   description) are **counted once** and the answer warns how much higher the total would be if they
-  were separate payments (owner decision 2026-12-09; logic in `ingestion.mark_duplicates`).
-  Known counter-example: 2024-09 pairs are probably August's catch-up (2024-08 report missing).
+  were separate payments — **unless** the report(s) right before that month are missing: then one
+  copy per missing month is counted as a late payment (`late_payment_for`) and the answer warns how
+  much lower the total would be if it was a duplicate (owner decisions 2026-12-09; logic in
+  `ingestion.mark_duplicates`). Real case: 2024-09 rent + building service, 2024-08 report missing.
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.
 - ML: "just below threshold" feature not implemented (no sub-5M data). Repeats require same
   recipient + amount + description within 7 days; ratio counts only "larger than usual".

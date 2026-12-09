@@ -22,6 +22,8 @@ from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.preprocessing import StandardScaler
 
+from .months import missing_months_before
+
 FEATURES = [
     "log_amount",              # log10 of the amount: 5M and 50M differ by 1, not by 45M
     "log_ratio_to_recipient",  # log10(how many times LARGER than this recipient's other payments); 0 = not larger / no history
@@ -179,6 +181,9 @@ def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
             f"Ижил хүлээн авагчид ижил дүн, ижил утгатай төлбөр {REPEAT_WINDOW_DAYS} хоногийн дотор "
             f"{int(row['same_amount_repeats']) + 1} удаа шилжсэн"
         )
+        missing = missing_months_before(row["report_month"], set(all_rows["report_month"]))
+        if missing:
+            found.append(f"Өмнөх сарын ({', '.join(missing)}) тайлан алга — хоцорсон төлбөр байж болно")
     if row["is_year_end"]:
         found.append(f"Жилийн эцэст ({row['date'].month}-р сар) хийгдсэн")
     if row["is_month_end"]:
