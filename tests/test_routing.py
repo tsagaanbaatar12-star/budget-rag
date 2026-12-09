@@ -1,6 +1,9 @@
 import pytest
 
 from budget_rag.routing import route_question
+from budget_rag.sql_answers import answer_sql
+
+from conftest import tx
 
 
 @pytest.mark.parametrize(
@@ -15,9 +18,34 @@ from budget_rag.routing import route_question
         ("2026 онд төсөв хэд вэ?", "sql", "budget"),
         # Ranking with no table that supports it -> refuse instead of guessing
         ("Хамгийн их цалинтай ажилтан хэн бэ?", "unsupported_sql", None),
+        # "Who received the most money?" with the verb, not the noun "хүлээн авагч" -> payment ranking.
+        # Regression: "байгууллага аль вэ" was refused as unsupported.
+        ("2024 онд хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?", "sql", "transactions"),
+        ("Хэн хамгийн их мөнгө авсан бэ?", "sql", "transactions"),
+        # Budget allocations per organization are not payments: still refused.
+        ("2024 онд хамгийн их төсөв хүлээн авсан байгууллага аль вэ?", "unsupported_sql", None),
+        ("2024 онд хамгийн их санхүүжилт хүлээн авсан байгууллага аль вэ?", "unsupported_sql", None),
     ],
 )
 def test_route_question(question, kind, dataset):
     route = route_question(question)
     assert route.kind == kind
     assert route.dataset == dataset
+
+
+def test_received_money_ranking_matches_recipient_ranking(load_transactions):
+    # Both phrasings ask for the same top-10 recipient ranking, so the answers must be identical.
+    connection = load_transactions([
+        tx("2024-03", "9000000.00", "Сангийн яам"),
+        tx("2024-04", "4000000.00", "Монголын боксын холбоо", row_no="2"),
+        tx("2024-05", "3000000.00", "Монголын боксын холбоо", row_no="3"),
+    ])
+    answers = []
+    for question in ("2024 онд хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?",
+                     "2024 онд хамгийн их мөнгө хүлээн авсан хүлээн авагч хэн бэ?"):
+        route = route_question(question)
+        answers.append(answer_sql(connection, route.dataset, question).text)
+    assert answers[0] == answers[1]
+    lines = answers[0].splitlines()
+    assert lines[1].startswith("1. Сангийн яам — 9,000,000.00 төгрөг")
+    assert lines[2].startswith("2. Монголын боксын холбоо — 7,000,000.00 төгрөг (2 мөр)")

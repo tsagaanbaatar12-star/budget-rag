@@ -25,6 +25,12 @@ _TRANSACTION = re.compile(
     r"|орлог\w*\s+(?:\S+\s+)?төвлөрүүл",              # revenue passed on to the budget
     re.IGNORECASE,
 )
+# "Who received the most money?" asked with the verb ("мөнгө хүлээн авсан байгууллага") instead of
+# the noun "хүлээн авагч". "Мөнгө" must come first: "төсөв хүлээн авсан", "санхүүжилт авсан" ask
+# about budget allocations, which the payment table does not hold. Used for rankings only: a sum
+# for a name the payment table does not know must not turn into the total of all payments.
+_RECEIVED_MONEY = re.compile(r"мөнг\w*\s+(?:хүлээн\s+|хүлээж\s+)?ав(?:сан|даг)", re.IGNORECASE)
+_RANKING = re.compile(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", re.IGNORECASE)
 # "төсв" covers inflected forms where ө drops: төсвийн, төсвөөс, төсвөө (but not "төсөл" = project).
 _BUDGET = re.compile(r"төсөв|төсв|урсгал\s+зардал|батлагдсан\s+хуули", re.IGNORECASE)
 _INVESTMENT = re.compile(r"хөрөнгө\s+оруулалт|төслийн\s+код|төслийн\s+өртөг|хөрөнгө\s+оруулалтын\s+төсөл", re.IGNORECASE)
@@ -40,7 +46,8 @@ class Route:
 
 def route_question(question: str) -> Route:
     """Route known numeric domains to fixed SQL templates; never accept SQL from the model."""
-    transaction = bool(_TRANSACTION.search(question))
+    received_ranking = bool(_RANKING.search(question) and _RECEIVED_MONEY.search(question))
+    transaction = bool(_TRANSACTION.search(question)) or received_ranking
     budget = bool(_BUDGET.search(question))
     investment = bool(_INVESTMENT.search(question))
     numeric = bool(_NUMBER_REQUEST.search(question))
