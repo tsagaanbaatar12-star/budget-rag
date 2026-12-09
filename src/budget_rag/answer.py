@@ -71,6 +71,8 @@ def _format_rag(question: str, chunks: list[RetrievedChunk], settings: Settings,
     else:
         try:
             answer = generate(settings, evidence_prompt(question, numbered))
+            answer += (f"\n\n(Энэ тайлбарыг {settings.llm_model} хиймэл оюун доорх эх сурвалжаас бичив; "
+                       "тоо, нэрийг эх сурвалжтай нь тулгана уу.)")
         except RuntimeError as exc:
             answer = (
                 f"LLM үйлчилгээ ажилласангүй ({exc}). Хариуг таамаглахгүйгээр олдсон эх текстийг харуулав.\n\n"

@@ -44,6 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     execution.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     sub.add_parser("collect-revenue",
                    help="ҮСХ-ноос нэгдсэн төсвийн орлогыг татварын төрлөөр татах (2 хүсэлт)")
+    sub.add_parser("llm-check", help="LLM API (Gemini) холболтыг нэг богино асуултаар шалгах")
     return parser
 
 
@@ -157,6 +158,41 @@ def _collect_execution(org_ids: list[int] | None, years: list[int]) -> None:
     print(f"Шинэ хүсэлт: {client.requests_made}; анхааруулга: {len(problems)} (execution_problems.txt)")
 
 
+def _llm_check(settings: Settings) -> int:
+    """One short request with a tiny evidence passage: is the key valid, the model there, [E1] cited?"""
+    import time
+
+    from .generation import LlmError, evidence_prompt, gemini_models, generate
+
+    print(f"LLM_PROVIDER={settings.llm_provider}; LLM_MODEL={settings.llm_model}")
+    if settings.llm_provider == "none":
+        print("LLM холбогдоогүй. .env файлд LLM_PROVIDER=gemini, GEMINI_API_KEY=... гэж бичнэ үү (.env.example-г үз).")
+        return 1
+    try:
+        if settings.llm_provider == "gemini":
+            models = gemini_models(settings)
+            if settings.llm_model not in models:
+                lite = [name for name in models if "flash" in name] or models
+                print(f"'{settings.llm_model}' загвар энэ түлхүүрт алга. Боломжтой: {', '.join(lite[:12])}")
+                return 1
+            print(f"Түлхүүр хүчинтэй; '{settings.llm_model}' загвар байна.")
+        prompt = evidence_prompt(
+            "Энэ туслах юуны тухай асуултад хариулдаг вэ?",
+            [("check", "Энэ туслах Соёл, спорт, аялал жуулчлал, залуучуудын яамны төсвийн талаарх асуултад "
+                       "эх сурвалжтай хариулна.")],
+        )
+        started = time.monotonic()
+        reply = generate(settings, prompt)
+    except LlmError as exc:
+        print(f"LLM ажилласангүй: {exc}")
+        return 1
+    print(f"Хариу ({time.monotonic() - started:.1f} сек):\n{reply}")
+    if "[E1]" not in reply:
+        print("Анхаар: хариу эх сурвалжийн [E1] тэмдгийг дурдсангүй — заавар дагалтыг шалгана уу.")
+    print("OK: LLM холбогдсон. Одоо `ask` эсвэл `chat` командаар асуулт тавьж шалгана уу.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
@@ -167,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "collect-execution":
             _collect_execution(args.org, args.years)
             return 0
+        if args.command == "llm-check":
+            return _llm_check(settings)
         if args.command == "collect-revenue":
             from .national_revenue import collect, parse
 

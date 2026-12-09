@@ -1,0 +1,96 @@
+"""LLM wiring (generation.py, `llm-check`, the RAG fallback) without the network: HTTP is faked."""
+import io
+import json
+import urllib.error
+
+import pytest
+
+from budget_rag import answer, cli, generation
+from budget_rag.config import Settings
+from budget_rag.generation import LlmError, generate
+from budget_rag.retrieval import RetrievedChunk
+
+GEMINI = Settings(embedding_provider="local", embedding_model="e5", llm_provider="gemini",
+                  llm_model="gemini-3.5-flash-lite", gemini_api_key="test-key", openai_api_key=None,
+                  top_k=5, timeout_seconds=5)
+
+
+def fake_gemini(monkeypatch, response: dict) -> list[tuple]:
+    calls: list[tuple] = []
+
+    def _http_json(url, headers, timeout, payload=None):
+        calls.append((url, headers, payload))
+        return response
+
+    monkeypatch.setattr(generation, "_http_json", _http_json)
+    return calls
+
+
+def test_gemini_answer_keeps_the_answer_not_the_thoughts(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"candidates": [{"finishReason": "STOP", "content": {"parts": [
+        {"text": "эхлээд бодъё", "thought": True}, {"text": "Яамны төсөв 2026 онд батлагдсан [E1]."}]}}]})
+    assert generate(GEMINI, "асуулт") == "Яамны төсөв 2026 онд батлагдсан [E1]."
+    url, headers, payload = calls[0]
+    assert url.endswith("/models/gemini-3.5-flash-lite:generateContent")
+    assert headers == {"x-goog-api-key": "test-key"}  # the key travels in a header, never in the URL
+    assert "залуучуудын яамны" in payload["systemInstruction"]["parts"][0]["text"]
+
+
+@pytest.mark.parametrize(("response", "reason"), [
+    ({"promptFeedback": {"blockReason": "SAFETY"}}, "SAFETY"),
+    ({"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": []}}]}, "MAX_TOKENS"),
+])
+def test_blocked_or_empty_answers_raise_a_plain_message(monkeypatch, response, reason):
+    fake_gemini(monkeypatch, response)
+    with pytest.raises(LlmError, match=reason):
+        generate(GEMINI, "асуулт")
+
+
+def test_free_tier_limit_becomes_a_plain_mongolian_message(monkeypatch):
+    def urlopen(request, timeout):
+        body = io.BytesIO(json.dumps({"error": {"message": "Quota exceeded"}}).encode())
+        raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {}, body)
+
+    monkeypatch.setattr(generation.urllib.request, "urlopen", urlopen)
+    with pytest.raises(LlmError, match=r"HTTP 429: үнэгүй хэрэглээний хязгаар .* \(Quota exceeded\)"):
+        generate(GEMINI, "асуулт")
+
+
+def test_missing_key_is_named():
+    no_key = Settings(**{**GEMINI.__dict__, "gemini_api_key": None})
+    with pytest.raises(LlmError, match="GEMINI_API_KEY"):
+        generate(no_key, "асуулт")
+
+
+CHUNK = RetrievedChunk("C1", "Яамны 2026 оны төсвийн танилцуулга.", {"document_title": "Танилцуулга"}, 0.9)
+
+
+def test_rag_answer_says_the_llm_wrote_it(monkeypatch):
+    monkeypatch.setattr(answer, "generate", lambda settings, prompt: "Тайлбар [E1].")
+    text = answer._format_rag("асуулт", [CHUNK], GEMINI, verbose=False)
+    assert text.startswith("Тайлбар [E1].\n\n(Энэ тайлбарыг gemini-3.5-flash-lite хиймэл оюун")
+    assert "[E1] Танилцуулга" in text
+
+
+def test_rag_answer_falls_back_to_the_evidence_when_the_llm_fails(monkeypatch):
+    def fail(settings, prompt):
+        raise LlmError("HTTP 429: үнэгүй хэрэглээний хязгаар")
+
+    monkeypatch.setattr(answer, "generate", fail)
+    text = answer._format_rag("асуулт", [CHUNK], GEMINI, verbose=False)
+    assert text.startswith("LLM үйлчилгээ ажилласангүй (HTTP 429")
+    assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in text
+
+
+def test_llm_check_names_the_models_this_key_can_use(monkeypatch, capsys):
+    monkeypatch.setattr(generation, "gemini_models", lambda settings: ["gemini-3.6-flash", "gemini-embedding-001"])
+    assert cli._llm_check(GEMINI) == 1
+    assert "'gemini-3.5-flash-lite' загвар энэ түлхүүрт алга. Боломжтой: gemini-3.6-flash" in capsys.readouterr().out
+
+
+def test_llm_check_passes_with_a_cited_reply(monkeypatch, capsys):
+    monkeypatch.setattr(generation, "gemini_models", lambda settings: ["gemini-3.5-flash-lite"])
+    monkeypatch.setattr(generation, "generate", lambda settings, prompt: "Яамны төсвийн асуултад хариулна [E1].")
+    assert cli._llm_check(GEMINI) == 0
+    out = capsys.readouterr().out
+    assert "OK: LLM холбогдсон" in out and "Анхаар" not in out

@@ -57,3 +57,17 @@ def test_received_money_ranking_matches_recipient_ranking(load_transactions):
     lines = answers[0].splitlines()
     assert lines[1].startswith("1. Сангийн яам — 9,000,000.00 төгрөг")
     assert lines[2].startswith("2. Монголын боксын холбоо — 7,000,000.00 төгрөг (2 мөр)")
+
+
+@pytest.mark.parametrize(
+    ("question", "dataset"),
+    [
+        ("Яам НӨАТ хэд төлсөн бэ?", "transactions"),  # the ministry's payments, not Mongolia's VAT
+        ("Яам гаалийн татварт хэдэн төгрөг төлсөн бэ?", "transactions"),
+        ("Соёлын яамны орлого хэд вэ?", "national"),  # article 3: what the ministry collects
+        ("Сангийн яам НӨАТ-аас хэд төвлөрүүлсэн бэ?", "national"),  # the Ministry of Finance is not ours
+        ("2026 онд НӨАТ-аас хэдэн төгрөг орсон бэ?", "national"),
+    ],
+)
+def test_questions_naming_the_ministry_stay_with_the_ministry(question, dataset):
+    assert route_question(question).dataset == dataset

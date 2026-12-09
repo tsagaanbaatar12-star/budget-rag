@@ -47,6 +47,8 @@ get approval before architectural changes.
 | National budget (2026-12-10) | Mongolia's state budget (улсын төсөв) is parsed from the saved legalinfo page of the budget law (`budget_law.py` → `national_budget`): articles 3 (revenue by ТЕЗ and collecting agency), 4, 5, 6.1 (spending by ТЕЗ), 6.2, 7, 8, both versions (анх баталсан / тодотгосон). Questions with "улсын төсөв" get totals, the ministry's share of article 7 and, when asked, every ТЕЗ sorted or who collects revenue; the law in force by default, "анх" → first enacted, the other version shown beside each total | Owner asked for national context (total, the ministry's share, main revenue sources). The portfolio scope stays: the national figures are context, not analysed further. Article 7 is the law's own total; each row and 7 = 6.1 + 6.2 − 5 are checked when parsing |
 | Bill vs enacted law (2026-12-10) | The ministry's 456,810.9M (current 308,869.8, capital 147,941.1) is the amendment **bill** submitted 2026-08-20 (d.parliament.mn "Өргөн мэдүүлэгдсэн төслүүд"), labelled `тодотголын төсөл`; the enacted amended law (legalinfo, 2026-10-16) says 457,548.4 (308,756.8 / 148,791.6) = `тодотгосон хууль`. Answers name the bill next to the law | Found by comparing with the law text; the old "850.5M gap" to the investment annex was the bill's gap — the enacted capital equals the annex |
 | Revenue by tax type (2026-12-10) | The law has no tax-type breakdown, so revenue by type comes from the NSO table DT_NSO_0800_002V1 (data.1212.mn API, Ministry of Finance data; `national_revenue.py`, `collect-revenue` → `national_revenue`): year-to-date actual revenue per month since 2023. A national revenue question shows the law's collectors (state budget, plan) and, apart, the latest month of that year by type (consolidated budget, гүйцэтгэл) — never added together; parts that do not add up are named | MoF's own monthly reports stop at 2025-10 and are PDFs; the NSO API is official, machine-readable and current (2026-10). No 2026 plan by tax type was found (only rounded bill figures in the fiscal council's opinion) — answers say so |
+| Ministry first (2026-12-10) | A question that names the ministry, its sectors or organizations (`routing.mentions_ministry`; "Сангийн яам" excluded) is answered about the ministry: its payments stay with the payment table even when they name a tax ("Яам НӨАТ хэд төлсөн бэ?"); in a national answer the ministry's lines come first (spending share and rank; for revenue its own row of article 3) and the national totals follow as "харьцуулахад"; the list of all ТЕЗ only when ranking/listing words ask for it | Owner: the assistant is specialized for the ministry |
+| LLM wiring (2026-12-10) | Gemini over REST (no SDK), `gemini-3.5-flash-lite` (listed in Google's model docs); the LLM only phrases RAG evidence — SQL answers are never sent through it; its text is labelled as written by that model; any failure (`generation.LlmError`: bad key, missing model, free-tier 429, blocked) shows the evidence instead; `llm-check` tests key, model and [E1] citing with one short request | Owner tests the connection before the web app; free tier first |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -70,9 +72,9 @@ src/budget_rag/
   routing.py      regex router: sql / rag / mixed / unsupported_sql
   sql_answers.py  fixed SQL answers with caveats and row-level citations
   retrieval.py    dense + lexical hybrid search over evidence_chunks
-  generation.py   optional OpenAI/Gemini phrasing, evidence-only prompt
+  generation.py   optional Gemini/OpenAI phrasing of RAG evidence; ministry-first, evidence-only prompt
   answer.py       glue: route → SQL and/or RAG → formatted answer
-  cli.py          `collect`, `collect-execution`, `collect-revenue`, `ingest`, `ask`, `chat`, `anomalies`,
+  cli.py          `collect`, `collect-execution`, `collect-revenue`, `llm-check`, `ingest`, `ask`, `chat`, `anomalies`,
                   `completeness`
 tests/            pytest; tests must not depend on data/ (not in git)
 docs/ml_anomaly.md  ML method, results, manual top-10 review (Mongolian)
@@ -98,6 +100,7 @@ PYTHONPATH=src python -m budget_rag ask "..."
 PYTHONPATH=src python -m budget_rag anomalies [--top 10] [--evaluate]
 PYTHONPATH=src python -m budget_rag collect-execution   # form 1590, newest report per org-year
 PYTHONPATH=src python -m budget_rag completeness [--year 2025] [--top 15]
+PYTHONPATH=src python -m budget_rag llm-check           # needs .env: LLM_PROVIDER=gemini, GEMINI_API_KEY
 PYTHONPATH=src python -m budget_rag collect-revenue     # NSO revenue by tax type (2 requests), then ingest
 python -m pytest
 ```
@@ -118,7 +121,8 @@ python -m pytest
       Recall@20 70.0%; whole portfolio on unbiased rows only (17,873 rows, 583 left out) 36.0% vs 18.0%
       sorting by amount (chance 0.1%; runs vary ±10 points); manual top-10 reviews in docs/ml_anomaly.md. Still to do: per-payer features
       (payer_ratio), econ_code feature, non-spending transfers; Review tab in Streamlit
-- [ ] Phase 6 — enable Gemini LLM, compare on eval set
+- [~] Phase 6 — Gemini wired (`llm-check`, 2026-12-10), the owner is testing it; still to do: compare on the
+      eval set
 
 ## Known data limits
 

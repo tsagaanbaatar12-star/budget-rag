@@ -140,8 +140,28 @@ def test_national_total_shows_both_versions_and_the_ministry_share(national):
     assert any("нэгдсэн төсөв биш" in caveat for caveat in result.caveats)
 
 
-def test_share_question_lists_every_governor_sorted(national):
+def test_ministry_share_question_answers_about_the_ministry_first(national):
     result = ask(national(), "2026 онд улсын төсвийн хэдэн хувийг Соёл, спорт, аялал жуулчлал, залуучуудын яаманд хуваарилсан бэ?")
+    lines = result.text.splitlines()
+    assert lines[1].startswith(f"{MINISTER}ын багц: 50,000.0 сая төгрөг — 7-р зүйлийн нийт зарлагын 5.15% (3 ТЕЗ-ийн дунд 3-р байр)")
+    assert lines[2] == "Улсын төсвийн нийт дүн (харьцуулахад):"
+    assert not any(line.startswith("Төсвийн ерөнхийлөн захирагчаар") for line in lines)  # no list of all 36
+
+
+def test_ministry_revenue_question_gives_the_ministry_row_of_article_3(national):
+    result = ask(national(), "Соёлын яамны орлого хэд вэ?")
+    lines = result.text.splitlines()
+    assert lines[1] == (f"{MINISTER}ын төвлөрүүлэх орлого (3-р зүйл): 1,000.0 сая төгрөг — Харьяа төсөвт байгууллагын "
+                        "өөрийн орлого 1,000.0 сая төгрөг (3-р зүйлийн нийт орлогын 0.10%); анх баталсан хууль "
+                        "(2025-11-12): 1,000.0 сая төгрөг.")
+    assert lines[2].startswith("Харьцуулбал: улсын төсвийн орлогын 99.90%-ийг Сангийн сайд (Татварын ерөнхий газар, "
+                               "Гаалийн ерөнхий газар г.м.) төвлөрүүлдэг")
+    assert "Орлого төвлөрүүлэх төсвийн ерөнхийлөн захирагч" not in result.text  # no list of every collector
+    assert "3, 4, 6.1, 7, 8-р зүйл" in result.source_lines[1]  # the original version's row is cited too
+
+
+def test_ranking_question_lists_every_governor_sorted(national):
+    result = ask(national(), "Улсын төсвийн зарлагыг төсвийн ерөнхийлөн захирагчаар эрэмбэлж харуул")
     lines = result.text.splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("Төсвийн ерөнхийлөн захирагчаар"))
     assert lines[start + 1] == "1. Боловсролын сайд — 700,000.0 сая төгрөг (72.16%)"
