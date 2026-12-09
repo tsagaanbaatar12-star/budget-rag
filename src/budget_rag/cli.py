@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import sqlite3
 import sys
 from pathlib import Path
@@ -30,24 +31,39 @@ def _parser() -> argparse.ArgumentParser:
     anomalies.add_argument("--runs", type=int, default=10, help="үнэлгээг хэдэн удаа санамсаргүй давтах")
     anomalies.add_argument("--index", type=Path, default=INDEX_PATH)
     collect = sub.add_parser("collect", help="Шилэн данснаас 5 саяас дээш зарлагын гүйлгээ татах (кэштэй, 1 хүсэлт/сек)")
-    collect.add_argument("--org", type=int, default=4076, help="Шилэн дансны байгууллагын дугаар")
+    collect.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага (өгөхгүй бол яам + бүх харьяа)")
     collect.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
+    collect.add_argument("--list-orgs", action="store_true", help="Байгууллагын жагсаалтыг л харуулах")
     return parser
 
 
-def _collect(org_id: int, years: list[int]) -> None:
+def _collect(org_ids: list[int] | None, years: list[int], list_only: bool) -> None:
+    from datetime import date
+
     from .config import DATA_ROOT
-    from .shilendans import Client, collect, write_csv
+    from .shilendans import CSV_FIELDS, ORG_FIELDS, Client, collect, find_portfolio_orgs, write_csv
 
     out_dir = DATA_ROOT / "shilendans_raw"
     client = Client(cache_dir=out_dir / "cache")
-    print(f"Байгууллага {org_id}, он: {years}. Хүсэлт бүрийн хооронд 1 сек хүлээнэ; кэштэй.")
-    records, problems = collect(client, org_id, years)
-    path = out_dir / f"transactions_{org_id}.csv"
-    write_csv(records, path)
-    (out_dir / f"collect_problems_{org_id}.txt").write_text("\n".join(problems), encoding="utf-8")
-    print(f"\n{len(records)} гүйлгээ -> {path}")
-    print(f"Шинэ хүсэлт: {client.requests_made}; анхааруулга: {len(problems)}")
+    orgs = find_portfolio_orgs(client)
+    if org_ids:
+        orgs = [org for org in orgs if org.id in set(org_ids)]
+    write_csv([org.as_row() for org in orgs], out_dir / "organizations.csv", ORG_FIELDS)
+    groups = Counter(f"{org.group} ({org.location})" for org in orgs)
+    print(f"{len(orgs)} байгууллага: " + "; ".join(f"{name} {n}" for name, n in sorted(groups.items())))
+    if list_only:
+        for org in orgs:
+            print(f"  {org.id:>6}  {org.group:<14} {org.location:<11} {org.name}")
+        return
+    today = date.today()
+    last_month = {today.year: today.month - 1}  # this month's report is not due yet
+    print(f"Он: {years}. Хүсэлт бүрийн хооронд 1 сек хүлээнэ; татсан хариу кэшлэгдэнэ.")
+    records, months, problems = collect(client, orgs, years, last_month=last_month)
+    write_csv(records, out_dir / "transactions_portfolio.csv")
+    write_csv(months, out_dir / "report_months.csv", ["org_id", "report_month", "status"])
+    (out_dir / "collect_problems.txt").write_text("\n".join(problems), encoding="utf-8")
+    print(f"\n{len(records)} гүйлгээ -> {out_dir / 'transactions_portfolio.csv'}")
+    print(f"Шинэ хүсэлт: {client.requests_made}; анхааруулга: {len(problems)} (collect_problems.txt)")
 
 
 def _print_review(connection: sqlite3.Connection, top: int) -> None:
@@ -60,6 +76,8 @@ def _print_review(connection: sqlite3.Connection, top: int) -> None:
             f"#{row['if_rank']} (LOF эрэмбэ #{row['lof_rank']}) {row['transaction_date']} — "
             f"{row['amount_mnt']:,.2f} ₮ — {row['recipient_display']}"
         )
+        if row.get("org_name"):
+            print(f"   Төлөгч: {row['org_name']}")
         print(f"   Утга: {row['description_display']}")
         for reason in row["reasons"]:
             print(f"   • {reason}")
@@ -95,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = Settings.load()
         if args.command == "collect":
-            _collect(args.org, args.years)
+            _collect(args.org, args.years, args.list_orgs)
             return 0
         if args.command == "ingest":
             outcomes = ingest_all(args.index, settings, limit=args.limit)

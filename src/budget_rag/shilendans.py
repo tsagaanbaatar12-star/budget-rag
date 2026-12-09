@@ -34,11 +34,25 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable
 
-BASE_URL = "https://back.shilendans.gov.mn/proxy/gap-report-service"
+PROXY_URL = "https://back.shilendans.gov.mn/proxy"
+REPORT_SERVICE = "/gap-report-service"
+ORG_SERVICE = "/gap-organization-service"
 PORTAL_URL = "https://shilendans.gov.mn/organization/{org}?ry={year}&group=117&rfor={rfor}&rf={rf}&rm={month}"
 USER_AGENT = "budget-rag-research/0.1 (public transparency data; low request rate)"
 FORM_TRANSACTIONS = 1116
-RECURRING_TRANSACTIONS = 6593  # same id in 2022-2026 for org 4076; see find_recurring_id
+MINISTRY_ID = 4076
+MINISTRY_NAME = "Соёл, спорт, аялал жуулчлал, залуучуудын яам"
+
+# Which organizations belong to the ministry's portfolio, by Shilendans budget type (refTypeId).
+# 31    = the ministry's own type: the ministry, 2 central managers (ТТЗ) and its subordinates
+#         (ТШЗ) - exactly the list on the ministry's Shilendans page, tab "Харьяа байгууллага".
+# 16391 = sport: the State Committee for Physical Culture and Sport and its bodies. Evidence that
+#         they belong to the ministry: its 2025 internal audit of Shilendans compliance covers
+#         "Спортын салбарын 32 байгууллага" (corpus chunk AUD-03-P0001).
+# Not included: soum/district culture centers (local budgets, other types) and the Tourism
+# Development Center (Shilendans still files it under the environment ministry, type 13).
+PORTFOLIO_TYPES = {31: "Соёл", 16391: "Спорт"}
+UB_CITY_ID = 1  # Shilendans refCityId of Ulaanbaatar
 
 # Column layout of form 1116, active since 2022-12-23 (reportFormHeaders).
 COLUMNS = {
@@ -57,8 +71,9 @@ CSV_FIELDS = [
     "report_month", "source_row_no", "transaction_date", "amount_mnt", "currency_unit",
     "recipient_name", "transaction_description", "source_url", "duplicate_candidate",
     "report_month_date_mismatch", "econ_code", "econ_name", "recipient_id",
-    "payer_account_name", "org_id", "data_id",
+    "payer_account_name", "org_id", "org_name", "data_id",
 ]
+ORG_FIELDS = ["org_id", "org_name", "org_group", "sector", "location", "budget_governor", "register_no"]
 
 Fetch = Callable[[str, dict[str, str]], str]
 
@@ -77,8 +92,8 @@ class Client:
     requests_made: int = 0
     _last_request: float = field(default=0.0, repr=False)
 
-    def get(self, path: str, params: dict[str, object], org_id: int):
-        url = f"{BASE_URL}{path}?{urllib.parse.urlencode(params)}"
+    def get(self, path: str, params: dict[str, object], org_id: int, service: str = REPORT_SERVICE):
+        url = f"{PROXY_URL}{service}{path}?{urllib.parse.urlencode(params)}"
         key = hashlib.sha256(f"{url}|{org_id}".encode()).hexdigest()[:24]
         cached = self.cache_dir / f"{key}.json"
         if cached.is_file():
@@ -101,6 +116,58 @@ class Client:
         return data
 
 
+# ---------------------------------------------------------------- organizations
+
+@dataclass(frozen=True)
+class Org:
+    id: int
+    name: str
+    sector: str             # "Соёл" / "Спорт" (PORTFOLIO_TYPES)
+    budget_governor: int    # 1 ТЕЗ (the minister), 2 ТТЗ, 3 ТШЗ (one budget organization)
+    in_ulaanbaatar: bool
+    register_no: str = ""
+
+    @property
+    def group(self) -> str:
+        """Label shown next to every number (CLAUDE.md: label the portfolio level)."""
+        if self.id == MINISTRY_ID:
+            return "Яам"
+        return f"{self.sector}ын харьяа" if self.sector == "Соёл" else f"{self.sector}ын салбар"
+
+    @property
+    def location(self) -> str:
+        return "Улаанбаатар" if self.in_ulaanbaatar else "Аймаг"
+
+    def as_row(self) -> dict:
+        return {"org_id": self.id, "org_name": self.name, "org_group": self.group, "sector": self.sector,
+                "location": self.location, "budget_governor": self.budget_governor,
+                "register_no": self.register_no}
+
+
+def find_portfolio_orgs(client: Client, types: dict[int, str] = PORTFOLIO_TYPES) -> list[Org]:
+    """Every active organization of the given budget types (the same query the website runs)."""
+    orgs: dict[int, Org] = {}
+    for type_id, sector in types.items():
+        search = " AND ".join(["status:true", "isActive:true", "isWish:false", "step:2", f"refTypeId:{type_id}"])
+        data = client.get(
+            "/orgs/findOrgListByRequestedFields",
+            {"search": search, "size": 10000, "sort": "name",
+             "requestedFields": "id,name,budgetGovernor,refCityId,registerNo"},
+            MINISTRY_ID, service=ORG_SERVICE,
+        )
+        if data.get("totalElements", 0) > len(data.get("content", [])):
+            raise RuntimeError(f"Organization list for type {type_id} is paged; not all orgs were returned")
+        for row in data["content"]:
+            orgs[int(row["id"])] = Org(
+                id=int(row["id"]), name=" ".join(str(row["name"]).split()), sector=sector,
+                budget_governor=int(row.get("budgetGovernor") or 0),
+                in_ulaanbaatar=row.get("refCityId") == UB_CITY_ID,
+                register_no=str(row.get("registerNo") or ""),
+            )
+    # The ministry first, then by name, so the run order is stable.
+    return sorted(orgs.values(), key=lambda org: (org.id != MINISTRY_ID, org.name))
+
+
 # ---------------------------------------------------------------- API steps
 
 def find_recurring_id(client: Client, org_id: int, year: int, form_id: int = FORM_TRANSACTIONS) -> int | None:
@@ -116,17 +183,26 @@ def find_recurring_id(client: Client, org_id: int, year: int, form_id: int = FOR
     return None
 
 
-def month_data_id(client: Client, org_id: int, recurring_id: int, year: int, month: int) -> int | None:
-    """Latest valid submission for the month (organizations sometimes resubmit)."""
+def month_submission(client: Client, org_id: int, recurring_id: int, year: int, month: int) -> tuple[str, int | None]:
+    """Status of one monthly report, from the latest valid submission (organizations resubmit).
+
+    "submitted" + data id  - the report has lines
+    "empty"                - the org reported "nothing to report" (no payment over 5M that month)
+    "missing"              - no report at all
+    The difference matters: only a *missing* month can explain a late payment.
+    """
     history = client.get(
         "/reportFormDatas/publishHistory",
         {"reportFormOrgRecurringId": recurring_id, "year": year, "month": month},
         org_id,
     )
-    valid = [h for h in history if h.get("status") and not h.get("isLog") and not h.get("isEmptyReport")]
+    valid = [h for h in history if h.get("status") and not h.get("isLog")]
     if not valid:
-        return None
-    return int(max(valid, key=lambda h: h.get("createdAt") or "")["id"])
+        return "missing", None
+    latest = max(valid, key=lambda h: h.get("createdAt") or "")
+    if latest.get("isEmptyReport"):
+        return "empty", None
+    return "submitted", int(latest["id"])
 
 
 def month_lines(client: Client, org_id: int, recurring_id: int, data_id: int) -> dict[int, dict[str, str]]:
@@ -186,7 +262,7 @@ def parse_date(text: str) -> str | None:
 
 
 def to_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, month: int,
-               recurring_id: int, data_id: int) -> tuple[list[dict], list[str]]:
+               recurring_id: int, data_id: int, org_name: str = "") -> tuple[list[dict], list[str]]:
     """Convert raw lines to CSV records. Returns (records, problems)."""
     records, problems = [], []
     url = PORTAL_URL.format(org=org_id, year=year, rfor=recurring_id, rf=FORM_TRANSACTIONS, month=month)
@@ -196,10 +272,10 @@ def to_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, mont
         date = parse_date(named["transaction_date"])
         if amount is None or not named["recipient_name"]:
             if any(cells.values()):
-                problems.append(f"{year}-{month:02d} line {line}: amount/recipient missing {cells}")
+                problems.append(f"org {org_id} {year}-{month:02d} line {line}: amount/recipient missing {cells}")
             continue
         if date is None:
-            problems.append(f"{year}-{month:02d} line {line}: unreadable date {named['transaction_date']!r}")
+            problems.append(f"org {org_id} {year}-{month:02d} line {line}: unreadable date {named['transaction_date']!r}")
         report_month = f"{year}-{month:02d}"
         records.append({
             "report_month": report_month,
@@ -217,6 +293,7 @@ def to_records(lines: dict[int, dict[str, str]], *, org_id: int, year: int, mont
             "recipient_id": recipient_id(named["recipient_register"]),
             "payer_account_name": " ".join(named["payer_account_name"].split()),
             "org_id": org_id,
+            "org_name": org_name,
             "data_id": data_id,
         })
     return records, problems
@@ -226,8 +303,8 @@ def flag_duplicates(records: list[dict]) -> None:
     """Same date, amount, recipient and description more than once -> duplicate_candidate."""
     def key(r: dict) -> tuple:
         # The name is always part of the key: all hidden people share the id "person:hidden".
-        return (r["transaction_date"], r["amount_mnt"], r["recipient_id"], r["recipient_name"].casefold(),
-                r["transaction_description"].casefold())
+        return (r["org_id"], r["transaction_date"], r["amount_mnt"], r["recipient_id"],
+                r["recipient_name"].casefold(), r["transaction_description"].casefold())
     counts = Counter(key(r) for r in records)
     for r in records:
         r["duplicate_candidate"] = "true" if counts[key(r)] > 1 else "false"
@@ -235,33 +312,49 @@ def flag_duplicates(records: list[dict]) -> None:
 
 # ---------------------------------------------------------------- whole run
 
-def collect(client: Client, org_id: int, years: list[int], *, last_month: dict[int, int] | None = None,
-            log: Callable[[str], None] = print) -> tuple[list[dict], list[str]]:
+def collect(client: Client, orgs: list[Org], years: list[int], *, last_month: dict[int, int] | None = None,
+            log: Callable[[str], None] = print) -> tuple[list[dict], list[dict], list[str]]:
+    """Download form 1116 for every org and year. Returns (transactions, report months, problems).
+
+    An HTTP error stops only that org-year (written to problems); re-running retries it,
+    and everything already downloaded comes from the cache.
+    """
     records: list[dict] = []
+    months: list[dict] = []
     problems: list[str] = []
-    for year in years:
-        recurring_id = find_recurring_id(client, org_id, year)
-        if recurring_id is None:
-            problems.append(f"{year}: form {FORM_TRANSACTIONS} not found for org {org_id}")
-            continue
-        for month in range(1, (last_month or {}).get(year, 12) + 1):
-            data_id = month_data_id(client, org_id, recurring_id, year, month)
-            if data_id is None:
-                log(f"  {year}-{month:02d}: тайлан алга")
-                continue
-            lines = month_lines(client, org_id, recurring_id, data_id)
-            month_records, month_problems = to_records(
-                lines, org_id=org_id, year=year, month=month, recurring_id=recurring_id, data_id=data_id)
-            records += month_records
-            problems += month_problems
-            log(f"  {year}-{month:02d}: {len(month_records)} гүйлгээ (data_id {data_id})")
+    for number, org in enumerate(orgs, 1):
+        for year in years:
+            try:
+                recurring_id = find_recurring_id(client, org.id, year)
+                if recurring_id is None:
+                    problems.append(f"org {org.id} {year}: form {FORM_TRANSACTIONS} not found")
+                    continue
+                counts = Counter()
+                year_records = []
+                for month in range(1, (last_month or {}).get(year, 12) + 1):
+                    status, data_id = month_submission(client, org.id, recurring_id, year, month)
+                    counts[status] += 1
+                    months.append({"org_id": org.id, "report_month": f"{year}-{month:02d}", "status": status})
+                    if data_id is None:
+                        continue
+                    month_records, month_problems = to_records(
+                        month_lines(client, org.id, recurring_id, data_id), org_id=org.id, org_name=org.name,
+                        year=year, month=month, recurring_id=recurring_id, data_id=data_id)
+                    year_records += month_records
+                    problems += month_problems
+                records += year_records
+                log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: {len(year_records)} гүйлгээ; "
+                    f"тайлантай {counts['submitted']}, хоосон {counts['empty']}, алга {counts['missing']} сар")
+            except RuntimeError as exc:
+                problems.append(f"org {org.id} {year}: {exc}")
+                log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: АЛДАА {exc}")
     flag_duplicates(records)
-    return records, problems
+    return records, months, problems
 
 
-def write_csv(records: list[dict], path: Path) -> None:
+def write_csv(records: list[dict], path: Path, fields: list[str] = CSV_FIELDS) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
+        writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(records)

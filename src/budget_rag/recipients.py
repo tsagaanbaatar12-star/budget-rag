@@ -16,6 +16,7 @@ evidence in a comment. Never guess.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 
 def name_key(name: str) -> str:
@@ -87,20 +88,58 @@ def canonical_recipient(raw_name: str) -> str:
 
 
 def find_recipient(question: str, canonical_names: list[str]) -> str | None:
-    """Find which known recipient a question mentions.
+    """Which known recipient a question mentions (canonical name), or None.
 
-    Checks every canonical name and every alias. Mongolian adds case endings
-    ("газарт", "ХХК-д"), so we look for the name *inside* the question.
-    The longest match wins, so a full name beats a shorter abbreviation.
+    Mongolian adds case endings ("газарт", "ХХК-д"), so we look for the name *inside*
+    the question. Aliases count too; the longest match wins, so a full name beats a
+    shorter abbreviation. See find_mention for the position.
     """
-    q = name_key(question)
-    candidates: list[tuple[str, str]] = [(name_key(name), name) for name in canonical_names]
-    candidates += [
-        (key, canonical) for key, canonical in _ALIAS_BY_KEY.items() if canonical in canonical_names
-    ]
-    matches = [
-        (len(key), canonical)
-        for key, canonical in candidates
-        if key and re.search(rf"(?<![0-9a-zа-яёөү]){re.escape(key)}", q)
-    ]
-    return max(matches)[1] if matches else None
+    mention = find_mention(question, recipient_keys(canonical_names))
+    return mention.name if mention else None
+
+
+def loose_key(name: str) -> str:
+    """Like name_key but punctuation is ignored too: "Биеийн тамир, спортын улсын хороо" ==
+    "Биеийн тамир спортын улсын хороо". Used to recognise portfolio organizations."""
+    return " ".join(re.sub(r"[^0-9a-zа-яёөү]+", " ", name.casefold()).split())
+
+
+@dataclass(frozen=True)
+class Mention:
+    name: str   # canonical name
+    start: int  # position in the question (after loose_key)
+    end: int
+
+    def overlaps(self, other: "Mention") -> bool:
+        return self.start < other.end and other.start < self.end
+
+
+def find_mention(question: str, keys: dict[str, str]) -> Mention | None:
+    """Longest key (already loose_key-ed) found in the question; keys map to canonical names."""
+    q = loose_key(question)
+    best: Mention | None = None
+    for key, canonical in keys.items():
+        if not key:
+            continue
+        match = re.search(rf"(?<![0-9a-zа-яёөү]){re.escape(key)}", q)
+        if match and (best is None or match.end() - match.start() > best.end - best.start):
+            best = Mention(canonical, match.start(), match.end())
+    return best
+
+
+# Dative ending right after a name = the name RECEIVED money: "музейд", "хороонд",
+# "газарт", "ХХК-д", "... руу". Anything else (nominative, genitive "-ын", ablative
+# "-аас") = the name is the one that PAID.
+_DATIVE = re.compile(r"(?:[аэоөиуүы]?н?д|т)(?![0-9a-zа-яёөү])|\s+(?:руу|рүү)\b")
+
+
+def is_receiver(question: str, mention: Mention) -> bool:
+    return bool(_DATIVE.match(loose_key(question)[mention.end:]))
+
+
+def recipient_keys(canonical_names: list[str]) -> dict[str, str]:
+    """loose key -> canonical recipient, including verified aliases."""
+    keys = {loose_key(name): name for name in canonical_names}
+    known = set(canonical_names)
+    keys.update({loose_key(spelling): canonical for spelling, canonical in ALIASES.items() if canonical in known})
+    return keys

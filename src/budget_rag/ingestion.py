@@ -15,7 +15,8 @@ from .db import connect
 from .embeddings import create_embedder
 from .glossary import load_glossary
 from . import recipients
-from .recipients import base_key, canonical_recipient, name_key
+from .recipients import base_key, canonical_recipient, loose_key, name_key
+from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .months import missing_months_before
 
 GLOSSARY_PREFIX = "GLOSSARY::"
@@ -256,10 +257,17 @@ def _load_budget_facts(connection: sqlite3.Connection) -> tuple[int, bool]:
 def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     # Reload when the CSV changes OR the name/duplicate rules change (aliases live in
     # recipients.py, merging and duplicate logic in this file).
+    # organizations.csv / report_months.csv are read only when they sit next to the
+    # transactions file (the collector writes all three together).
+    orgs_file, months_file = TRANSACTIONS.parent / "organizations.csv", TRANSACTIONS.parent / "report_months.csv"
+    sources = [TRANSACTIONS] + [path for path in (orgs_file, months_file) if path.is_file()]
     rules = "".join(_sha256(Path(module)) for module in (__file__, recipients.__file__))
-    digest = hashlib.sha256((_sha256(TRANSACTIONS) + rules).encode()).hexdigest()
+    digest = hashlib.sha256(("".join(_sha256(path) for path in sources) + rules).encode()).hexdigest()
     if not _needs_sync(connection, "transactions", digest):
         return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], False
+    orgs = _load_organizations(connection, orgs_file)
+    month_rows = _load_report_months(connection, months_file)
+    org_keys = {loose_key(org["org_name"]): org_id for org_id, org in orgs.items()}
     records: list[dict] = []
     # Case-only variants ("ЗГБНҮГазар" / "ЗГБНҮГАЗАР") get the first spelling seen.
     first_spelling: dict[str, str] = {}
@@ -286,9 +294,18 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
             "econ_code": row.get("econ_code", "") or "",
             "econ_name": row.get("econ_name", "") or "",
             "recipient_id": row.get("recipient_id", "") or "",
+            # The pilot and ministry-only files have no org column: they are all the ministry.
+            "org_id": int(row.get("org_id") or MINISTRY_ID),
         })
     unify_by_recipient_id(records)
-    mark_duplicates(records)
+    for record in records:
+        org = orgs.get(record["org_id"], {})
+        record["org_name"] = org.get("org_name", "")
+        record["org_group"] = org.get("org_group", "")
+        # Money sent to another portfolio organization (e.g. ministry -> sport committee).
+        # Recognised by name only: register numbers have typing errors at the source.
+        record["internal_transfer"] = int(loose_key(record["recipient_canonical"]) in org_keys)
+    mark_duplicates(records, reported=_reported_by_org(month_rows, records))
     columns = list(records[0]) if records else []
     connection.execute("DELETE FROM transactions")
     connection.executemany(
@@ -297,6 +314,43 @@ def _load_transactions(connection: sqlite3.Connection) -> tuple[int, bool]:
     )
     _mark_sync(connection, "transactions", digest)
     return len(records), True
+
+
+def _load_organizations(connection: sqlite3.Connection, path: Path) -> dict[int, dict]:
+    """Portfolio organizations from organizations.csv; without it, only the ministry."""
+    rows = [row for _, row in _csv_rows(path)] if path.is_file() else []
+    if not rows:
+        rows = [{"org_id": MINISTRY_ID, "org_name": MINISTRY_NAME, "org_group": "Яам", "sector": "Соёл",
+                 "location": "Улаанбаатар", "budget_governor": 1, "register_no": ""}]
+    orgs = {int(row["org_id"]): row for row in rows}
+    connection.execute("DELETE FROM organizations")
+    connection.executemany(
+        "INSERT INTO organizations(org_id, org_name, org_group, sector, location, budget_governor, register_no) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(org_id, row["org_name"], row["org_group"], row["sector"], row["location"],
+          int(row["budget_governor"] or 0), row["register_no"] or "") for org_id, row in orgs.items()],
+    )
+    return orgs
+
+
+def _load_report_months(connection: sqlite3.Connection, path: Path) -> list[dict]:
+    rows = [row for _, row in _csv_rows(path)] if path.is_file() else []
+    connection.execute("DELETE FROM report_months")
+    connection.executemany(
+        "INSERT OR REPLACE INTO report_months(org_id, report_month, status) VALUES (?, ?, ?)",
+        [(int(row["org_id"]), row["report_month"], row["status"]) for row in rows],
+    )
+    return rows
+
+
+def _reported_by_org(month_rows: list[dict], records: list[dict]) -> dict[int, set[str]]:
+    """Same rule as db.reported_months, before the rows are in the database."""
+    source = ([(int(r["org_id"]), r["report_month"]) for r in month_rows if r["status"] != "missing"]
+              if month_rows else [(r["org_id"], r["report_month"]) for r in records])
+    result: dict[int, set[str]] = {}
+    for org_id, month in source:
+        result.setdefault(org_id, set()).add(month)
+    return result
 
 
 def unify_by_recipient_id(records: list[dict]) -> None:
@@ -330,7 +384,7 @@ def register_conflicts(records: list[dict]) -> dict[str, list[str]]:
     return {rid: sorted(found) for rid, found in sorted(names.items()) if len(found) > 1}
 
 
-def mark_duplicates(records: list[dict]) -> None:
+def mark_duplicates(records: list[dict], reported: dict[int, set[str]] | None = None) -> None:
     """Decide which copies of a repeated payment are counted in totals.
 
     A group = rows flagged duplicate_candidate in the source that have the same
@@ -341,7 +395,8 @@ def mark_duplicates(records: list[dict]) -> None:
     A flagged row with no identical partner is counted normally. Answers warn
     about both cases and say how the total would change under the other reading.
     """
-    present = {record["report_month"] for record in records}
+    if reported is None:  # months that have a report, per paying organization
+        reported = _reported_by_org([], records)
     groups: dict[tuple, list[dict]] = {}
     for record in records:
         record["duplicate_of"] = None
@@ -349,6 +404,7 @@ def mark_duplicates(records: list[dict]) -> None:
         if not record["duplicate_candidate"]:
             continue
         key = (
+            record.get("org_id", MINISTRY_ID),  # the same payment by two organizations is not a repeat
             record["transaction_date"],
             record["amount_100th_mnt"],
             record["recipient_canonical"],
@@ -360,7 +416,7 @@ def mark_duplicates(records: list[dict]) -> None:
         # missing, a copy is probably the missing month's payment made late
         # (2024-08 report missing -> two rents paid on 2024-09-11). One copy per
         # missing month is counted; any further copy is a duplicate.
-        missing = missing_months_before(first["report_month"], present)
+        missing = missing_months_before(first["report_month"], reported.get(first.get("org_id", MINISTRY_ID), set()))
         for number, record in enumerate(copies):
             if number < len(missing):
                 record["late_payment_for"] = missing[number]

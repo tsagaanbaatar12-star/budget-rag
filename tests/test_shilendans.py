@@ -65,8 +65,10 @@ def test_to_records_maps_columns_and_drops_accounts():
 def test_flag_duplicates():
     rows, _ = s.to_records({1: LINE, 2: LINE, 3: {**LINE, "I": "5000000"}},
                            org_id=4076, year=2025, month=2, recurring_id=6593, data_id=1)
+    other_org, _ = s.to_records({1: LINE}, org_id=42217, year=2025, month=2, recurring_id=7, data_id=2)
+    rows += other_org  # same payment by ANOTHER organization is not a duplicate
     s.flag_duplicates(rows)
-    assert [r["duplicate_candidate"] for r in rows] == ["true", "true", "false"]
+    assert [r["duplicate_candidate"] for r in rows] == ["true", "true", "false", "false"]
 
 
 def test_client_caches_and_counts_requests(tmp_path):
@@ -83,15 +85,66 @@ def test_client_caches_and_counts_requests(tmp_path):
     assert calls[0][1]["User-Agent"] == s.USER_AGENT and calls[0][1]["orgId"] == "4076"
 
 
-def test_month_data_id_picks_latest_valid_submission(tmp_path):
-    history = [
-        {"id": 1, "status": True, "isLog": False, "createdAt": "2025-02-01"},
-        {"id": 2, "status": True, "isLog": False, "createdAt": "2025-03-01"},   # resubmitted: wins
-        {"id": 3, "status": False, "isLog": False, "createdAt": "2025-04-01"},  # withdrawn
-        {"id": 4, "status": True, "isLog": True, "createdAt": "2025-05-01"},    # log copy
-    ]
+@pytest.mark.parametrize(
+    ("history", "expected"),
+    [
+        ([{"id": 1, "status": True, "isLog": False, "createdAt": "2025-02-01"},
+          {"id": 2, "status": True, "isLog": False, "createdAt": "2025-03-01"},     # resubmitted: wins
+          {"id": 3, "status": False, "isLog": False, "createdAt": "2025-04-01"},    # withdrawn
+          {"id": 4, "status": True, "isLog": True, "createdAt": "2025-05-01"}],     # log copy
+         ("submitted", 2)),
+        ([{"id": 5, "status": True, "isLog": False, "isEmptyReport": True, "createdAt": "2025-02-01"}],
+         ("empty", None)),                                                          # "nothing to report"
+        ([], ("missing", None)),
+    ],
+)
+def test_month_submission_status(tmp_path, history, expected):
     client = s.Client(cache_dir=tmp_path, delay_seconds=0, fetch=lambda url, headers: json.dumps(history))
-    assert s.month_data_id(client, 4076, 6593, 2025, 1) == 2
+    assert s.month_submission(client, 4076, 6593, 2025, 1) == expected
+
+
+def test_find_portfolio_orgs_labels_each_org(tmp_path):
+    def fake_fetch(url, headers):
+        assert "gap-organization-service" in url and "refTypeId%3A" in url
+        if "refTypeId%3A31" in url:
+            content = [{"id": 4076, "name": "Яам", "budgetGovernor": 1, "refCityId": 1},
+                       {"id": 15686, "name": "Монголын  Үндэсний музей", "budgetGovernor": 3, "refCityId": 1},
+                       {"id": 8001, "name": "Хархорум музей", "budgetGovernor": 3, "refCityId": 13}]
+        else:
+            content = [{"id": 33429, "name": "Биеийн тамир спортын улсын хороо", "budgetGovernor": 2, "refCityId": 1}]
+        return json.dumps({"content": content, "totalElements": len(content)})
+
+    client = s.Client(cache_dir=tmp_path, delay_seconds=0, fetch=fake_fetch)
+    orgs = s.find_portfolio_orgs(client)
+    assert orgs[0].id == 4076 and orgs[0].group == "Яам"  # the ministry always first
+    by_id = {org.id: org for org in orgs}
+    assert by_id[15686].name == "Монголын Үндэсний музей"
+    assert (by_id[8001].group, by_id[8001].location) == ("Соёлын харьяа", "Аймаг")
+    assert by_id[33429].group == "Спортын салбар"
+
+
+def test_collect_records_month_status_and_continues_after_errors(tmp_path):
+    org_ok = s.Org(id=1, name="Театр", sector="Соёл", budget_governor=3, in_ulaanbaatar=True)
+    org_bad = s.Org(id=2, name="Музей", sector="Соёл", budget_governor=3, in_ulaanbaatar=True)
+
+    def fake_fetch(url, headers):
+        if headers["orgId"] == "2":
+            raise s.urllib.error.HTTPError(url, 500, "error", None, None)
+        if "Recurrings" in url:
+            return json.dumps({"data": [{"reportFormOrganizationRecurrings": [{"reportFormId": 1116, "id": 9}]}]})
+        if "publishHistory" in url:
+            month = int(s.urllib.parse.parse_qs(s.urllib.parse.urlparse(url).query)["month"][0])
+            return json.dumps([] if month == 2 else [{"id": 100 + month, "status": True, "isLog": False,
+                                                       "isEmptyReport": month == 3, "createdAt": "x"}])
+        if "bodyInfo" in url:
+            return json.dumps({"pages": [{"beginLine": 1, "endLine": 1}]})
+        return json.dumps([{"col": c, "line": 1, "data": v} for c, v in LINE.items()])
+
+    client = s.Client(cache_dir=tmp_path, delay_seconds=0, fetch=fake_fetch)
+    records, months, problems = s.collect(client, [org_ok, org_bad], [2025], last_month={2025: 3}, log=lambda _: None)
+    assert [r["org_name"] for r in records] == ["Театр"]  # only month 1 has lines
+    assert [m["status"] for m in months] == ["submitted", "missing", "empty"]
+    assert len(problems) == 1 and problems[0].startswith("org 2 2025")  # the failing org did not stop the run
 
 
 def rec(name, rid):

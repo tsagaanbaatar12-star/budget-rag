@@ -22,7 +22,9 @@ from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.preprocessing import StandardScaler
 
+from .db import reported_months
 from .months import missing_months_before
+from .shilendans import MINISTRY_ID
 
 FEATURES = [
     "log_amount",              # log10 of the amount: 5M and 50M differ by 1, not by 45M
@@ -45,10 +47,18 @@ def load_transactions(connection: sqlite3.Connection) -> pd.DataFrame:
     """All transaction rows, including repeated payments (the ML should see them)."""
     df = pd.read_sql_query(
         "SELECT csv_row, report_month, transaction_date, amount_100th_mnt, recipient_name, "
-        "recipient_canonical, recipient_id, transaction_description, source_url FROM transactions ORDER BY csv_row",
+        "recipient_canonical, recipient_id, transaction_description, source_url, org_id, org_name "
+        "FROM transactions ORDER BY csv_row",
         connection,
     )
     df["amount_mnt"] = df["amount_100th_mnt"] / 100
+    # Reports missing right before each row's month, for that paying org (report_months table:
+    # an "empty" report is not missing). Explains repeats that are late payments.
+    reported = reported_months(connection)
+    df["missing_before"] = [
+        ", ".join(missing_months_before(month, reported.get(int(org_id), set())))
+        for month, org_id in zip(df["report_month"], df["org_id"])
+    ]
     df["is_injected"] = False
     df["injection_type"] = ""
     return df
@@ -57,6 +67,12 @@ def load_transactions(connection: sqlite3.Connection) -> pd.DataFrame:
 def build_features(df: pd.DataFrame) -> pd.DataFrame:
     """Add the FEATURES columns (plus helper columns used for explanations)."""
     out = df.copy()
+    if "org_id" not in out:  # older single-organization data: everything was paid by the ministry
+        out["org_id"] = MINISTRY_ID
+    if "missing_before" not in out:  # without a report list: a month with no rows counts as missing
+        reported = out.groupby("org_id")["report_month"].agg(set).to_dict()
+        out["missing_before"] = [", ".join(missing_months_before(m, reported[o]))
+                                 for m, o in zip(out["report_month"], out["org_id"])]
     out["date"] = pd.to_datetime(out["transaction_date"], errors="coerce")
     # A missing/invalid date falls back to the 15th of the report month.
     fallback = pd.to_datetime(out["report_month"] + "-15", errors="coerce")
@@ -78,7 +94,7 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
 
     repeats = np.zeros(len(out), dtype=int)
     positions = {index: pos for pos, index in enumerate(out.index)}
-    for _, rows in out.groupby(["recipient_canonical", "amount_100th_mnt", "transaction_description"]):
+    for _, rows in out.groupby(["org_id", "recipient_canonical", "amount_100th_mnt", "transaction_description"]):
         if len(rows) < 2:
             continue
         dates = rows["date"].to_numpy()
@@ -181,9 +197,8 @@ def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
             f"Ижил хүлээн авагчид ижил дүн, ижил утгатай төлбөр {REPEAT_WINDOW_DAYS} хоногийн дотор "
             f"{int(row['same_amount_repeats']) + 1} удаа шилжсэн"
         )
-        missing = missing_months_before(row["report_month"], set(all_rows["report_month"]))
-        if missing:
-            found.append(f"Өмнөх сарын ({', '.join(missing)}) тайлан алга — хоцорсон төлбөр байж болно")
+        if row["missing_before"]:
+            found.append(f"Өмнөх сарын ({row['missing_before']}) тайлан алга — хоцорсон төлбөр байж болно")
     if row["is_year_end"]:
         found.append(f"Жилийн эцэст ({row['date'].month}-р сар) хийгдсэн")
     if row["is_month_end"]:

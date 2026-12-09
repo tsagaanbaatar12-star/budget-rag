@@ -8,7 +8,8 @@ from pathlib import Path
 
 from .config import DATA_ROOT, TRANSACTIONS_PATH
 from .months import missing_months
-from .recipients import find_recipient
+from .recipients import ALIASES, find_mention, is_receiver, loose_key, recipient_keys
+from .shilendans import MINISTRY_ID, MINISTRY_NAME
 
 
 TRANSACTION_FILE = TRANSACTIONS_PATH
@@ -54,9 +55,6 @@ def _has_named_recipient(question: str) -> bool:
     return bool(re.search(r"компан|байгууллаг|газарт|театр|музей|номын\s+сан|хэнд|хүлээн\s+авагч", question, re.I))
 
 
-def _recipient_match(connection: sqlite3.Connection, question: str) -> str | None:
-    names = [row[0] for row in connection.execute("SELECT DISTINCT recipient_canonical FROM transactions")]
-    return find_recipient(question, names)
 
 
 def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
@@ -71,11 +69,10 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             (str(TRANSACTION_FILE),),
         )
     period = f"{year} оны" if year else f"{available[0]} – {available[-1]} хугацааны"
-    missing = _missing_months(available, year)
-    recipient = _recipient_match(connection, question)
+    recipient, payer = _match_parties(connection, question)
     rank_question = re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
     # "Which recipient got the most?" mentions "хүлээн авагч" but names nobody.
-    if _has_named_recipient(question) and not recipient and not rank_question:
+    if _has_named_recipient(question) and not recipient and not payer and not rank_question:
         return SqlResult(
             "Асуултад дурдсан хүлээн авагчийн нэр одоогийн гүйлгээний хүснэгтэд яг таарсангүй; өөр нэрээр таамаглан нэгтгээгүй.",
             (str(TRANSACTION_FILE),),
@@ -85,12 +82,15 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if recipient:
         scope_where += " AND recipient_canonical = ?"
         params.append(recipient)
+    if payer:
+        scope_where += " AND org_id = ?"
+        params.append(payer[0])
     # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates).
     where = scope_where + " AND duplicate_of IS NULL"
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
-        f"date_month_mismatch, late_payment_for "
-        f"FROM transactions WHERE {where} ORDER BY report_month, csv_row",
+        f"date_month_mismatch, late_payment_for, org_id, org_name, internal_transfer "
+        f"FROM transactions WHERE {where} ORDER BY report_month, org_id, csv_row",
         params,
     ).fetchall()
     left_out = connection.execute(
@@ -99,10 +99,15 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         params,
     ).fetchall()
     if not matched:
-        subject = f"{period} {recipient} хүлээн авагчийн" if recipient else period
+        subject = period
+        if payer:
+            subject += f" {payer[1]} (төлөгч)"
+        if recipient:
+            subject += f" {recipient} хүлээн авагчийн"
         return SqlResult(f"{subject} гүйлгээний мэдээлэл одоогийн санд алга.", (str(TRANSACTION_FILE),))
 
     total = sum(int(row["amount_100th_mnt"]) for row in matched)
+    payers = {int(row["org_id"]) for row in matched}
     month_mismatches = sum(int(row["date_month_mismatch"]) for row in matched)
     amount_question = re.search(r"дундаж|average", question, re.I)
     count_question = re.search(r"хэдэн\s+гүйлгээ|гүйлгээний\s+тоо|тоо\s+хэд", question, re.I)
@@ -116,25 +121,52 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         text = f"{scope} нэг гүйлгээний дундаж дүн {_format_mnt(avg_100th_mnt)} байна."
     elif rank_question and not recipient:
         grouped = connection.execute(
-            f"SELECT recipient_canonical, SUM(amount_100th_mnt) AS amount, COUNT(*) AS n "
+            f"SELECT recipient_canonical, SUM(amount_100th_mnt) AS amount, COUNT(*) AS n, "
+            f"MAX(internal_transfer) AS internal "
             f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC LIMIT 10",
             params,
         ).fetchall()
         lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10 (давхардсан байж болзошгүй мөрийг хассан):"]
-        lines.extend(f"{i}. {row['recipient_canonical']} — {_format_mnt(row['amount'])} ({row['n']} мөр)" for i, row in enumerate(grouped, 1))
+        lines.extend(
+            f"{i}. {row['recipient_canonical']}{' (яамны багцын байгууллага)' if row['internal'] else ''}"
+            f" — {_format_mnt(row['amount'])} ({row['n']} мөр)"
+            for i, row in enumerate(grouped, 1)
+        )
         text = "\n".join(lines)
     else:
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
+    if payer:
+        text += f"\nТөлсөн байгууллага: {payer[1]}."
+    elif len(payers) > 1:
+        text += "\n" + _by_payer(matched)
 
-    caveats = [
-        "Зөвхөн яамны Шилэн дансанд тайлагнасан 5 сая төгрөгөөс дээш (цалингаас бусад) зарлагын гүйлгээ; "
-        "яамны нийт зарлага гэж үзэж болохгүй."
-    ]
-    if missing:
-        caveats.append(f"Дараах сарын тайлан санд алга: {', '.join(missing)}.")
+    org_count = connection.execute("SELECT COUNT(*) FROM organizations").fetchone()[0]
+    if org_count > 1:
+        caveats = [
+            f"Зөвхөн яам болон харьяа {org_count - 1} байгууллагын Шилэн дансанд тайлагнасан 5 сая төгрөгөөс "
+            "дээш (цалингаас бусад) зарлагын гүйлгээ; нийт зарлага гэж үзэж болохгүй."
+        ]
+    else:
+        caveats = [
+            "Зөвхөн яамны Шилэн дансанд тайлагнасан 5 сая төгрөгөөс дээш (цалингаас бусад) зарлагын гүйлгээ; "
+            "яамны нийт зарлага гэж үзэж болохгүй."
+        ]
+    missing_note = _missing_reports_note(connection, available, year, payer[0] if payer else None)
+    if missing_note:
+        caveats.append(missing_note)
+    internal = [row for row in matched if row["internal_transfer"]]
+    if internal and not recipient and len(payers) > 1:
+        internal_total = sum(int(row["amount_100th_mnt"]) for row in internal)
+        caveats.append(
+            f"⚠ Үүнээс {_format_mnt(internal_total)} ({len(internal)} гүйлгээ) нь яамны багцын байгууллага "
+            "хооронд шилжүүлсэн мөнгө (жишээ нь яамнаас харьяа байгууллагад). Хүлээн авсан байгууллага уг "
+            "мөнгийг дахин зарцуулсан бол нийлбэрт давхар орж болзошгүй."
+        )
     if left_out:
         left_out_total = sum(int(row["amount_100th_mnt"]) for row in left_out)
-        pairs = ", ".join(f"CSV мөр {row['csv_row']} = мөр {row['duplicate_of']}" for row in left_out)
+        pairs = ", ".join(f"CSV мөр {row['csv_row']} = мөр {row['duplicate_of']}" for row in left_out[:10])
+        if len(left_out) > 10:
+            pairs += f" … +{len(left_out) - 10}"
         caveats.append(
             f"⚠ Давхардсан байж болзошгүй: ижил огноо, дүн, хүлээн авагчтай төлбөр давтагдсан ({pairs}). "
             f"Нэгийг нь тооцож, {len(left_out)} мөрийг ({_format_mnt(left_out_total)}) хасав. "
@@ -143,7 +175,9 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     late = [row for row in matched if row["late_payment_for"]]
     if late:
         late_total = sum(int(row["amount_100th_mnt"]) for row in late)
-        rows = ", ".join(f"CSV мөр {row['csv_row']} нь {row['late_payment_for']} сарынх байж болно" for row in late)
+        rows = ", ".join(f"CSV мөр {row['csv_row']} нь {row['late_payment_for']} сарынх байж болно" for row in late[:10])
+        if len(late) > 10:
+            rows += f" … +{len(late) - 10}"
         months = ", ".join(sorted({row["late_payment_for"] for row in late}))
         caveats.append(
             f"⚠ Хоцорсон төлбөр байж болзошгүй: ижил огноо, дүн, хүлээн авагчтай төлбөр давтагдсан ({rows}), "
@@ -158,21 +192,99 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"Эх сурвалжид энэ хүлээн авагчийг {len(spellings)} янзаар бичсэн ({', '.join(spellings)}); "
             "нэг байгууллага гэж нэгтгэж тооцов."
         )
-    months: dict[str, dict[str, object]] = {}
-    for row in matched:
-        month = row["report_month"]
-        record = months.setdefault(month, {"url": row["source_url"], "source_rows": [], "csv_rows": []})
-        record["source_rows"].append(str(row["source_row_no"]))
-        record["csv_rows"].append(str(row["csv_row"]))
-    source_lines = []
-    for month, source in sorted(months.items())[:MAX_SOURCE_MONTHS]:
-        source_lines.append(
-            f"[Шилэн дансны {month} тайлангийн мөрүүд {', '.join(source['source_rows'])}]({source['url']}) "
-            f"(CSV мөрүүд: {', '.join(source['csv_rows'])})"
+    return SqlResult(text, _monthly_sources(matched, named_orgs=len(payers) > 1), tuple(caveats))
+
+
+def _match_parties(connection: sqlite3.Connection, question: str) -> tuple[str | None, tuple[int, str] | None]:
+    """Who received (recipient) and who paid (payer org) according to the question.
+
+    Mongolian case endings decide when the same name could be either: "музейд" (dative)
+    = received; "музей зарцуулсан", "музейн зарлага", "яамнаас" = paid.
+    """
+    names = [row[0] for row in connection.execute("SELECT DISTINCT recipient_canonical FROM transactions")]
+    received = find_mention(question, recipient_keys(names))
+    orgs = {int(row[0]): row[1] for row in connection.execute("SELECT org_id, org_name FROM organizations")}
+    payer_keys = {loose_key(name): str(org_id) for org_id, name in orgs.items()}
+    if MINISTRY_ID in orgs:  # citizens just say "яам"; also the ministry's verified abbreviations
+        payer_keys["яам"] = str(MINISTRY_ID)
+        payer_keys.update({loose_key(s): str(MINISTRY_ID) for s, c in ALIASES.items() if c == MINISTRY_NAME})
+    paid = find_mention(question, payer_keys)
+    if paid and is_receiver(question, paid) and not (received and received.overlaps(paid)):
+        paid = None  # "театрт" names a receiver that is not in the data: not a payer
+    if received and paid and received.overlaps(paid):
+        same = loose_key(received.name) == loose_key(orgs[int(paid.name)])
+        if same:
+            if is_receiver(question, received):
+                paid = None
+            else:
+                received = None
+        elif (received.end - received.start) >= (paid.end - paid.start):
+            paid = None  # "Сангийн яам" (a recipient) beats the bare word "яам"
+        else:
+            received = None
+    payer = (int(paid.name), orgs[int(paid.name)]) if paid else None
+    return (received.name if received else None), payer
+
+
+def _by_payer(rows: list[sqlite3.Row], top: int = 5) -> str:
+    """"Төлсөн байгууллагаар: Яам — X (n); ..." so every number keeps its source organization."""
+    totals: dict[str, list[int]] = {}
+    for row in rows:
+        entry = totals.setdefault(row["org_name"] or str(row["org_id"]), [0, 0])
+        entry[0] += int(row["amount_100th_mnt"])
+        entry[1] += 1
+    ordered = sorted(totals.items(), key=lambda item: -item[1][0])
+    parts = [f"{name} — {_format_mnt(amount)} ({n})" for name, (amount, n) in ordered[:top]]
+    if len(ordered) > top:
+        rest = ordered[top:]
+        parts.append(f"бусад {len(rest)} байгууллага — {_format_mnt(sum(a for _, (a, _) in rest))}")
+    return "Төлсөн байгууллагаар: " + "; ".join(parts) + "."
+
+
+def _missing_reports_note(connection: sqlite3.Connection, available: list[str], year: int | None,
+                          org_id: int | None) -> str:
+    """Which monthly reports are missing in the asked period (from report_months when we have it)."""
+    if not connection.execute("SELECT 1 FROM report_months LIMIT 1").fetchone():
+        missing = _missing_months(available, year)  # older single-organization files
+        return f"Дараах сарын тайлан санд алга: {', '.join(missing)}." if missing else ""
+    sql = ("SELECT o.org_name, r.report_month FROM report_months r JOIN organizations o USING (org_id) "
+           "WHERE r.status = 'missing' AND r.report_month LIKE ?")
+    params: list[object] = [f"{year}-%" if year else "%"]
+    if org_id is not None:
+        sql += " AND r.org_id = ?"
+        params.append(org_id)
+    rows = connection.execute(sql + " ORDER BY r.org_id, r.report_month", params).fetchall()
+    if not rows:
+        return ""
+    by_org: dict[str, list[str]] = {}
+    for name, month in rows:
+        by_org.setdefault(name, []).append(month)
+    if len(by_org) == 1:
+        return f"Дараах сарын тайлан санд алга: {', '.join(next(iter(by_org.values())))}."
+    examples = "; ".join(f"{name} ({', '.join(months[:3])}{' …' if len(months) > 3 else ''})"
+                         for name, months in list(by_org.items())[:3])
+    return (f"{len(by_org)} байгууллагын нийт {len(rows)} сарын тайлан Шилэн дансанд алга "
+            f"(жишээ нь: {examples}).")
+
+
+def _monthly_sources(rows: list[sqlite3.Row], *, named_orgs: bool) -> tuple[str, ...]:
+    """One citation per (organization, report month), each linking to that Shilendans page."""
+    groups: dict[tuple[str, int], dict[str, object]] = {}
+    for row in rows:
+        key = (row["report_month"], int(row["org_id"]))
+        group = groups.setdefault(key, {"url": row["source_url"], "org": row["org_name"], "src": [], "csv": []})
+        group["src"].append(str(row["source_row_no"]))
+        group["csv"].append(str(row["csv_row"]))
+    lines = []
+    for (month, _), group in sorted(groups.items())[:MAX_SOURCE_MONTHS]:
+        who = f"{group['org']} — " if named_orgs and group["org"] else ""
+        lines.append(
+            f"[{who}Шилэн дансны {month} тайлангийн мөрүүд {', '.join(group['src'])}]({group['url']}) "
+            f"(CSV мөрүүд: {', '.join(group['csv'])})"
         )
-    if len(months) > MAX_SOURCE_MONTHS:
-        source_lines.append(f"… болон өөр {len(months) - MAX_SOURCE_MONTHS} сарын тайлан ({TRANSACTION_FILE.name})")
-    return SqlResult(text, tuple(source_lines), tuple(caveats))
+    if len(groups) > MAX_SOURCE_MONTHS:
+        lines.append(f"… болон өөр {len(groups) - MAX_SOURCE_MONTHS} сарын тайлан ({TRANSACTION_FILE.name})")
+    return tuple(lines)
 
 
 def _missing_months(available: list[str], year: int | None) -> list[str]:

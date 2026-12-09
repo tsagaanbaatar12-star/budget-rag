@@ -36,6 +36,8 @@ get approval before architectural changes.
 | Database | Local SQLite file (`data/index/budget_rag.sqlite3`); Supabase only if shared writes are needed | Read-only public data; no server to maintain |
 | UI (later) | Streamlit only, 3 tabs: Chat, Overview, Review | Pure Python, student-friendly |
 | Git | `data/` not versioned, except `data/glossary/`; `eval/` CSVs are versioned | Raw data is large; hand-reviewed files must not be lost |
+| Portfolio orgs (2026-12-09) | Shilendans budget type 31 (the ministry + 53 culture bodies, the list on the ministry's own Shilendans page) and 16391 (34 sport bodies). Not: soum/district culture centers (local budgets), Tourism Development Center (Shilendans files it under the environment ministry) | Type 31 is Shilendans' own definition; the ministry's 2025 internal audit covers "Спортын салбарын 32 байгууллага" |
+| Payer vs recipient (2026-12-09) | Totals cover the whole portfolio and always show "Төлсөн байгууллагаар" (who paid). A named portfolio org filters by payer; the Mongolian case ending decides the role ("музейд" received, "музей зарцуулсан" / "яамнаас" paid). Transfers between portfolio orgs are flagged (`internal_transfer`) and warned about (double counting) | Label every number; never add the ministry's transfer and the subordinate's spending of it silently |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -47,7 +49,8 @@ src/budget_rag/
   ingestion.py    load corpus.jsonl (embed) + CSVs (budget, transactions, investments)
   months.py       "YYYY-MM" helpers: shift, missing report months
   recipients.py   recipient-name normalization (verified aliases only, each with evidence)
-  shilendans.py   polite cached collector for Shilendans form 1116 (`collect`); cleaning + privacy
+  shilendans.py   polite cached collector for Shilendans form 1116 (`collect`): portfolio org list,
+                  month status (submitted / empty / missing), cleaning + privacy
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
   anomaly.py      unusual-transaction ML: features, Isolation Forest + LOF, injection recall, reasons
   routing.py      regex router: sql / rag / mixed / unsupported_sql

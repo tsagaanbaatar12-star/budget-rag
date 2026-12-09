@@ -9,11 +9,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = PROJECT_ROOT / "data" / "Soyolyn_yam_2026_tosov"
 INDEX_PATH = PROJECT_ROOT / "data" / "index" / "budget_rag.sqlite3"
 GLOSSARY_PATH = PROJECT_ROOT / "data" / "glossary" / "glossary.csv"
-# Transactions: the file made by `budget_rag collect` (2022-12 .. 2026-11) if it exists,
-# otherwise the original 82-row 2025 pilot CSV.
-_COLLECTED_TRANSACTIONS = DATA_ROOT / "shilendans_raw" / "transactions_4076.csv"
-_PILOT_TRANSACTIONS = DATA_ROOT / "transactions_2025" / "transactions_2025.csv"
-TRANSACTIONS_PATH = _COLLECTED_TRANSACTIONS if _COLLECTED_TRANSACTIONS.is_file() else _PILOT_TRANSACTIONS
+# Transactions: the newest file that exists, in this order:
+# 1. `budget_rag collect` for the whole portfolio (ministry + subordinates, with
+#    organizations.csv and report_months.csv next to it);
+# 2. the earlier ministry-only download; 3. the original 82-row 2025 pilot CSV.
+SHILENDANS_DIR = DATA_ROOT / "shilendans_raw"
+ORGANIZATIONS_PATH = SHILENDANS_DIR / "organizations.csv"
+REPORT_MONTHS_PATH = SHILENDANS_DIR / "report_months.csv"
+_TRANSACTION_FILES = [
+    SHILENDANS_DIR / "transactions_portfolio.csv",
+    SHILENDANS_DIR / "transactions_4076.csv",
+    DATA_ROOT / "transactions_2025" / "transactions_2025.csv",
+]
+TRANSACTIONS_PATH = next((path for path in _TRANSACTION_FILES if path.is_file()), _TRANSACTION_FILES[-1])
 
 
 def _load_dotenv() -> None:

@@ -43,7 +43,26 @@ CREATE TABLE IF NOT EXISTS transactions (
     late_payment_for TEXT,                 -- "YYYY-MM": counted copy that probably pays a missing month
     econ_code TEXT NOT NULL DEFAULT '',    -- economic classification code, e.g. 210304
     econ_name TEXT NOT NULL DEFAULT '',    -- e.g. "Байрны түрээс"
-    recipient_id TEXT NOT NULL DEFAULT ''  -- org register digits; 'person:<hash>' / 'person:hidden'; '' unknown
+    recipient_id TEXT NOT NULL DEFAULT '', -- org register digits; 'person:<hash>' / 'person:hidden'; '' unknown
+    org_id INTEGER NOT NULL DEFAULT 4076,  -- the organization that PAID (Shilendans org id)
+    org_name TEXT NOT NULL DEFAULT '',
+    org_group TEXT NOT NULL DEFAULT 'Яам', -- "Яам" / "Соёлын харьяа" / "Спортын салбар"
+    internal_transfer INTEGER NOT NULL DEFAULT 0  -- 1 = the recipient is itself a portfolio organization
+);
+CREATE TABLE IF NOT EXISTS organizations (
+    org_id INTEGER PRIMARY KEY,
+    org_name TEXT NOT NULL,
+    org_group TEXT NOT NULL,
+    sector TEXT NOT NULL,
+    location TEXT NOT NULL,                -- "Улаанбаатар" / "Аймаг"
+    budget_governor INTEGER NOT NULL,      -- 1 ТЕЗ, 2 ТТЗ, 3 ТШЗ
+    register_no TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS report_months (
+    org_id INTEGER NOT NULL,
+    report_month TEXT NOT NULL,
+    status TEXT NOT NULL,                  -- "submitted" / "empty" (nothing over 5M) / "missing"
+    PRIMARY KEY (org_id, report_month)
 );
 CREATE TABLE IF NOT EXISTS investments (
     id INTEGER PRIMARY KEY,
@@ -67,13 +86,14 @@ CREATE TABLE IF NOT EXISTS sync_state (
 );
 CREATE INDEX IF NOT EXISTS ix_transactions_recipient ON transactions(recipient_canonical);
 CREATE INDEX IF NOT EXISTS ix_transactions_month ON transactions(report_month);
+CREATE INDEX IF NOT EXISTS ix_transactions_org ON transactions(org_id);
 CREATE INDEX IF NOT EXISTS ix_budget_year_status ON budget_facts(fiscal_year, status);
 CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 """
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connection:
@@ -93,3 +113,18 @@ def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connect
     connection.executescript(SCHEMA)
     connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return connection
+
+
+def reported_months(connection: sqlite3.Connection) -> dict[int, set[str]]:
+    """{org_id: months that have a report (with lines or "nothing to report")}.
+
+    Uses the collector's report_months table. Older single-organization files have
+    no such table; then every month with at least one transaction counts as reported.
+    """
+    rows = connection.execute("SELECT org_id, report_month FROM report_months WHERE status != 'missing'").fetchall()
+    if not rows and not connection.execute("SELECT 1 FROM report_months LIMIT 1").fetchone():
+        rows = connection.execute("SELECT DISTINCT org_id, report_month FROM transactions").fetchall()
+    result: dict[int, set[str]] = {}
+    for org_id, month in rows:
+        result.setdefault(int(org_id), set()).add(month)
+    return result
