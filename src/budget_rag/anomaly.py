@@ -25,6 +25,7 @@ from sklearn.preprocessing import StandardScaler
 
 from .completeness import doubtful_amounts
 from .db import reported_months
+from .ingestion import is_financing_received
 from .months import missing_months_before
 from .shilendans import BLANK_RECIPIENT, MINISTRY_ID
 
@@ -68,10 +69,9 @@ def excluded_rows(connection: sqlite3.Connection) -> dict[int, str]:
     ):
         if int(csv_row) in found:
             continue
-        code, name = code or "", (name or "").lower()
         if kind:
             found[int(csv_row)] = "non_spending"
-        elif "122005" in code or "122005" in name or "төсвөөс санхүүжих" in name:
+        elif is_financing_received(code, name):
             found[int(csv_row)] = "financing_received"
         elif _BOUNCED_OR_MISTAKEN.search(description or ""):
             found[int(csv_row)] = "bounced_or_mistaken"

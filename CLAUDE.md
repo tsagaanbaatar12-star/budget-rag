@@ -43,6 +43,7 @@ get approval before architectural changes.
 | Payment accounts (2026-12-09) | A payment from an account ending "34410" counts as a payment from the budget account with the same leading digits and "34010" (`completeness.budget_account`); answers show that part separately. Other look-alike pairs (34430/34030, 34401/34001 …) are not merged | Owner's statement; the other pairs are unverified. In 21 org-years the 34410 account pays more than the 34010 budget spent (money from outside the org's budget, e.g. event funding) — stated as a possible cause |
 | Late payment after an "empty" month (2026-12-09) | A repeated payment also counts as late when the month before was reported "empty" but the payment is regular (same org, recipient, amount > 5M in ≥ 3 months) | The ministry's 2024-08 report is "empty" yet its monthly rents were paid twice on 2024-09-11 |
 | Possibly wrong data (2026-12-09) | **Answers report data as published and say when it may be wrong**: every published amount is summed, incl. impossible ones (`amount_error`) and spending larger than the payer's whole yearly budget (form 1590, all accounts); `completeness.doubtful_amounts` names them, and the line under the headline gives the total without them. **The ML learns only from unbiased rows** (`anomaly.excluded_rows`, printed by `anomalies --evaluate`): doubtful amounts, non-spending, code 122005 (financing received), bounced/mistaken payments ("нэр данс зөрүү", "НДЗ", "андуурсан"), blank dates, blank recipients | Owner's rule: the assistant stays true to the source; biased rows would teach the model wrong "normal". Real cases: Bayankhongor sport dept 2023 "paid" 96.2bn (budget 2.2bn; code 122005, no description), Zavkhan sport dept heating 5.5bn (budget 1.2bn), Arkhangai 14.7 and 5.8 quadrillion ₮ |
+| Maybe not spending (2026-12-10) | Code 122005 rows (`ingestion.is_financing_received`) and repayable loans (`ingestion.is_repayable_loan`: "эргэн/эргэж төлөгдөх … зээл", not "нөхцөлгүй") stay in totals as published; a line under the headline says what they may be and gives the total without them ("Дээрх бүгдийг хасвал …" when there are several kinds), a caveat lists them, rankings mark them. Loans stay in the ML (a real, unusual payment); 122005 rows do not | Owner: keep them counted. Evidence: form 1590 lists 122005 among revenue and grants, and 23 of the 37 rows name Сангийн яам / Төрийн сан as recipient ("8-р сарын санхүүжилт"). The film fund's 1bn to ХААН банк says "эргэн төлөгдөх хөнгөлөлттэй зээл" — a loan through a bank, not a grant to people (the owner first read it as a grant; told) |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -124,11 +125,13 @@ python -m pytest
   kept as the report month's 1st day with `date_blank` (collect_problems.txt). All of these are out of
   the ML.
 - 47 form-1116 rows carry code 122005 "Төсвөөс санхүүжих" (financing *received*, e.g. "8-р сарын
-  санхүүжилт" from the Ministry of Finance): probably not payments; still counted (not decided).
+  санхүүжилт" from the Ministry of Finance): probably not payments. 37 are counted as spending (1,595.8M;
+  721.5M in 2023) and warned about; 9 are balance returns; 1 is the doubtful 96.2bn.
 - Film fund loans: 1 row, 1bn to ХААН банк on 2024-12-27 ("КУЗ Тушаал А/92 Эргэн төлөгдөх хөнгөлөлттэй
   зээл санхүүжилт"), under Government resolution No. 132 of 2022 (the fund lends to film makers through a
   selected bank and is repaid). Form 1590 books loans apart from expenses ("ЗАРЛАГА ба ЦЭВЭР ЗЭЭЛ",
-  230001 "Эргэж төлөгдөх зээл"). Still counted as spending (not decided).
+  230001 "Эргэж төлөгдөх зээл"). Counted as published and labelled "эргэн төлөгдөх зээл" (2026-12-10).
+  The film fund's 2023 1,256.8M "эргэн төлөгдөх нөхцөлгүй санхүүжилт" is a grant, not a loan.
 - Shilendans backend is undocumented (owner approved 2026-12-09): honest User-Agent, 1 req/s, cache;
   recipients' bank accounts and addresses are dropped (the paying org's own treasury account is kept to
   match form 1590); citizen registers hashed; "***" → `person:hidden`.
@@ -146,8 +149,8 @@ python -m pytest
 - Not counted as spending, listed per organization and year: balance returns (220 rows: 4.2bn in 2023,
   5.8bn in 2024, 5.2bn in 2025; typing variants "төвөлрүүл", "төврөрүүл" and "төвлөрүүлэлт" to Төрийн
   сан included), own-account transfers (6 rows, 15.9bn, 14.8bn of it the film fund's 2023 "Данс хооронд
-  шилжүүлэв"), revenue transfers (11 rows, 0.2bn). Loans (film fund) and mistaken
-  receipts (~83 rows, 1.8bn) are still counted — not decided.
+  шилжүүлэв"), revenue transfers (11 rows, 0.2bn). Mistaken receipts (~83 rows, 1.8bn)
+  are still counted without a label — not decided.
 - Form 1590 (18,739 lines, 2023..2026-11): its layout varies (tree ids or not, flat lists, doubled
   lines, blank/IBAN/named accounts — `completeness.detail_lines`). 380 of 570 org-year-accounts add up
   to their own "НИЙТ ЗАРЛАГА", 107 do not (all in id-less older layouts) → 43 org-years not compared.

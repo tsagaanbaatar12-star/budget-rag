@@ -102,3 +102,41 @@ def test_one_row_dominating_the_total_is_pointed_out(load_transactions):
     result = answer_sql(load_transactions(rows, orgs=ORGS), "transactions", "2025 онд нийт хэдэн төгрөг зарцуулсан бэ?")
     assert any("нийлбэрийн 99%-ийг дангаараа эзэлж" in c and "Биеийн тамир спортын улсын хороо" in c
                for c in result.caveats)
+
+
+LOAN = "КУЗ Тушаал А/92 Эргэн төлөгдөх хөнгөлөлттэй зээл санхүүжилт"
+
+
+def test_financing_received_and_repayable_loan_are_counted_as_published_and_labelled(load_transactions):
+    # Owner (2026-12-10): both stay in the total; the answer says right away what they may be.
+    rows = ROWS + [
+        tx("2025-05", "418000000.00", "Сангийн яам", org_id=42217, econ_code="122005",
+           description="8-р сарын санхүүжилт", row_no="5"),
+        tx("2025-06", "1000000000.00", "ХААН БАНК", org_id=42217, description=LOAN, row_no="6"),
+        tx("2025-06", "300000000.00", "Кино сан н.с", org_id=42217,
+           description="Тушаал А/402 эргэн төлөгдөх нөхцөлгүй санхүүжилт", row_no="7"),  # a grant: no label
+    ]
+    connection = load_transactions(rows, orgs=ORGS)
+    result = answer_sql(connection, "transactions", "2025 онд нийт хэдэн төгрөг зарцуулсан бэ?")
+    assert "нийлбэр нь 1,898,000,000.00 төгрөг" in result.text                      # as published
+    assert ("код 122005 \"төсвөөс санхүүжих\"-ээр бүртгэсэн 1 гүйлгээ (418,000,000.00 төгрөг)" in result.text
+            and "хасвал нийт дүн 1,480,000,000.00 төгрөг" in result.text)
+    assert ("эргэн төлөгдөх зээл 1 гүйлгээ (1,000,000,000.00 төгрөг)" in result.text
+            and "хасвал нийт дүн 898,000,000.00 төгрөг" in result.text)
+    assert "Дээрх бүгдийг хасвал нийт дүн 480,000,000.00 төгрөг" in result.text
+    [financing] = [c for c in result.caveats if c.startswith("⚠ Код 122005")]
+    [loan] = [c for c in result.caveats if c.startswith("ℹ Эргэн төлөгдөх зээл")]
+    assert "8-р сарын санхүүжилт" in financing and "ХААН БАНК" in loan and "Кино сан" not in loan
+    ranking = answer_sql(connection, "transactions", "2025 онд хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?")
+    assert "ХААН БАНК — 1,000,000,000.00 төгрөг (1 мөр) ℹ эргэн төлөгдөх зээл" in ranking.text
+    assert "Сангийн яам — 428,000,000.00 төгрөг (2 мөр) ⚠ код 122005" in ranking.text
+    assert "сэжиг" not in result.text + " ".join(result.caveats) + ranking.text
+
+
+def test_only_repayable_loans_are_labelled_as_loans():
+    from budget_rag.ingestion import is_repayable_loan
+
+    assert is_repayable_loan(LOAN)
+    assert is_repayable_loan("Эргэж төлөгдөх зээл олгов")
+    assert not is_repayable_loan("Тушаал А/402-2023 оны 1 ээлжийн эргэн төлөгдөх нөхцөлгүй санхүүжилт")
+    assert not is_repayable_loan("США дэмжлэг Ипотек зээл төлөлт")     # an employee's mortgage support

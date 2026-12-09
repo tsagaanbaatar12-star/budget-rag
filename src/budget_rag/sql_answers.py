@@ -7,6 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .config import DATA_ROOT, TRANSACTIONS_PATH
+from .ingestion import is_financing_received, is_repayable_loan
 from .months import missing_months
 from .recipients import ALIASES, find_mention, is_receiver, loose_key, recipient_keys
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
@@ -111,8 +112,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     where = counted_where + f" AND non_spending = '{asked}'"
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
-        f"date_month_mismatch, late_payment_for, org_id, org_name, internal_transfer "
-        f"FROM transactions WHERE {where} ORDER BY report_month, org_id, csv_row",
+        f"date_month_mismatch, late_payment_for, org_id, org_name, internal_transfer, econ_code, econ_name, "
+        f"transaction_description FROM transactions WHERE {where} ORDER BY report_month, org_id, csv_row",
         params,
     ).fetchall()
     left_out = connection.execute(
@@ -139,6 +140,12 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     doubtful = doubtful_amounts(connection)
     flagged = [row for row in matched if int(row["csv_row"]) in doubtful]
     flagged_total = sum(int(row["amount_100th_mnt"]) for row in flagged)
+    # Counted as published but maybe not spending (owner, 2026-12-10): code 122005 (financing received?)
+    # and repayable loans. Only for spending questions; each row is named under one warning only.
+    financing = [row for row in matched if not asked and int(row["csv_row"]) not in doubtful
+                 and is_financing_received(row["econ_code"], row["econ_name"])]
+    loans = [row for row in matched if not asked and int(row["csv_row"]) not in doubtful
+             and row not in financing and is_repayable_loan(row["transaction_description"])]
     month_mismatches = sum(int(row["date_month_mismatch"]) for row in matched)
     amount_question = re.search(r"дундаж|average", question, re.I)
     count_question = re.search(r"хэдэн\s+гүйлгээ|гүйлгээний\s+тоо|тоо\s+хэд", question, re.I)
@@ -163,21 +170,35 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10 (давхардсан байж болзошгүй мөрийг хассан):"]
         lines.extend(
             f"{i}. {row['recipient_canonical']}{' (яамны багцын байгууллага)' if row['internal'] else ''}"
-            f" — {_format_mnt(row['amount'])} ({row['n']} мөр)"
-            + (" ⚠ дүн алдаатай байж болзошгүй мөртэй"
-               if any(int(r) in doubtful for r in str(row["csv_rows"]).split(",")) else "")
+            f" — {_format_mnt(row['amount'])} ({row['n']} мөр)" + _marks(row["csv_rows"], doubtful, financing, loans)
             for i, row in enumerate(grouped, 1)
         )
         text = "\n".join(lines)
     else:
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
-    if flagged and not count_question and not (rank_question and not recipient):
-        # The published figure stays the headline; the figure without doubtful rows follows at once.
-        rest = len(matched) - len(flagged)
-        without = (f"дундаж {_format_mnt(Decimal(total - flagged_total) / rest)}" if amount_question and rest
-                   else f"нийт дүн {_format_mnt(total - flagged_total)}")
-        text += (f"\n⚠ Үүнд дүн нь алдаатай бичигдсэн байж болзошгүй {len(flagged)} гүйлгээ "
-                 f"({_format_mnt(flagged_total)}) Шилэн дансанд нийтэлснээр нь орсон; тэдгээрийг хасвал {without}.")
+    if not count_question and not (rank_question and not recipient):
+        # The published figure stays the headline; the figure without each kind of row follows at once.
+        def without(rows: list[sqlite3.Row]) -> str:
+            part, rest = sum(int(row["amount_100th_mnt"]) for row in rows), len(matched) - len(rows)
+            if amount_question and rest:
+                return f"дундаж {_format_mnt(Decimal(total - part) / rest)}"
+            return f"нийт дүн {_format_mnt(total - part)}"
+
+        def amount(rows: list[sqlite3.Row]) -> str:
+            return _format_mnt(sum(int(row["amount_100th_mnt"]) for row in rows))
+
+        if flagged:
+            text += (f"\n⚠ Үүнд дүн нь алдаатай бичигдсэн байж болзошгүй {len(flagged)} гүйлгээ "
+                     f"({amount(flagged)}) Шилэн дансанд нийтэлснээр нь орсон; тэдгээрийг хасвал {without(flagged)}.")
+        if financing:
+            text += (f"\n⚠ Үүнд код 122005 \"төсвөөс санхүүжих\"-ээр бүртгэсэн {len(financing)} гүйлгээ "
+                     f"({amount(financing)}) орсон — төлбөр биш, хүлээн авсан санхүүжилт байж болзошгүй (тэгвэл тэр "
+                     f"мөнгийг зарцуулсан төлбөртэй хамт давхар тоологдоно); тэдгээрийг хасвал {without(financing)}.")
+        if loans:
+            text += (f"\nℹ Үүнд эргэн төлөгдөх зээл {len(loans)} гүйлгээ ({amount(loans)}) орсон — зээлдэгч буцааж "
+                     f"төлөх мөнгө тул зарлага биш байж болзошгүй; тэдгээрийг хасвал {without(loans)}.")
+        if sum(map(bool, (flagged, financing, loans))) > 1:
+            text += f"\nДээрх бүгдийг хасвал {without(flagged + financing + loans)}."
     if payer:
         text += f"\nТөлсөн байгууллага: {payer[1]}."
     elif len(payers) > 1 and not asked:
@@ -269,6 +290,17 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"⚠ Дүн алдаатай бичигдсэн байж болзошгүй гүйлгээ (Шилэн дансанд нийтэлснээр нь тоолсон): {listed}{more}. "
             f"Эх сурвалжийг шалгана уу; эдгээрийг хасвал нийт дүн {_format_mnt(total - flagged_total)}."
         )
+    if financing:
+        caveats.append(
+            "⚠ Код 122005 \"төсвөөс санхүүжих\" нь маягт 1590-д орлого, тусламжийн хэсгийн мөр (байгууллагын "
+            "хүлээн авсан санхүүжилт). Шилэн дансны төлбөрийн тайланд энэ кодоор бүртгэсэн гүйлгээг нийтэлснээр нь "
+            f"нийлбэрт оруулсан: {_listed(financing)}."
+        )
+    if loans:
+        caveats.append(
+            f"ℹ Эргэн төлөгдөх зээл (нийтэлснээр нь нийлбэрт оруулсан): {_listed(loans)}. Маягт 1590 зээлийг "
+            "зарлагаас тусад нь бүртгэдэг (\"НИЙТ ЗАРЛАГА ба ЦЭВЭР ЗЭЭЛ\", 230001 \"Эргэж төлөгдөх зээл\")."
+        )
     biggest = max(matched, key=lambda row: int(row["amount_100th_mnt"]))
     if len(matched) >= 10 and total and int(biggest["amount_100th_mnt"]) * 4 > total:
         share = 100 * int(biggest["amount_100th_mnt"]) // total  # rounded down: 99.9% must not read "100%"
@@ -317,6 +349,28 @@ def _match_parties(connection: sqlite3.Connection, question: str) -> tuple[str |
             received = None
     payer = (int(paid.name), orgs[int(paid.name)]) if paid else None
     return (received.name if received else None), payer
+
+
+def _marks(csv_rows: str, doubtful: dict[int, str], financing: list[sqlite3.Row], loans: list[sqlite3.Row]) -> str:
+    """Warnings next to one recipient in a ranking (csv_rows = GROUP_CONCAT of its rows)."""
+    rows = {int(r) for r in str(csv_rows).split(",")}
+    marks = []
+    if rows & set(doubtful):
+        marks.append("⚠ дүн алдаатай байж болзошгүй мөртэй")
+    if rows & {int(row["csv_row"]) for row in financing}:
+        marks.append("⚠ код 122005 (хүлээн авсан санхүүжилт байж болзошгүй) мөртэй")
+    if rows & {int(row["csv_row"]) for row in loans}:
+        marks.append("ℹ эргэн төлөгдөх зээл")
+    return "".join(f" {mark}" for mark in marks)
+
+
+def _listed(rows: list[sqlite3.Row], top: int = 5) -> str:
+    """The largest rows, each with payer, recipient, description and source link."""
+    largest = sorted(rows, key=lambda row: -int(row["amount_100th_mnt"]))
+    listed = "; ".join(
+        f"CSV мөр {row['csv_row']}: {_format_mnt(row['amount_100th_mnt'])} ({row['org_name']} → "
+        f"{row['recipient_name']}, \"{row['transaction_description']}\"; {row['source_url']})" for row in largest[:top])
+    return listed + (f" … +{len(rows) - top}" if len(rows) > top else "")
 
 
 def _by_payer(rows: list[sqlite3.Row], top: int = 5) -> str:

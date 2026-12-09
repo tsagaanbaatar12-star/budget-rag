@@ -312,6 +312,25 @@ _REVENUE_TRANSFER = re.compile(
 )
 
 
+def is_financing_received(econ_code: str = "", econ_name: str = "") -> bool:
+    """Code 122005 "Төсвөөс санхүүжих". Form 1590 lists it among revenue and grants (financing the
+    organization receives); in form 1116 such rows read like "8-р сарын санхүүжилт" "paid" to Сангийн яам
+    or Төрийн сан, so they are probably money received. Counted as published, warned about, out of the ML."""
+    name = (econ_name or "").lower()
+    return "122005" in (econ_code or "") or "122005" in name or "төсвөөс санхүүжих" in name
+
+
+_REPAYABLE_LOAN = re.compile(r"(?:эргэн|эргэж)\s+төлөгд\w*\s+(?:\S+\s+){0,2}зээл")
+
+
+def is_repayable_loan(description: str) -> bool:
+    """A loan that must be paid back ("эргэн төлөгдөх хөнгөлөлттэй зээл", e.g. the film fund's 1bn through
+    ХААН банк). Form 1590 books loans apart from expenses ("ЗАРЛАГА ба ЦЭВЭР ЗЭЭЛ", 230001). Counted as
+    published and labelled (owner, 2026-12-10). "эргэн төлөгдөх нөхцөлгүй" (no repayment) is a grant."""
+    text = (description or "").lower()
+    return bool(_REPAYABLE_LOAN.search(text)) and "нөхцөлгүй" not in text
+
+
 def non_spending_kind(description: str, econ_code: str = "", econ_name: str = "", recipient: str = "") -> str:
     """'' for spending, else the kind of payment that is not spending (owner decisions 2026-12-09).
     Money received by mistake ("буцсан орлого", "нэр данс зөрүү орлого", "НДЗ") stays as it is: the
