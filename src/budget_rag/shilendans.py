@@ -178,7 +178,9 @@ def find_recurring_id(client: Client, org_id: int, year: int, form_id: int = FOR
     )
     for period in data.get("data", []):
         for recurring in period.get("reportFormOrganizationRecurrings") or []:
-            if recurring.get("reportFormId") == form_id:
+            # An org that joined Shilendans later gets the form template without its own
+            # "id" for earlier years: there is no report form for it that year.
+            if recurring.get("reportFormId") == form_id and recurring.get("id"):
                 return int(recurring["id"])
     return None
 
@@ -316,8 +318,9 @@ def collect(client: Client, orgs: list[Org], years: list[int], *, last_month: di
             log: Callable[[str], None] = print) -> tuple[list[dict], list[dict], list[str]]:
     """Download form 1116 for every org and year. Returns (transactions, report months, problems).
 
-    An HTTP error stops only that org-year (written to problems); re-running retries it,
-    and everything already downloaded comes from the cache.
+    Any error (HTTP failure, an unexpected response) stops only that org-year: it is
+    written to problems and the run goes on. Re-running retries it, and everything
+    already downloaded comes from the cache.
     """
     records: list[dict] = []
     months: list[dict] = []
@@ -345,9 +348,9 @@ def collect(client: Client, orgs: list[Org], years: list[int], *, last_month: di
                 records += year_records
                 log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: {len(year_records)} гүйлгээ; "
                     f"тайлантай {counts['submitted']}, хоосон {counts['empty']}, алга {counts['missing']} сар")
-            except RuntimeError as exc:
-                problems.append(f"org {org.id} {year}: {exc}")
-                log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: АЛДАА {exc}")
+            except Exception as exc:  # noqa: BLE001 - a long batch must not die on one odd response
+                problems.append(f"org {org.id} {year}: {type(exc).__name__}: {exc}")
+                log(f"[{number}/{len(orgs)}] {org.name[:45]} {year}: АЛДАА {type(exc).__name__}: {exc}")
     flag_duplicates(records)
     return records, months, problems
 

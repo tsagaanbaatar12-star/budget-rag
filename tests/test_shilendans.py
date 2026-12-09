@@ -174,3 +174,17 @@ def test_two_hidden_people_paid_the_same_are_not_duplicates():
                            org_id=4076, year=2025, month=3, recurring_id=6593, data_id=1)
     s.flag_duplicates(rows)
     assert [r["duplicate_candidate"] for r in rows] == ["false", "false"]
+
+
+def test_form_template_without_id_means_no_form_that_year(tmp_path):
+    # Seen for an org that joined Shilendans in 2024: the 2023 list has the form but no "id".
+    body = {"data": [{"reportFormOrganizationRecurrings": [{"reportFormId": 1116, "name": "…"}]}]}
+    client = s.Client(cache_dir=tmp_path, delay_seconds=0, fetch=lambda url, headers: json.dumps(body))
+    assert s.find_recurring_id(client, 97404, 2023) is None
+
+
+def test_unexpected_response_skips_only_that_org_year(tmp_path):
+    org_x = s.Org(id=3, name="Холбоо", sector="Соёл", budget_governor=3, in_ulaanbaatar=True)
+    client = s.Client(cache_dir=tmp_path, delay_seconds=0, fetch=lambda url, headers: json.dumps({"data": "??"}))
+    records, months, problems = s.collect(client, [org_x], [2024, 2025], log=lambda _: None)
+    assert records == [] and len(problems) == 2  # both years reported, the run did not crash
