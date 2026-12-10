@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 
@@ -139,6 +140,27 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
 SCHEMA_VERSION = 13
+
+
+def publish_index(source: Path, target: Path) -> dict[str, int]:
+    """Copy the index for the public web app (owner, 2026-12-10: the copy goes into the public repo).
+
+    Citizens' register numbers are stored as an unsalted hash (shilendans.recipient_id). A register is two
+    letters and a birth date, so trying every one reverses such a hash in minutes: in the public copy each
+    one becomes "person:hidden" (the app only needs to know that the recipient is a person). VACUUM INTO
+    and the final VACUUM leave no old values in free pages."""
+    with closing(connect_readonly(source)) as connection:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.unlink(missing_ok=True)
+        connection.execute("VACUUM INTO ?", (str(target),))
+    with closing(sqlite3.connect(target)) as copy:
+        with copy:
+            hidden = copy.execute(
+                "UPDATE transactions SET recipient_id = 'person:hidden' "
+                "WHERE recipient_id LIKE 'person:%' AND recipient_id != 'person:hidden'"
+            ).rowcount
+        copy.execute("VACUUM")
+    return {"bytes": target.stat().st_size, "hidden_registers": hidden}
 
 
 def connect_readonly(path: Path) -> sqlite3.Connection:

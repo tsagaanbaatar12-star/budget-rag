@@ -144,3 +144,39 @@ def test_app_reads_a_latin_question(app):
     app.chat_input[0].set_value("Yamnii 2025 ond hed tulsun be?").run()
     texts = [block.value for message in app.chat_message for block in message.markdown]
     assert any(text.startswith("Таны асуултыг ингэж ойлголоо") for text in texts)
+
+
+def test_public_index_copy_hides_citizen_register_hashes(index, tmp_path):
+    from budget_rag.db import publish_index
+
+    with index:
+        index.execute("UPDATE transactions SET recipient_id = 'person:0123456789ab' WHERE id = (SELECT MIN(id) FROM transactions)")
+    source = Path(index.execute("PRAGMA database_list").fetchone()[2])
+    index.close()
+    result = publish_index(source, tmp_path / "public" / "index.sqlite3")
+    assert result["hidden_registers"] == 1
+    raw = (tmp_path / "public" / "index.sqlite3").read_bytes()
+    assert b"person:0123456789ab" not in raw and b"person:hidden" in raw
+    assert b"person:0123456789ab" in source.read_bytes()  # the local index is unchanged
+
+
+def test_the_server_uses_the_public_copy_when_there_is_no_local_index(monkeypatch, tmp_path):
+    from budget_rag import webapp
+
+    monkeypatch.delenv("BUDGET_RAG_INDEX", raising=False)
+    monkeypatch.setattr(webapp, "INDEX_PATH", tmp_path / "missing.sqlite3")
+    monkeypatch.setattr(webapp, "PUBLIC_INDEX_PATH", tmp_path / "public.sqlite3")
+    assert webapp.index_path() == tmp_path / "public.sqlite3"
+
+
+def test_settings_come_from_streamlit_secrets_on_the_server(monkeypatch):
+    import os
+
+    from budget_rag import webapp
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "none")  # an existing setting is not overwritten
+    monkeypatch.setattr(webapp.st, "secrets", {"GEMINI_API_KEY": "from-secrets", "LLM_PROVIDER": "gemini"})
+    webapp.load_secrets()
+    assert os.environ["GEMINI_API_KEY"] == "from-secrets" and os.environ["LLM_PROVIDER"] == "none"
+    monkeypatch.delenv("GEMINI_API_KEY")

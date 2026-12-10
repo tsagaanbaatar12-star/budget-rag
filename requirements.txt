@@ -1,3 +1,5 @@
+# torch==...+cpu (no CUDA, much smaller) comes from PyTorch's own page; everything else from PyPI.
+--find-links https://download.pytorch.org/whl/torch/
 altair==6.4.0
 annotated-doc==0.0.7
 annotated-types==0.8.0

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from .answer import answer_question
-from .config import INDEX_PATH, Settings
+from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
 from .db import connect
 from .ingestion import ingest_all
 
@@ -45,6 +45,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("collect-revenue",
                    help="ҮСХ-ноос нэгдсэн төсвийн орлогыг татварын төрлөөр татах (2 хүсэлт)")
     sub.add_parser("llm-check", help="LLM API (Gemini) холболтыг нэг богино асуултаар шалгах")
+    publish = sub.add_parser("publish-index", help="вэб апп-д зориулж индексийн нийтийн хуулбар (deploy/) гаргах")
+    publish.add_argument("--index", type=Path, default=INDEX_PATH)
+    publish.add_argument("--target", type=Path, default=PUBLIC_INDEX_PATH)
     return parser
 
 
@@ -205,6 +208,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "llm-check":
             return _llm_check(settings)
+        if args.command == "publish-index":
+            from .db import publish_index
+
+            result = publish_index(args.index, args.target)
+            print(f"{args.target}: {result['bytes'] / 1_000_000:.1f} MB; хувь хүний регистрийн хэш нуусан: "
+                  f"{result['hidden_registers']} мөр. Git-д commit хийж push хийхэд апп шинэчлэгдэнэ.")
+            return 0
         if args.command == "collect-revenue":
             from .national_revenue import collect, parse
 

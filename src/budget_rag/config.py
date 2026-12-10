@@ -8,6 +8,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = PROJECT_ROOT / "data" / "Soyolyn_yam_2026_tosov"
 INDEX_PATH = PROJECT_ROOT / "data" / "index" / "budget_rag.sqlite3"
+# The public copy of the index for the web app (in git; made by `publish-index`, see db.publish_index).
+PUBLIC_INDEX_PATH = PROJECT_ROOT / "deploy" / "budget_rag.sqlite3"
 GLOSSARY_PATH = PROJECT_ROOT / "data" / "glossary" / "glossary.csv"
 # Transactions: the newest file that exists, in this order:
 # 1. `budget_rag collect` for the whole portfolio (ministry + subordinates, with

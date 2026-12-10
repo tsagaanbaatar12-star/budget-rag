@@ -6,16 +6,17 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
-from .config import DATA_ROOT, TRANSACTIONS_PATH
+from .config import DATA_ROOT
 from .ingestion import is_financing_received, is_repayable_loan
 from .months import missing_months
 from .recipients import ALIASES, find_mention, is_receiver, loose_key, recipient_keys
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 
 
-TRANSACTION_FILE = TRANSACTIONS_PATH
 MAX_SOURCE_MONTHS = 12  # longer periods list the first 12 monthly reports, then a count
 BUDGET_FILE = DATA_ROOT / "2026_tosviin_tovch.csv"
+# Where "no data" answers point: the public source, never a local path (the web app runs on a server).
+TRANSACTION_SOURCE = "[Шилэн данс, маягт 1116](https://shilendans.gov.mn)"
 INVESTMENT_FILE = DATA_ROOT / "investments" / "2026_soyol_horongo_oruulaltiin_tuuv.csv"
 _YEAR = re.compile(r"\b(20\d{2})\b")
 
@@ -47,7 +48,8 @@ def _citations(rows: list[sqlite3.Row], csv_path: Path, *, row_label: str) -> tu
         if key in seen:
             continue
         seen.add(key)
-        location = f"{csv_path.relative_to(DATA_ROOT.parent)} мөр {source_row}" if source_row else str(csv_path)
+        label = csv_path.relative_to(DATA_ROOT.parent)
+        location = f"{label} мөр {source_row}" if source_row else str(label)
         result.append(f"[{location}]({url})" if url else location)
     return tuple(result)
 
@@ -80,11 +82,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     year = years[0] if years else None  # no year in the question -> the whole period in the data
     available = sorted(row[0] for row in connection.execute("SELECT DISTINCT report_month FROM transactions"))
     if not available:
-        return SqlResult("Гүйлгээний мэдээлэл одоогийн санд алга.", (str(TRANSACTION_FILE),))
+        return SqlResult("Гүйлгээний мэдээлэл одоогийн санд алга.", (TRANSACTION_SOURCE,))
     if year is not None and not any(month.startswith(f"{year}-") for month in available):
         return SqlResult(
             f"{year} оны гүйлгээний мөр одоогийн санд алга. Санд {available[0]} – {available[-1]} хугацааны гүйлгээ байна.",
-            (str(TRANSACTION_FILE),),
+            (TRANSACTION_SOURCE,),
         )
     period = f"{year} оны" if year else f"{available[0]} – {available[-1]} хугацааны"
     recipient, payer = _match_parties(connection, question)
@@ -98,13 +100,13 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             "Энэ талаарх мэдээлэл одоогийн санд алга. Шилэн дансанд зөвхөн 5 сая төгрөгөөс дээш төлбөрийг заавал "
             "тайлагнадаг тул бага дүн хүлээн авсан хүлээн авагчдын ихэнх нь санд байхгүй; тайлагнасан хамгийн бага "
             "дүнгээр эрэмбэлбэл буруу дүгнэлт гарна.",
-            (str(TRANSACTION_FILE),),
+            (TRANSACTION_SOURCE,),
         )
     # "Which recipient got the most?" mentions "хүлээн авагч" but names nobody.
     if _has_named_recipient(question) and not recipient and not payer and not rank_question:
         return SqlResult(
             "Асуултад дурдсан хүлээн авагчийн нэр одоогийн гүйлгээний хүснэгтэд яг таарсангүй; өөр нэрээр таамаглан нэгтгээгүй.",
-            (str(TRANSACTION_FILE),),
+            (TRANSACTION_SOURCE,),
         )
     scope_where = "report_month LIKE ?"
     params: list[object] = [f"{year}-%" if year else "%"]
@@ -142,7 +144,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         what = _NON_SPENDING_NOUNS.get(asked, "гүйлгээний")
         note = _missing_reports_note(connection, available, year, payer[0]) if payer else ""
         return SqlResult(f"{subject} {what} мэдээлэл одоогийн санд алга." + (f" {note}" if note else ""),
-                         (str(TRANSACTION_FILE),))
+                         (TRANSACTION_SOURCE,))
 
     total = sum(int(row["amount_100th_mnt"]) for row in matched)
     payers = {int(row["org_id"]) for row in matched}
@@ -457,7 +459,7 @@ def _monthly_sources(rows: list[sqlite3.Row], *, named_orgs: bool) -> tuple[str,
             f"(CSV мөрүүд: {', '.join(group['csv'])})"
         )
     if len(groups) > MAX_SOURCE_MONTHS:
-        lines.append(f"… болон өөр {len(groups) - MAX_SOURCE_MONTHS} сарын тайлан ({TRANSACTION_FILE.name})")
+        lines.append(f"… болон өөр {len(groups) - MAX_SOURCE_MONTHS} сарын тайлан (Шилэн данс, маягт 1116)")
     return tuple(lines)
 
 
@@ -498,7 +500,7 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
         [year, status_filter, *measures],
     ).fetchall()
     if not rows:
-        return SqlResult(f"{year} оны тохирох төсвийн мөр одоогийн санд алга.", (str(BUDGET_FILE),))
+        return SqlResult(f"{year} оны тохирох төсвийн мөр одоогийн санд алга.", (str(BUDGET_FILE.relative_to(DATA_ROOT.parent)),))
     lines = []
     for row in rows:
         lines.append(
@@ -553,7 +555,7 @@ def _investment_answer(connection: sqlite3.Connection, question: str) -> SqlResu
         params,
     ).fetchall()
     if not rows:
-        return SqlResult("Тохирох төслийн мөр одоогийн санд алга.", (str(INVESTMENT_FILE),))
+        return SqlResult("Тохирох төслийн мөр одоогийн санд алга.", (str(INVESTMENT_FILE.relative_to(DATA_ROOT.parent)),))
     lines = [
         f"{row['project_id']} — {row['project_name']} ({row['province_or_city']} {row['soum_or_district']}): "
         f"2026 оны санхүүжилт {_format_million(row['funding_2026_100th_mnt'] or 0)}; "

@@ -50,7 +50,11 @@ class LocalE5Embedder:
                 "sentence-transformers суулгаагүй байна. requirements.txt доторх багцуудыг суулгана уу."
             ) from exc
         try:
-            self._model = SentenceTransformer(model_id)
+            # The downloaded copy first: asking the Hub for updates can hang for minutes on a slow network.
+            try:
+                self._model = SentenceTransformer(model_id, local_files_only=True)
+            except Exception:  # not downloaded yet
+                self._model = SentenceTransformer(model_id)
         except Exception as exc:
             raise RuntimeError(
                 f"Орон нутгийн embedding загварыг татаж/ачаалж чадсангүй ({model_id}): {exc}"

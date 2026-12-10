@@ -69,6 +69,33 @@ streamlit run streamlit_app.py --server.address localhost
 
 Апп индексийг зөвхөн уншина. `.env`-д `LLM_PROVIDER=gemini` бол баримтаас хариулах асуулт Gemini руу явна (хажуугийн самбарт анхааруулна).
 
+## Интернэтэд байршуулах (Streamlit Community Cloud, үнэгүй)
+
+Апп GitHub дээрх `main` салбараас ажиллана. Сервер дээр `data/` байхгүй тул `deploy/budget_rag.sqlite3`-ийг (индексийн нийтийн хуулбар) ашиглана. Энэ хуулбарт иргэдийн регистрийн хэшийг `person:hidden` болгож нуусан.
+
+Нэг удаа хийх тохиргоо:
+
+1. GitHub дээр репогийн **Settings → General → Danger Zone → Change visibility → Public**.
+2. https://share.streamlit.io руу GitHub бүртгэлээрээ нэвтэрнэ (Streamlit-д репо унших эрх өгнө).
+3. **Create app → Deploy a public app from GitHub**:
+   - Repository: `tsagaanbaatar12-star/budget-rag`, Branch: `main`, Main file path: `streamlit_app.py`
+   - App URL: хүссэн нэрээ (жишээ нь `yamnii-tosov`)
+4. **Advanced settings**:
+   - Python version: **3.14**
+   - Secrets (түлхүүрээ зөвхөн энд бичнэ, git-д хэзээ ч бүү оруул):
+     ```toml
+     LLM_PROVIDER = "gemini"
+     LLM_MODEL = "gemini-3.5-flash-lite"
+     GEMINI_API_KEY = "таны түлхүүр"
+     ```
+5. **Deploy**. Анхны суулгалт хэдэн минут үргэлжилнэ. Анхны баримтын асуултад embedding загвар (~470MB) татагдана.
+
+Анхааруулга:
+- Google AI Studio-д тухайн түлхүүрийн төсөлд **төлбөр (billing) холбоогүй** байх ёстой. Тэгвэл нийтийн апп хэдэн ч асуулт авсан мөнгө гарахгүй; үнэгүй хязгаар дуусахад апп баримтын эх текстийг харуулна.
+- 12 цаг хэн ч ороогүй бол апп унтана; дараагийн зочин сэрээнэ (хэдэн арван секунд).
+
+Өгөгдөл шинэчлэх: `ingest` → `PYTHONPATH=src python -m budget_rag publish-index` → `deploy/budget_rag.sqlite3`-ийг commit хийж `main` руу push хийнэ. Апп автоматаар шинэчлэгдэнэ.
+
 ## Хайлтын загвар ба эшлэл
 
 - **SQL:** Гүйлгээний нийлбэр/дундаж/эрэмбэ (он заагаагүй бол бүх хугацаа; тайлан алга сарыг анхааруулна) болон 2026 оны төсвийн заасан үзүүлэлт/төслийн мөрийг fixed query template-ээр авч үзнэ. Дүнг `Decimal` ашиглан зууны төгрөгийн бүхэл тоогоор хадгалж тооцно.

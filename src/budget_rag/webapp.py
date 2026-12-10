@@ -17,7 +17,7 @@ import streamlit as st
 
 from . import overview
 from .answer import answer_question
-from .config import INDEX_PATH, Settings
+from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
 from .db import connect_readonly
 
 TITLE = "Соёл, спорт, аялал жуулчлал, залуучуудын яамны төсвийн туслах"
@@ -40,7 +40,23 @@ ROUTE_LABELS = {
 
 
 def index_path() -> Path:
-    return Path(os.environ.get("BUDGET_RAG_INDEX") or INDEX_PATH)
+    """BUDGET_RAG_INDEX, else the full local index, else the public copy in git (on the server)."""
+    if os.environ.get("BUDGET_RAG_INDEX"):
+        return Path(os.environ["BUDGET_RAG_INDEX"])
+    return INDEX_PATH if INDEX_PATH.is_file() else PUBLIC_INDEX_PATH
+
+
+SECRET_SETTINGS = ("LLM_PROVIDER", "LLM_MODEL", "GEMINI_API_KEY", "TOP_K")
+
+
+def load_secrets() -> None:
+    """On Streamlit hosting the settings come from the app's Secrets instead of .env."""
+    try:
+        secrets = {key: str(st.secrets[key]) for key in SECRET_SETTINGS if key in st.secrets}
+    except Exception:  # no secrets file: running locally with .env
+        return
+    for key, value in secrets.items():
+        os.environ.setdefault(key, value)
 
 
 def to_markdown(text: str) -> str:
@@ -187,6 +203,7 @@ def sidebar(settings: Settings) -> None:
 def main() -> None:
     st.set_page_config(page_title="Яамны төсвийн туслах", page_icon="📊", layout="wide")
     st.title(TITLE)
+    load_secrets()
     settings = Settings.load()
     sidebar(settings)
     if not index_path().is_file():
