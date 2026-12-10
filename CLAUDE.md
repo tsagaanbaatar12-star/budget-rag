@@ -49,6 +49,7 @@ get approval before architectural changes.
 | Revenue by tax type (2026-12-10) | The law has no tax-type breakdown, so revenue by type comes from the NSO table DT_NSO_0800_002V1 (data.1212.mn API, Ministry of Finance data; `national_revenue.py`, `collect-revenue` → `national_revenue`): year-to-date actual revenue per month since 2023. A national revenue question shows the law's collectors (state budget, plan) and, apart, the latest month of that year by type (consolidated budget, гүйцэтгэл) — never added together; parts that do not add up are named | MoF's own monthly reports stop at 2025-10 and are PDFs; the NSO API is official, machine-readable and current (2026-10). No 2026 plan by tax type was found (only rounded bill figures in the fiscal council's opinion) — answers say so |
 | Ministry first (2026-12-10) | A question that names the ministry, its sectors or organizations (`routing.mentions_ministry`; "Сангийн яам" excluded) is answered about the ministry: its payments stay with the payment table even when they name a tax ("Яам НӨАТ хэд төлсөн бэ?"); in a national answer the ministry's lines come first (spending share and rank; for revenue its own row of article 3) and the national totals follow as "харьцуулахад"; the list of all ТЕЗ only when ranking/listing words ask for it | Owner: the assistant is specialized for the ministry |
 | LLM wiring (2026-12-10) | Gemini over REST (no SDK), `gemini-3.5-flash-lite` (listed in Google's model docs); the LLM only phrases RAG evidence — SQL answers are never sent through it; its text is labelled as written by that model; any failure (`generation.LlmError`: bad key, missing model, free-tier 429, blocked) shows the evidence instead; `llm-check` tests key, model and [E1] citing with one short request | Owner tests the connection before the web app; free tier first |
+| Latin-letter questions (2026-12-10) | A question typed mostly in Latin letters ("Yamnii 2026 onii tusuv hed ve?") is converted to Cyrillic before routing (`transliteration.py`): offline first — each Latin word is matched by a rough spelling key (ө/о/ү/у → u, ы/й/и/ь → i, h = kh = x, v = w, double letters once; ≤ 1–2 letters off) to the most frequent word of the index's vocabulary; when < 75% of the words are found and Gemini is enabled, Gemini converts it, used only if Cyrillic and every number is kept. The answer starts with "Таны асуултыг ингэж ойлголоо …" and names unknown words | Owner chose the hybrid: offline is free, unlimited and testable; Gemini covers free-form text. Before, on 6 test questions: the 3 that need SQL went to document search, no glossary hit, 0/30 of the Cyrillic twin's top-5 documents; after: same route 6/6, same glossary 6/6, documents 30/30 |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -69,6 +70,7 @@ src/budget_rag/
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
   anomaly.py      unusual-transaction ML: excluded_rows (biased rows), features, Isolation Forest + LOF,
                   injection recall, reasons
+  transliteration.py  Latin-letter Mongolian → Cyrillic (vocabulary keys, Gemini fallback)
   routing.py      regex router: sql / rag / mixed / unsupported_sql
   sql_answers.py  fixed SQL answers with caveats and row-level citations
   retrieval.py    dense + lexical hybrid search over evidence_chunks
@@ -193,6 +195,10 @@ python -m pytest
   one payment. Before 2024-01-03 resolution No. 124 (2021) applied — its numbers are unverified, so
   don't use a ceiling for 2023 rows. Ministry rows since 2024-01-03: 40 at 18–20M vs 3 at 20–22M,
   but 23 of the 40 are one monthly rent — a "just below ceiling" feature must skip regular series.
+- Latin-letter questions: a word the index never uses (e.g. a rare inflection) snaps to the nearest known
+  form, so a suffix can be lost ("tusuvt" → "төсөв" if "төсөвт" were unknown); the note shows the reading.
+  The "q = ө, v = ү" chat convention is only half supported (q yes; v stays в). English questions are
+  not translated unless Gemini is enabled.
 - ML: "just below ceiling" feature not implemented yet (owner/accountant to decide). Repeats require same
   recipient + amount + description within 7 days; ratio counts only "larger than usual".
   Shilendans descriptions can be copy-pasted (e.g. "6-р сар" used for Jun–Oct) — don't trust them blindly.

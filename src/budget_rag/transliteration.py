@@ -1,0 +1,219 @@
+"""Mongolian written in Latin letters ("Yamnii 2026 onii tusuv hed ve?") -> Cyrillic.
+
+The router, glossary, SQL templates and search all read Cyrillic, so a Latin question is converted
+first and the user is shown how it was understood.
+
+1. Offline, from a vocabulary: every Cyrillic word of the index (documents, glossary, organization
+   names, the budget law) gets a rough Latin "key" that ignores the letters people write in different
+   ways (ө/о/ү/у -> u, ы/й/и/ь -> i, х = h = kh = x, в = v = w, double letters once). A Latin word with
+   the same key — or one or two letters away — becomes the most frequent such Cyrillic word.
+2. When too many words are not found and Gemini is enabled, Gemini converts the whole question; its
+   result is used only if it is Cyrillic and keeps every number of the original.
+"""
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import Settings
+
+# Words of questions that the documents rarely contain.
+QUESTION_WORDS = (
+    "вэ бэ юу юуг юунд яагаад яаж хэн хэнд хэнээс хэзээ хаана хаанаас ямар хэрхэн хэд хэдэн хэдийг аль "
+    "гэж гэсэн бол уу үү болох байна байсан байгаа хамгийн их бага нийт дундаж хувь төгрөг сая тэрбум "
+    "мөнгө мөнгийг мөнгөө авсан авагч хүлээн төлсөн төлөх зарцуулсан зарцуулалт бүрдүүлэгч бүрдүүлэгчид "
+    "бүрдүүлдэг орсон харуул жагсаа эрэмбэл яам яамны яаманд яамнаас манай улсын оны онд"
+).split()
+MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
+
+_CYR_TO_LATIN = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "j", "з": "z", "и": "i",
+    "й": "i", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "ө": "o", "п": "p", "р": "r", "с": "s",
+    "т": "t", "у": "u", "ү": "u", "ф": "f", "х": "h", "ц": "c", "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "",
+    "ы": "i", "ь": "i", "э": "e", "ю": "yu", "я": "ya",
+}
+# Letter-by-letter fallback for a word the vocabulary does not know (longest spellings first).
+_LATIN_TO_CYR = [
+    ("sh", "ш"), ("ch", "ч"), ("ts", "ц"), ("kh", "х"), ("zh", "ж"), ("ya", "я"), ("yu", "ю"), ("yo", "ё"),
+    ("ye", "е"), ("ii", "ий"), ("a", "а"), ("b", "б"), ("c", "ц"), ("d", "д"), ("e", "э"), ("f", "ф"),
+    ("g", "г"), ("h", "х"), ("i", "и"), ("j", "ж"), ("k", "к"), ("l", "л"), ("m", "м"), ("n", "н"),
+    ("o", "о"), ("ö", "ө"), ("p", "п"), ("q", "ө"), ("r", "р"), ("s", "с"), ("t", "т"), ("u", "у"),
+    ("ü", "ү"), ("v", "в"), ("w", "в"), ("x", "х"), ("y", "ы"), ("z", "з"),
+]
+_LATIN_WORD = re.compile(r"[A-Za-zÖÜöü]+")
+_CYRILLIC_WORD = re.compile(r"[Ѐ-ӿ]+")
+
+
+def latin_key(word: str) -> str:
+    """A rough spelling key: the same for "tusuv", "tosov", "tөсөв" -> "tusuv" and "төсөв"."""
+    key = word.casefold()
+    for spelling, same in (("kh", "h"), ("x", "h"), ("w", "v"), ("ts", "c"), ("zh", "j"), ("ö", "o"),
+                           ("ü", "u"), ("q", "o")):
+        key = key.replace(spelling, same)
+    key = key.replace("o", "u").replace("y", "i")
+    return re.sub(r"(.)\1+", r"\1", key)
+
+
+def _romanize(cyrillic: str) -> str:
+    return "".join(_CYR_TO_LATIN.get(letter, letter) for letter in cyrillic.casefold())
+
+
+def is_latin(question: str) -> bool:
+    """Mostly Latin letters: a Mongolian question typed without a Cyrillic keyboard."""
+    latin = sum(len(word) for word in _LATIN_WORD.findall(question))
+    return latin > 0 and latin > sum(len(word) for word in _CYRILLIC_WORD.findall(question))
+
+
+class Vocabulary:
+    """Cyrillic words with their frequency, looked up by latin_key."""
+
+    def __init__(self, texts: Iterable[str]) -> None:
+        counts = Counter(word.casefold() for text in texts for word in _CYRILLIC_WORD.findall(text))
+        counts.update({word: 1000 for word in QUESTION_WORDS})  # common in questions, rare in documents
+        best: dict[str, tuple[int, str]] = {}
+        for word, count in counts.items():
+            key = latin_key(_romanize(word))
+            if key and (key not in best or count > best[key][0]):
+                best[key] = (count, word)
+        self._best = best
+        self._by_first: dict[str, list[str]] = defaultdict(list)
+        for key in best:
+            self._by_first[key[0]].append(key)
+
+    def find(self, latin_word: str) -> str | None:
+        key = latin_key(latin_word)
+        if key in self._best:
+            return self._best[key][1]
+        if len(key) <= 2:
+            return None
+        allowed = 1 if len(key) <= 5 else 2  # letters that may differ
+        scored = []
+        for other in self._by_first.get(key[0], []):
+            if abs(len(other) - len(key)) <= allowed:
+                distance = _distance(key, other, allowed)
+                if distance <= allowed:  # closest first, then the most frequent word
+                    scored.append((distance, -self._best[other][0], other))
+        return self._best[min(scored)[2]][1] if scored else None
+
+
+def _distance(a: str, b: str, limit: int) -> int:
+    """Levenshtein distance, stopping early once it is above `limit`."""
+    previous = list(range(len(b) + 1))
+    for i, letter in enumerate(a, 1):
+        current = [i]
+        for j, other in enumerate(b, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (letter != other)))
+        if min(current) > limit:
+            return limit + 1
+        previous = current
+    return previous[-1]
+
+
+@dataclass(frozen=True)
+class Conversion:
+    text: str
+    unknown: tuple[str, ...]  # Latin words not in the vocabulary, converted letter by letter
+    words: int
+
+    @property
+    def confident(self) -> bool:
+        return self.words == 0 or (self.words - len(self.unknown)) / self.words >= MIN_CONFIDENCE
+
+
+def _letters(word: str) -> str:
+    rest, out = word.casefold(), []
+    while rest:
+        spelling, letter = next(((s, c) for s, c in _LATIN_TO_CYR if rest.startswith(s)), (rest[0], rest[0]))
+        out.append(letter)
+        rest = rest[len(spelling):]
+    return "".join(out)
+
+
+def _same_case(word: str, cyrillic: str) -> str:
+    if len(word) > 1 and word.isupper():  # abbreviations: NUAT -> НӨАТ
+        return cyrillic.upper()
+    return cyrillic[:1].upper() + cyrillic[1:] if word[:1].isupper() else cyrillic
+
+
+def to_cyrillic(question: str, vocabulary: Vocabulary) -> Conversion:
+    unknown: list[str] = []
+    words = 0
+
+    def convert(match: re.Match[str]) -> str:
+        nonlocal words
+        word = match.group(0)
+        words += 1
+        found = vocabulary.find(word)
+        if found is None:
+            unknown.append(word)
+            found = _letters(word)
+        return _same_case(word, found)
+
+    return Conversion(_LATIN_WORD.sub(convert, question), tuple(unknown), words)
+
+
+def acceptable(original: str, converted: str) -> bool:
+    """An LLM conversion is used only if it is Cyrillic, one line, and keeps every number."""
+    return (bool(converted) and "\n" not in converted.strip() and not is_latin(converted)
+            and re.findall(r"\d+", original) == re.findall(r"\d+", converted)
+            and len(converted) <= 3 * len(original) + 20)
+
+
+@dataclass(frozen=True)
+class Understood:
+    question: str  # what the rest of the system answers
+    note: str      # shown above the answer; '' when the question was already Cyrillic
+
+
+def understand(question: str, settings: Settings, vocabulary: Vocabulary) -> Understood:
+    if not is_latin(question):
+        return Understood(question, "")
+    conversion = to_cyrillic(question, vocabulary)
+    if not conversion.confident and settings.llm_provider == "gemini":
+        from .generation import LlmError, transliterate
+
+        try:
+            candidate = transliterate(settings, question).strip()
+        except LlmError:
+            candidate = ""
+        if acceptable(question, candidate):
+            return Understood(candidate, f"Таны асуултыг ингэж ойлголоо ({settings.llm_model} кирилл рүү "
+                                         f"хөрвүүлэв): «{candidate}»")
+    note = f"Таны асуултыг ингэж ойлголоо (латинаас кирилл рүү хөрвүүлэв): «{conversion.text}»"
+    if conversion.unknown:
+        note += f". Танигдаагүй үг: {', '.join(conversion.unknown)} — буруу ойлгосон бол кириллээр бичнэ үү"
+    return Understood(conversion.text, note + ".")
+
+
+_CACHE: dict[tuple[str, int], Vocabulary] = {}
+
+
+def index_vocabulary(connection: sqlite3.Connection) -> Vocabulary:
+    """The words of the local index (built once per version of the index file)."""
+    path = Path(connection.execute("PRAGMA database_list").fetchone()[2] or ":memory:")
+    stamp = (str(path), path.stat().st_mtime_ns if path.is_file() else 0)
+    if stamp not in _CACHE:
+        _CACHE.clear()
+        _CACHE[stamp] = _build_vocabulary(connection)
+    return _CACHE[stamp]
+
+
+def _build_vocabulary(connection: sqlite3.Connection) -> Vocabulary:
+    queries = (
+        "SELECT body FROM evidence_chunks",
+        "SELECT org_name FROM organizations",
+        "SELECT governor || ' ' || item FROM national_budget",
+        "SELECT agency || ' ' || measure FROM budget_facts",
+        "SELECT item FROM national_revenue",
+    )
+    texts: list[str] = []
+    for query in queries:
+        try:
+            texts.extend(row[0] for row in connection.execute(query))
+        except sqlite3.Error:  # an older index without that table
+            continue
+    return Vocabulary(texts)

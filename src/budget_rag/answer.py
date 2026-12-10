@@ -10,6 +10,7 @@ from .glossary import cached_glossary, find_terms, format_entries, format_relate
 from .retrieval import RetrievedChunk, retrieve
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql
+from .transliteration import index_vocabulary, is_latin, understand
 
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
@@ -94,18 +95,23 @@ def answer_question(
     *,
     verbose: bool = False,
 ) -> tuple[str, Route]:
+    # A question typed in Latin letters is converted to Cyrillic first; the user sees how it was read.
+    understood = understand(question, settings, index_vocabulary(connection)) if is_latin(question) else None
+    if understood:
+        question = understood.question
     route = route_question(question)
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
     definition = is_definition_question(question)
     # "X гэж юу вэ?" about a glossary term -> answer from the glossary, exactly.
     if terms and definition and route.kind == "rag":
-        return format_entries(terms), Route("glossary", reason="Нэр томьёоны толиос шууд хариулав.")
-    text, route = _answer_with_data(connection, settings, question, route, verbose)
-    if terms and definition:  # a definition plus a number, e.g. "тодотгосон төсөв гэж юу вэ, хэд вэ?"
-        text = "Нэр томьёоны тайлбар:\n\n" + format_entries(terms) + "\n\n---\n\n" + text
-    elif terms and route.kind in {"rag", "mixed"}:  # e.g. "Яагаад тодотгол хийдэг вэ?"
-        text += "\n\n" + format_related(terms)
-    return text, route
+        text, route = format_entries(terms), Route("glossary", reason="Нэр томьёоны толиос шууд хариулав.")
+    else:
+        text, route = _answer_with_data(connection, settings, question, route, verbose)
+        if terms and definition:  # a definition plus a number, e.g. "тодотгосон төсөв гэж юу вэ, хэд вэ?"
+            text = "Нэр томьёоны тайлбар:\n\n" + format_entries(terms) + "\n\n---\n\n" + text
+        elif terms and route.kind in {"rag", "mixed"}:  # e.g. "Яагаад тодотгол хийдэг вэ?"
+            text += "\n\n" + format_related(terms)
+    return (f"{understood.note}\n\n{text}" if understood else text), route
 
 
 def _answer_with_data(
