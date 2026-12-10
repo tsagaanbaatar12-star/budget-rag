@@ -16,7 +16,7 @@ import pandas as pd
 import streamlit as st
 
 from . import overview
-from .answer import answer_question
+from .answer import answer_layers
 from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
 from .db import connect_readonly
 
@@ -30,12 +30,11 @@ EXAMPLES = (
     "Улсын төсвийн гол бүрдүүлэгчид хэн бэ?",
     "Yamnii 2026 onii tusuv hed ve?",
 )
+# Shown under an answer. Answers computed from the tables get no line: "SQL" means nothing to a citizen
+# (owner, 2026-12-10), and their sources are listed in the answer itself.
 ROUTE_LABELS = {
-    "sql": "Тоог урьдчилан бичсэн SQL асуулгаар тооцов",
-    "mixed": "Тоог SQL-ээр тооцож, тайлбарыг баримт бичгээс авав",
     "rag": "Баримт бичгээс хайв",
     "glossary": "Нэр томьёоны толиос",
-    "unsupported_sql": "Санд шаардлагатай хүснэгт алга",
 }
 
 
@@ -66,22 +65,32 @@ def to_markdown(text: str) -> str:
     return re.sub(r"(?<!\n)\n(?!\n)", "  \n", text)
 
 
-def ask(settings: Settings, question: str) -> tuple[str, str]:
-    """(answer text, how it was answered). A fresh read-only connection per question."""
+def ask(settings: Settings, question: str) -> dict[str, object]:
+    """The assistant's message: the answer in layers and how it was answered. A fresh read-only
+    connection per question."""
     with closing(connect_readonly(index_path())) as connection:
-        text, route = answer_question(connection, settings, question)
-    return text, ROUTE_LABELS.get(route.kind, route.kind)
+        answer, route = answer_layers(connection, settings, question)
+    return {"role": "assistant", "text": answer.short, "note": answer.note, "sources": answer.sources,
+            "details": answer.details, "route": ROUTE_LABELS.get(route.kind, "")}
 
 
-def _show_message(message: dict[str, str]) -> None:
-    with st.chat_message(message["role"]):
-        st.markdown(to_markdown(message["text"]))
+def _show_message(message: dict[str, object]) -> None:
+    """The short answer, its sources, then the details folded ("Дэлгэрэнгүй")."""
+    with st.chat_message(str(message["role"])):
+        if message.get("note"):
+            st.markdown(to_markdown(str(message["note"])))
+        st.markdown(to_markdown(str(message["text"])))
+        if message.get("sources"):
+            st.markdown("**Эх сурвалж:**\n" + "\n".join(f"- {line}" for line in message["sources"]))
+        if message.get("details"):
+            with st.expander("Дэлгэрэнгүй"):
+                st.markdown(to_markdown(str(message["details"])))
         if message.get("route"):
-            st.caption(message["route"])
+            st.caption(str(message["route"]))
 
 
 def chat_tab(settings: Settings) -> None:
-    messages: list[dict[str, str]] = st.session_state.setdefault("messages", [])
+    messages: list[dict[str, object]] = st.session_state.setdefault("messages", [])
     history = st.container()  # new messages go above the input box
     with history:
         if not messages:
@@ -100,16 +109,16 @@ def chat_tab(settings: Settings) -> None:
         _show_message(user)
         with st.chat_message("assistant"), st.spinner("Хариу бэлдэж байна…"):
             try:
-                text, route = ask(settings, question)
+                reply = ask(settings, question)
             except RuntimeError as error:  # missing or outdated index
-                text, route = f"Алдаа: {error}", ""
-        messages.extend([user, {"role": "assistant", "text": text, "route": route}])
+                reply = {"role": "assistant", "text": f"Алдаа: {error}"}
+        messages.extend([user, reply])
         st.rerun()
 
 
 @st.cache_data(show_spinner=False)
-def _table(name: str, year: int | None, path: str, stamp: int) -> overview.Table:
-    """An overview table, cached until the index file changes (`stamp`)."""
+def _table(name: str, year: int | None, path: str, stamp: int) -> overview.Table | list[overview.Figure]:
+    """An overview table (or the headline figures), cached until the index file changes (`stamp`)."""
     with closing(connect_readonly(Path(path))) as connection:
         function = getattr(overview, name)
         return function(connection) if year is None else function(connection, year)
@@ -119,7 +128,8 @@ def _show_table(table: overview.Table, *, link_column: str | None = None) -> Non
     if not table.rows:
         st.info("Энэ талаарх мэдээлэл одоогийн санд алга.")
         return
-    config = {column: st.column_config.NumberColumn(format="localized")
+    # Billions always with one decimal (457.5, 554.0); millions can be large, so with thousands separators.
+    config = {column: st.column_config.NumberColumn(format="%.1f" if "тэрбум" in column else "localized")
               for column, value in table.rows[0].items() if isinstance(value, float)}
     if link_column:
         config[link_column] = st.column_config.LinkColumn(link_column, display_text="нээх")
@@ -128,19 +138,29 @@ def _show_table(table: overview.Table, *, link_column: str | None = None) -> Non
         st.caption(note)
     if table.sources:
         st.caption("Эх сурвалж: " + "; ".join(table.sources))
+    if table.details:  # never shown inside another expander (Streamlit does not nest them)
+        with st.expander(table.details.title or "Дэлгэрэнгүй"):
+            _show_table(table.details)
+
+
+def _show_figures(figures: list[overview.Figure]) -> None:
+    for column, figure in zip(st.columns(len(figures)), figures):
+        with column:
+            st.metric(figure.label, figure.value)
+            st.caption(figure.note)
 
 
 def _bar_chart(table: overview.Table, label: str, title: str, top: int = 15) -> None:
     """Horizontal bars of the published amount without the amounts that may be wrong (these can be
-    thousands of times larger than everything else and would hide every other bar)."""
+    thousands of times larger than everything else and would hide every other bar), in billions."""
     frame = pd.DataFrame(table.rows[:top])
     if frame.empty:
         return
-    frame["Дүн (сая ₮)"] = frame["Нийтэлсэн дүн (сая ₮)"] - frame["Үүнээс алдаатай байж болзошгүй"]
+    frame["Дүн (тэрбум ₮)"] = (frame["Нийтэлсэн дүн (сая ₮)"] - frame["Үүнээс алдаатай байж болзошгүй"]) / 1000
     chart = alt.Chart(frame, title=title).mark_bar(color=BAR_COLOR, size=18, cornerRadiusEnd=4).encode(
-        x=alt.X("Дүн (сая ₮):Q", title="сая төгрөг"),
-        y=alt.Y(f"{label}:N", sort="-x", title=None, axis=alt.Axis(labelLimit=320)),
-        tooltip=[alt.Tooltip(f"{label}:N"), alt.Tooltip("Дүн (сая ₮):Q", format=",.1f"),
+        x=alt.X("Дүн (тэрбум ₮):Q", title="тэрбум төгрөг"),
+        y=alt.Y(f"{label}:N", sort="-x", title=None, axis=alt.Axis(labelLimit=1000)),  # never cut a name
+        tooltip=[alt.Tooltip(f"{label}:N"), alt.Tooltip("Дүн (тэрбум ₮):Q", format=",.2f"),
                  alt.Tooltip("Гүйлгээ:Q")],
     ).properties(height=26 * len(frame) + 40)
     st.altair_chart(chart, width="stretch")
@@ -151,6 +171,9 @@ def _bar_chart(table: overview.Table, label: str, title: str, top: int = 15) -> 
 def overview_tab() -> None:
     path = str(index_path())
     stamp = index_path().stat().st_mtime_ns
+    figures = _table("key_figures", None, path, stamp)
+    if figures:
+        _show_figures(figures)
     st.subheader("Яамны 2026 оны төсөв")
     _show_table(_table("ministry_budget", 2026, path, stamp))
 
@@ -171,7 +194,7 @@ def overview_tab() -> None:
     by_category = _table("payments_by_category", year, path, stamp)
     st.subheader(f"{year} онд мөнгийг юунд зарцуулсан бэ")
     _bar_chart(by_category, "Зориулалт", f"{year}: эдийн засгийн ангиллаар, эхний 15")
-    with st.expander("Хүснэгт"):
+    with st.expander("Ангиллын хүснэгт (код, нийтэлсэн дүн)"):
         _show_table(by_category)
 
     st.subheader(f"{year} оны тайлагналт")
@@ -186,7 +209,7 @@ def sidebar(settings: Settings) -> None:
         st.markdown(
             "- Яамны багцын (соёл, спорт, аялал жуулчлал, залуучууд, харьяа байгууллагууд) төсөв, Шилэн дансны "
             "төлбөрийн талаар асуултад эх сурвалжтай хариулна.\n"
-            "- Тоог урьдчилан бичсэн SQL асуулгаар тооцдог; хиймэл оюун тоо зохиохгүй.\n"
+            "- Тоог эх сурвалжаас нь шууд тооцдог; хиймэл оюун тоо зохиохгүй.\n"
             "- Мэдээлэл байхгүй бол «Энэ талаарх мэдээлэл одоогийн санд алга» гэж хэлнэ."
         )
         st.markdown("### Анхааруулга")

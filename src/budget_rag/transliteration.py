@@ -6,12 +6,15 @@ first and the user is shown how it was understood.
 1. Offline, from a vocabulary: every Cyrillic word of the index (documents, glossary, organization
    names, the budget law) gets a rough Latin "key" that ignores the letters people write in different
    ways (ө/о/ү/у -> u, ы/й/и/ь -> i, х = h = kh = x, в = v = w, double letters once). A Latin word with
-   the same key — or one or two letters away — becomes the most frequent such Cyrillic word.
+   the same key — or one or two letters away — becomes the most frequent such Cyrillic word. When the
+   nearest word differs only in its ending (an inflection the index never uses: "zartsuulagch" vs
+   "зарцуулах"), its stem is kept and the typed ending is spelled letter by letter ("зарцуулагч").
 2. When too many words are not found and Gemini is enabled, Gemini converts the whole question; its
    result is used only if it is Cyrillic and keeps every number of the original.
 """
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from collections import Counter, defaultdict
@@ -26,7 +29,9 @@ QUESTION_WORDS = (
     "вэ бэ юу юуг юунд яагаад яаж хэн хэнд хэнээс хэзээ хаана хаанаас ямар хэрхэн хэд хэдэн хэдийг аль "
     "гэж гэсэн бол уу үү болох байна байсан байгаа хамгийн их бага нийт дундаж хувь төгрөг сая тэрбум "
     "мөнгө мөнгийг мөнгөө авсан авагч хүлээн төлсөн төлөх зарцуулсан зарцуулалт бүрдүүлэгч бүрдүүлэгчид "
-    "бүрдүүлдэг орсон харуул жагсаа эрэмбэл яам яамны яаманд яамнаас манай улсын оны онд"
+    "бүрдүүлдэг орсон харуул жагсаа эрэмбэл яам яамны яаманд яамнаас манай улсын оны онд "
+    "захиран захирагч захирагчид захирдаг зарцуулагч зарцуулдаг зарцуулах ерөнхийлөн төвлөрүүлэн шууд "
+    "хариуцдаг удирддаг"
 ).split()
 MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
 
@@ -50,12 +55,16 @@ _CYRILLIC_WORD = re.compile(r"[Ѐ-ӿ]+")
 
 def latin_key(word: str) -> str:
     """A rough spelling key: the same for "tusuv", "tosov", "tөсөв" -> "tusuv" and "төсөв"."""
+    return re.sub(r"(.)\1+", r"\1", _spelling(word))
+
+
+def _spelling(word: str) -> str:
+    """latin_key before doubled letters are collapsed."""
     key = word.casefold()
     for spelling, same in (("kh", "h"), ("x", "h"), ("w", "v"), ("ts", "c"), ("zh", "j"), ("ö", "o"),
                            ("ü", "u"), ("q", "o")):
         key = key.replace(spelling, same)
-    key = key.replace("o", "u").replace("y", "i")
-    return re.sub(r"(.)\1+", r"\1", key)
+    return key.replace("o", "u").replace("y", "i")
 
 
 def _romanize(cyrillic: str) -> str:
@@ -97,7 +106,60 @@ class Vocabulary:
                 distance = _distance(key, other, allowed)
                 if distance <= allowed:  # closest first, then the most frequent word
                     scored.append((distance, -self._best[other][0], other))
-        return self._best[min(scored)[2]][1] if scored else None
+        if not scored:
+            return None
+        nearest = min(scored)[2]
+        word = self._best[nearest][1]
+        common = len(os.path.commonprefix([key, nearest]))
+        if common >= 4 and common >= len(nearest) - 2 and len(key) > common:  # same stem, another ending
+            return _keep_ending(word, latin_word) or word
+        return word
+
+
+_BACK_VOWELS = "аоуяёюы"
+_FRONT_VOWELS = "эөүе"
+_ALL_VOWELS = _BACK_VOWELS + _FRONT_VOWELS + "иАОУЯЁЮЫЭӨҮЕИ"
+
+
+def _keep_ending(word: str, latin_word: str) -> str | None:
+    """The vocabulary `word`'s stem followed by the end of `latin_word` spelled letter by letter, so
+    that the result reads like `latin_word` ("зарцуула" + "гч" for "zartsuulagch"). Of the stems and
+    endings that fit, the one with as many letters as were typed comes first (doubled letters collapse
+    in the key: "музейн" + "үүд", not + "үд"; "авагчи" + "д", not "авагчий" + "д"), then the longest stem.
+    The ending follows the stem's vowels: "ii" is "ы" and "u" is "у" after a back vowel ("театр" +
+    "уудын"), "ий" and "ү" after a front one ("төлбөр" + "үүд")."""
+    key, spelled, typed = latin_key(latin_word), _letters(latin_word), _spelling(latin_word)
+    best: tuple[tuple[bool, int, int, int], str] | None = None
+    for stem in range(len(word), 0, -1):
+        if word[stem - 1] in _ALL_VOWELS:
+            continue  # a stem ends in a consonant: "төсвөө" + "д" would be wrong for "tusvuud"
+        vowels = [letter for letter in word[:stem].casefold() if letter in _BACK_VOWELS + _FRONT_VOWELS]
+        for start in range(len(spelled) + 1):
+            candidate = word[:stem] + _harmonize(spelled[start:], vowels[-1] if vowels else "")
+            if latin_key(_romanize(candidate)) != key:
+                continue
+            # "ы" is typed "ii", so it counts as two letters here.
+            spelled_back = _spelling(_romanize(candidate.replace("ы", "ыы")))
+            score = (spelled_back != typed, abs(len(spelled_back) - len(typed)), -stem, abs(start - stem))
+            if best is None or score < best[0]:
+                best = (score, candidate)
+    return best[1] if best else None
+
+
+def _harmonize(ending: str, vowel: str) -> str:
+    """Vowels of a letter-by-letter ending after a stem whose last vowel is `vowel`: Latin "u" and "o"
+    are both ө or о after ө / о ("төсв" + "өөс", "өөр"), ү / у after other front / back vowels; the
+    plural "ууд" stays ү / у ("төлбөр" + "үүд"); "ii" is "ы" after a back vowel ("театр" + "уудын")."""
+    front = vowel in _FRONT_VOWELS
+    if vowel in "өо":
+        rounded = "ө" if front else "о"
+        parts = ending.split("ууд")
+        ending = ("үүд" if front else "ууд").join(part.replace("у", rounded).replace("о", rounded) for part in parts)
+    elif front:
+        ending = ending.replace("у", "ү").replace("о", "ө")
+    if vowel and not front:
+        ending = ending.replace("ий", "ы")
+    return ending
 
 
 def _distance(a: str, b: str, limit: int) -> int:

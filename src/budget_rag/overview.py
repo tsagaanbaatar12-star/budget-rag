@@ -1,16 +1,20 @@
 """Figures for the web app's Overview tab: fixed SQL over the index, no LLM.
 
-Each function returns a Table: rows for st.dataframe, notes (caveats shown under the table) and
-sources (Markdown links). The same rules as the chat answers apply:
+Each function returns a Table: rows for st.dataframe, notes (caveats shown under the table), sources
+(Markdown links) and, where the full picture needs many technical columns, `details` (a second table
+shown folded under the first). The same rules as the chat answers apply:
 - amounts are summed as published; rows that may be wrong or may not be spending are counted and named
-  in their own columns, with the total without them next to the published one (owner, 2026-12-09/10);
+  (owner, 2026-12-09/10). For citizens the first table gives the total without the amounts that may be
+  wrong (impossible amounts would make the headline read "20.5 quadrillion"), says so under the table,
+  and the published total stays in `details` (owner, 2026-12-10);
 - different statuses of the budget (анх баталсан / тодотгосон / төсөл / хязгаар) are separate rows;
 - repeated payments count once (duplicate_of IS NULL), non-spending payments are left out and listed.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from .completeness import doubtful_amounts
@@ -22,10 +26,16 @@ FORM_1116_NOTE = ("Зөвхөн Шилэн дансанд маягт 1116-аар
                   "дээш төлбөрийг заавал тайлагнадаг тул байгууллагын бүх зарлага биш.")
 # The budget's statuses in the order they happen (the ceiling comes before the law).
 STATUS_ORDER = ("төсвийн хязгаар", "анх баталсан хууль", "тодотголын төсөл", "тодотгосон хууль")
-STATUS_NOTES = {
-    "төсвийн хязгаар": "хязгаар, батлагдсан төсөв биш",
-    "тодотголын төсөл": "УИХ-д өргөн мэдүүлсэн төсөл, батлагдсан хууль биш",
+STATUS_LABELS = {
+    "төсвийн хязгаар": "Төсвийн хязгаар (батлагдсан төсөв биш)",
+    "анх баталсан хууль": "Анх баталсан хууль",
+    "тодотголын төсөл": "Тодотголын төсөл (батлагдаагүй)",
+    "тодотгосон хууль": "Тодотгосон хууль",
 }
+LAW_STATUSES = ("тодотгосон хууль", "анх баталсан хууль")  # the newest law that exists is in force
+IN_FORCE = " — одоо хүчинтэй"
+NON_SPENDING_SHORT = {"balance_return": "Үлдэгдэл буцаалт", "own_transfer": "Данс хоорондын шилжүүлэг",
+                      "revenue_transfer": "Орлого төвлөрүүлэлт"}
 
 
 @dataclass
@@ -33,6 +43,16 @@ class Table:
     rows: list[dict[str, object]]
     notes: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
+    details: Table | None = None  # shown folded, under its title
+    title: str = ""
+
+
+@dataclass
+class Figure:
+    """One headline number at the top of the Overview tab."""
+    label: str
+    value: str
+    note: str
 
 
 def million(value_100th_mnt: int) -> float:
@@ -40,14 +60,22 @@ def million(value_100th_mnt: int) -> float:
     return round(value_100th_mnt / 100 / 1_000_000, 1)
 
 
+def billion(value_100th_mnt: int) -> float:
+    """Hundredths of a tögrög -> billion tögrög, rounded to 0.1 (only for display)."""
+    return round(value_100th_mnt / 100 / 1_000_000_000, 1)
+
+
+def billion_text(value_100th_mnt: int) -> str:
+    return f"{billion(value_100th_mnt):,.1f} тэрбум ₮"
+
+
 def years(connection: sqlite3.Connection) -> list[int]:
     return [int(row[0]) for row in connection.execute(
         "SELECT DISTINCT substr(report_month, 1, 4) FROM transactions ORDER BY 1 DESC")]
 
 
-def ministry_budget(connection: sqlite3.Connection, year: int) -> Table:
-    """The ministry's budget (the minister as budget governor) in every status, plus its share of the
-    state budget where the law gives both figures."""
+def _budget(connection: sqlite3.Connection, year: int) -> tuple[dict[str, dict[str, sqlite3.Row]], dict]:
+    """The ministry's budget facts per status and measure, and (ministry, state total) per status."""
     facts: dict[str, dict[str, sqlite3.Row]] = defaultdict(dict)
     for row in connection.execute(
         "SELECT status, measure, amount_100th_mnt, as_of, source_url FROM budget_facts "
@@ -63,30 +91,46 @@ def ministry_budget(connection: sqlite3.Connection, year: int) -> Table:
         (year, MINISTER),
     ):
         shares[status] = (ministry, total)
+    return facts, shares
+
+
+def _total(measures: dict[str, sqlite3.Row]) -> sqlite3.Row | None:
+    return measures.get("нийт зардал") or measures.get("нийт")
+
+
+def _in_force(facts: dict[str, dict[str, sqlite3.Row]]) -> str | None:
+    return next((status for status in LAW_STATUSES if _total(facts.get(status, {}))), None)
+
+
+def ministry_budget(connection: sqlite3.Connection, year: int) -> Table:
+    """The ministry's budget (the minister as budget governor) in every status, plus its share of the
+    state budget where the law gives both figures."""
+    facts, shares = _budget(connection, year)
+    in_force = _in_force(facts)
     rows, sources = [], []
     for status in sorted(facts, key=lambda s: STATUS_ORDER.index(s) if s in STATUS_ORDER else len(STATUS_ORDER)):
         measures = facts[status]
-        total = measures.get("нийт зардал") or measures.get("нийт")
+        total = _total(measures)
 
         def amount(measure: str) -> float | None:
-            return million(measures[measure]["amount_100th_mnt"]) if measure in measures else None
+            return billion(measures[measure]["amount_100th_mnt"]) if measure in measures else None
 
         share = shares.get(status)
         rows.append({
-            "Төлөв": status,
+            "Төлөв": STATUS_LABELS.get(status, status) + (IN_FORCE if status == in_force else ""),
             "Огноо": total["as_of"] if total else "",
-            "Нийт зардал (сая ₮)": million(total["amount_100th_mnt"]) if total else None,
-            "Урсгал зардал": amount("урсгал зардал"),
-            "Хөрөнгө оруулалт": amount("хөрөнгө оруулалтын зардал"),
+            "Нийт (тэрбум ₮)": billion(total["amount_100th_mnt"]) if total else None,
+            "Урсгал (тэрбум ₮)": amount("урсгал зардал"),
+            "Хөрөнгө оруулалт (тэрбум ₮)": amount("хөрөнгө оруулалтын зардал"),
             "Улсын төсөвт эзлэх хувь": f"{share[0] / share[1] * 100:.2f}%" if share else "",
-            "Тайлбар": STATUS_NOTES.get(status, ""),
         })
         if total:
             sources.append(f"[{status} ({total['as_of']})]({total['source_url']})")
     notes = []
     if rows:
         notes.append("Төсвийн ерөнхийлөн захирагчийн (сайдын) нэгтгэсэн багц: яамны төв аппарат болон харьяа "
-                     "байгууллагууд орно. Төлөв бүрийг тусад нь харуулав, нэгтгээгүй.")
+                     "байгууллагууд орно. Төлөв бүрийг тусад нь харуулав, нэгтгээгүй. Тэрбум төгрөгөөр, "
+                     "0.1 хүртэл тоймлов; сая төгрөгөөр нь эх сурвалжид.")
     if shares:
         notes.append("Эзлэх хувь = яамны дүн (хуулийн 6.1-р зүйл) / улсын төсвийн нийт зарлага (7-р зүйл).")
     return Table(rows, notes, sources)
@@ -134,6 +178,10 @@ class _Sums:
         if row["internal_transfer"] and kind != "doubtful":
             self.internal += amount
 
+    @property
+    def without_doubtful(self) -> int:
+        return self.total - self.parts["doubtful"]
+
     def columns(self) -> dict[str, object]:
         return {
             "Гүйлгээ": self.rows,
@@ -153,7 +201,9 @@ _PART_NOTES = (
 )
 
 
-def payments_by_year(connection: sqlite3.Connection) -> Table:
+def _by_year(connection: sqlite3.Connection) -> tuple[dict[str, _Sums], dict[str, set[int]], dict[str, str]]:
+    """Sums and payers per year, and the newest month reported in any way (an "empty" month or a
+    balance return also counts)."""
     doubtful = doubtful_amounts(connection)
     sums: dict[str, _Sums] = defaultdict(_Sums)
     payers: dict[str, set[int]] = defaultdict(set)
@@ -161,23 +211,75 @@ def payments_by_year(connection: sqlite3.Connection) -> Table:
         year = row["report_month"][:4]
         sums[year].add(row, _kind(row, doubtful))
         payers[year].add(int(row["org_id"]))
-    # The newest month reported in any way (an "empty" month or a balance return also counts).
     last_month = dict(connection.execute(
         "SELECT substr(report_month, 1, 4), MAX(report_month) FROM (SELECT report_month FROM transactions "
         "UNION SELECT report_month FROM report_months WHERE status IN ('submitted', 'empty')) GROUP BY 1"))
-    rows = [{"Он": year, "Сүүлийн тайлан": last_month[year], "Төлсөн байгууллага": len(payers[year]),
-             **sums[year].columns(), "Үүнээс багц доторх шилжүүлэг": million(sums[year].internal)}
-            for year in sorted(sums, reverse=True)]
-    notes = [FORM_1116_NOTE,
-             "Давхардсан байж болзошгүй мөрийг нэг удаа тоолсон; үлдэгдэл буцаалт, данс хоорондын шилжүүлэг, "
-             "орлого төвлөрүүлэлтийг хассан (доорх «Зарлага биш гүйлгээ» хүснэгт).",
-             *_PART_NOTES,
-             "«Багц доторх шилжүүлэг»: яамны багцын нэг байгууллага нөгөөдөө шилжүүлсэн мөнгө (алдаатай байж "
-             "болзошгүй дүнгээс бусад); хүлээн авагч нь түүнийгээ дахин зарцуулбал давхар тоологдоно."]
-    partial = [f"{row['Он']} ({row['Сүүлийн тайлан']} хүртэл)" for row in rows if not row["Сүүлийн тайлан"].endswith("-12")]
-    if partial:
-        notes.append("Бүтэн биш он: " + ", ".join(partial) + ".")
-    return Table(rows, notes, [SHILENDANS])
+    return sums, payers, last_month
+
+
+def payments_by_year(connection: sqlite3.Connection) -> Table:
+    """Per year: the reported payments without the amounts that may be wrong (first table), and the
+    published total with every part that may be wrong or may not be spending (details)."""
+    sums, payers, last_month = _by_year(connection)
+    ordered = sorted(sums, reverse=True)
+    rows = []
+    for year in ordered:
+        last = last_month[year]
+        rows.append({"Он": year,
+                     "Хугацаа": f"1–{int(last[5:])} сар" + ("" if last.endswith("-12") else " (бүтэн биш)"),
+                     "Тайлагнасан төлбөр (тэрбум ₮)": billion(sums[year].without_doubtful),
+                     "Гүйлгээ": sums[year].rows,
+                     "Төлсөн байгууллага": len(payers[year])})
+    notes = ["Шилэн дансанд маягт 1116-аар тайлагнасан төлбөр. Цалин болон 5 сая төгрөгөөс бага төлбөр "
+             "ороогүй тул байгууллагуудын бүх зардал биш."]
+    doubtful = [f"{year} онд {billion_text(sums[year].parts['doubtful'])}" for year in ordered
+                if sums[year].parts["doubtful"]]
+    if doubtful:
+        notes.append("Шилэн дансанд алдаатай байж болзошгүй дүн нийтлэгдсэн тул энд хассан: " + ", ".join(doubtful)
+                     + " (боломжгүй их дүн, эсвэл төлсөн байгууллагын жилийн төсвөөс их төлбөр). Нийтэлснээр нь "
+                     "«Дэлгэрэнгүй» хэсэгт.")
+    if any(sums[year].parts["financing"] or sums[year].parts["loan"] for year in ordered):
+        notes.append("Дүнд хүлээн авсан санхүүжилт байж болзошгүй мөр (код 122005) болон эргэн төлөгдөх зээл "
+                     "нийтэлснээр нь орсон — хэмжээг нь «Дэлгэрэнгүй» хэсэгт.")
+    details = [{"Он": year, "Сүүлийн тайлан": last_month[year], "Төлсөн байгууллага": len(payers[year]),
+                **sums[year].columns(), "Үүнээс багц доторх шилжүүлэг": million(sums[year].internal)}
+               for year in ordered]
+    detail_notes = [FORM_1116_NOTE,
+                    "Давхардсан байж болзошгүй мөрийг нэг удаа тоолсон; үлдэгдэл буцаалт, данс хоорондын "
+                    "шилжүүлэг, орлого төвлөрүүлэлтийг хассан (доорх «Зарлага биш гүйлгээ»).",
+                    *_PART_NOTES,
+                    "«Багц доторх шилжүүлэг»: яамны багцын нэг байгууллага нөгөөдөө шилжүүлсэн мөнгө (алдаатай "
+                    "байж болзошгүй дүнгээс бусад); хүлээн авагч нь түүнийгээ дахин зарцуулбал давхар тоологдоно."]
+    return Table(rows, notes, [SHILENDANS],
+                 details=Table(details, detail_notes, title="Дэлгэрэнгүй: Шилэн дансанд нийтэлсэн дүн (сая ₮), "
+                               "алдаатай байж болзошгүй, код 122005, зээл"))
+
+
+def key_figures(connection: sqlite3.Connection, budget_year: int = 2026) -> list[Figure]:
+    """Headline numbers: the budget in force, its share of the state budget, and the newest full year of
+    reported payments (without the amounts that may be wrong)."""
+    figures = []
+    facts, shares = _budget(connection, budget_year)
+    in_force = _in_force(facts)
+    if in_force:
+        total = _total(facts[in_force])
+        others = [f"{status}: {billion_text(_total(facts[status])['amount_100th_mnt'])}"
+                  for status in LAW_STATUSES if status != in_force and _total(facts.get(status, {}))]
+        figures.append(Figure(f"Яамны {budget_year} оны төсөв", billion_text(total["amount_100th_mnt"]),
+                              "; ".join([f"{in_force}, {total['as_of']}", *others])))
+        if in_force in shares:
+            ministry, state = shares[in_force]
+            figures.append(Figure("Улсын төсөвт эзлэх хувь", f"{ministry / state * 100:.2f}%",
+                                  f"улсын төсвийн нийт {billion_text(state)}-өөс ({in_force})"))
+    sums, _, last_month = _by_year(connection)
+    full = [year for year in sorted(sums, reverse=True) if last_month[year].endswith("-12")]
+    if full:
+        year = full[0]
+        note = "Шилэн данс, маягт 1116: цалин болон 5 саяас бага төлбөр ороогүй"
+        if sums[year].parts["doubtful"]:
+            note += "; алдаатай байж болзошгүй дүнг хассан"
+        figures.append(Figure(f"{year} онд тайлагнасан төлбөр", billion_text(sums[year].without_doubtful), note))
+    return figures
 
 
 def payments_by_payer(connection: sqlite3.Connection, year: int) -> Table:
@@ -196,22 +298,102 @@ def payments_by_payer(connection: sqlite3.Connection, year: int) -> Table:
     return Table(rows, notes, [SHILENDANS])
 
 
+_SIX_DIGITS = re.compile(r"\d{6}")
+_NOT_A_NAME = re.compile(r"[\d\s/.,-]*")
+
+
+def econ_key(code: str | None, name: str | None) -> str:
+    """The 6-digit economic code of a payment. Shilendans sometimes has it in the name column
+    (code '70702', name '210801') or at the end of an account path ('71702/80101/0000/210801')."""
+    code, name = (code or "").strip(), (name or "").strip()
+    if _SIX_DIGITS.fullmatch(code):
+        return code
+    if _SIX_DIGITS.fullmatch(name):
+        return name
+    tail = code.rsplit("/", 1)[-1]
+    if "/" in code and _SIX_DIGITS.fullmatch(tail):
+        return tail
+    return code
+
+
+# Shilendans' short forms in economic code names. The full form is the same code's name in form 1590
+# (210801 "…АҮТХураамж" = "…ажил үйлчилгээний төлбөр хураамж", 213205 "тэт, урам", 213209 "шаг урам").
+_ABBREVIATIONS = (
+    ("АҮТХураамж", "ажил үйлчилгээний төлбөр хураамж"),
+    ("АҮТХ", "ажил үйлчилгээний төлбөр хураамж"),
+    ("тэт, урам", "тэтгэмж, урамшуулал"),
+    ("шаг урам", "шагнал урамшуулал"),
+    ("буц-т", "буцаалт"),
+)
+
+
+CUT_LENGTH = 29  # form 1116 names are cut at 30 letters, sometimes at 29 after a trailing space
+
+
+def _name_counts(pairs) -> dict[str, Counter]:
+    counts: dict[str, Counter] = defaultdict(Counter)
+    for code, name in pairs:
+        name = (name or "").strip()
+        if not _NOT_A_NAME.fullmatch(name):
+            counts[code][name] += 1
+    return counts
+
+
+def readable_name(name: str, variants: Counter) -> str:
+    """A name cut off in the middle of a word ("…бусад зарда", "…үзүүлэх дэмжлэ") is completed from a
+    longer spelling of the same code; Shilendans' short forms are written out. Only long names are
+    completed: Shilendans cuts names at 30 letters, and a short name ("Түрээс") is a whole word."""
+    longer = [(count, variant) for variant, count in variants.items()
+              if len(name) >= CUT_LENGTH and len(variant) > len(name) and variant.startswith(name)
+              and variant[len(name)].isalpha()]
+    if longer:
+        name = max(longer)[1]
+    for short, full in _ABBREVIATIONS:
+        name = name.replace(short, full)
+    return name
+
+
+def econ_names(connection: sqlite3.Connection) -> dict[str, str]:
+    """A name per economic code: the most frequent one in form 1590's detail lines (full, official
+    wording), else the most frequent one in the payments (often cut short, e.g. "…бусад зарда"),
+    completed and with short forms written out (readable_name)."""
+    published = _name_counts((econ_key(code, name), name) for code, name in
+                             connection.execute("SELECT econ_code, econ_name FROM transactions"))
+    official = _name_counts(connection.execute(
+        "SELECT econ_code, econ_name FROM budget_execution WHERE is_detail = 1"))
+    names = {}
+    for code in set(published) | set(official):
+        chosen = (official.get(code) or published[code]).most_common(1)[0][0]
+        names[code] = readable_name(chosen, official.get(code, Counter()) + published.get(code, Counter()))
+    return names
+
+
 def payments_by_category(connection: sqlite3.Connection, year: int, top: int = 15) -> Table:
     """Spending by economic classification code (what the money was for)."""
     doubtful = doubtful_amounts(connection)
+    names = econ_names(connection)
     sums: dict[str, _Sums] = defaultdict(_Sums)
-    names: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for row in _spending(connection, year):
-        code = row["econ_code"] or ""
-        sums[code].add(row, _kind(row, doubtful))
-        names[code][row["econ_name"] or ""] += 1
+        sums[econ_key(row["econ_code"], row["econ_name"])].add(row, _kind(row, doubtful))
     ordered = sorted(sums, key=lambda code: sums[code].total, reverse=True)
-    rows = []
+    rows, seen = [], set()
     for code in ordered[:top]:
-        name = max(names[code], key=names[code].get) if names[code] else ""
-        rows.append({"Ангиллын код": code or "(бичээгүй)", "Зориулалт": name or "(бичээгүй)", **sums[code].columns()})
-    notes = [FORM_1116_NOTE, "Эдийн засгийн ангиллын кодоор (мөнгийг юунд зарцуулсан); нэг код олон нэртэй "
-             "бичигдсэн бол хамгийн олон давтагдсан нэрийг харуулав."]
+        if not code:  # rows without a code carry many different names; none of them names the group
+            name = "(код бичээгүй)"
+        else:
+            # 5-digit codes such as 71701 are not economic codes; the name column holds another number
+            name = names.get(code) or f"Эдийн засгийн ангилал бичээгүй ({code} гэж бичсэн)"
+        if name in seen:  # two codes under one name would become one bar in the chart
+            name = f"{name} ({code})"
+        seen.add(name)
+        rows.append({"Ангиллын код": code or "(бичээгүй)", "Зориулалт": name, **sums[code].columns()})
+    notes = [FORM_1116_NOTE,
+             "Эдийн засгийн ангиллын 6 оронтой кодоор (мөнгийг юунд зарцуулсан). Шилэн дансанд код заримдаа нэрийн "
+             "баганад бичигдсэн тул тэдгээрийг кодоор нь нэгтгэв. Нэр нь маягт 1590-ийн (төсвийн гүйцэтгэл) нэр, "
+             "байхгүй бол төлбөрт хамгийн олон бичигдсэн нэр."]
+    if any("нэр данс зөрүү" in str(row["Зориулалт"]).lower() for row in rows):
+        notes.append("«Нэр данс зөрүү»: хүлээн авагчийн нэр, данс зөрсөн гүйлгээ — илгээгчид буцаасан эсвэл зөв "
+                     "дансанд шилжүүлсэн мөнгө байж болзошгүй; Шилэн дансанд нийтэлснээр нь зарлагад тоолов.")
     if len(ordered) > top:
         notes.append(f"Эхний {top} ангиллыг харуулав (нийт {len(ordered)}).")
     return Table(rows, notes, [SHILENDANS])
@@ -221,7 +403,7 @@ REPORT_STATUS_LABELS = {
     "submitted": "Тайлан ирүүлсэн",
     "empty": "«5 саяас дээш төлбөр байхгүй» гэж ирүүлсэн",
     "missing": "Тайлан ирүүлээгүй",
-    "no_form": "Маягт 1116 огт нийтлээгүй",
+    "no_form": "Төлбөрийн тайлан (маягт 1116) огт нийтлээгүй",
 }
 
 
@@ -229,7 +411,7 @@ def report_status(connection: sqlite3.Connection, year: int) -> Table:
     """How many organization-months were reported, and which organizations have gaps."""
     counts = dict(connection.execute(
         "SELECT status, COUNT(*) FROM report_months WHERE report_month LIKE ? GROUP BY status", (f"{year}-%",)))
-    rows = [{"Төлөв": label, "Байгууллага-сар": counts.get(status, 0)} for status, label in REPORT_STATUS_LABELS.items()]
+    rows = [{"Төлөв": label, "Сарын тайлан": counts.get(status, 0)} for status, label in REPORT_STATUS_LABELS.items()]
     gaps: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
     for name, month, status in connection.execute(
         "SELECT COALESCE(o.org_name, r.org_id), r.report_month, r.status FROM report_months r "
@@ -237,22 +419,40 @@ def report_status(connection: sqlite3.Connection, year: int) -> Table:
         "WHERE r.report_month LIKE ? AND r.status IN ('missing', 'no_form') ORDER BY 1, 2", (f"{year}-%",)
     ):
         gaps[str(name)][status].append(month[5:])
-    notes = [f"{REPORT_STATUS_LABELS['missing']}: " + "; ".join(
-        f"{name} ({', '.join(months['missing'])}-р сар)" for name, months in gaps.items() if months["missing"])]
+    notes = ["Нэг байгууллагын нэг сарын тайлан = 1."]
+    missing = [f"{name} ({', '.join(months['missing'])}-р сар)" for name, months in gaps.items() if months["missing"]]
+    if missing:
+        notes.append(f"{REPORT_STATUS_LABELS['missing']}: " + "; ".join(missing))
     no_form = [name for name, months in gaps.items() if months["no_form"]]
     if no_form:
         notes.append(f"{REPORT_STATUS_LABELS['no_form']}: " + "; ".join(no_form) + ".")
-    if not any(months["missing"] for months in gaps.values()):
-        notes = notes[1:]
     return Table(rows, notes, [SHILENDANS])
 
 
+def _explanation(kind: str) -> str:
+    """The part in brackets of NON_SPENDING_LABELS: what the kind means."""
+    match = re.search(r"\((.*)\)$", NON_SPENDING_LABELS.get(kind, ""))
+    return match.group(1) if match else ""
+
+
 def non_spending(connection: sqlite3.Connection, year: int) -> Table:
-    """Balance returns, own-account transfers and revenue transfers: not counted as spending."""
-    rows = [{"Төрөл": NON_SPENDING_LABELS.get(kind, kind), "Байгууллага": name, "Гүйлгээ": n,
-             "Дүн (сая ₮)": million(total)}
-            for kind, name, n, total in connection.execute(
-                "SELECT non_spending, org_name, COUNT(*), SUM(amount_100th_mnt) FROM transactions "
-                "WHERE non_spending != '' AND duplicate_of IS NULL AND report_month LIKE ? "
-                "GROUP BY non_spending, org_name ORDER BY non_spending, SUM(amount_100th_mnt) DESC", (f"{year}-%",))]
-    return Table(rows, ["Эдгээр нь зарлага биш тул дээрх нийлбэрт ороогүй."], [SHILENDANS])
+    """Balance returns, own-account transfers and revenue transfers: not counted as spending.
+    One row per kind; one row per kind and organization in `details`."""
+    detail_rows = connection.execute(
+        "SELECT non_spending, org_name, COUNT(*), SUM(amount_100th_mnt) FROM transactions "
+        "WHERE non_spending != '' AND duplicate_of IS NULL AND report_month LIKE ? "
+        "GROUP BY non_spending, org_name ORDER BY non_spending, SUM(amount_100th_mnt) DESC", (f"{year}-%",)
+    ).fetchall()
+    kinds: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0])  # organizations, payments, amount
+    for kind, _, n, total in detail_rows:
+        kinds[kind][0] += 1
+        kinds[kind][1] += n
+        kinds[kind][2] += total
+    rows = [{"Төрөл": NON_SPENDING_SHORT.get(kind, kind), "Байгууллага": orgs, "Гүйлгээ": n,
+             "Дүн (сая ₮)": million(total)} for kind, (orgs, n, total) in kinds.items()]
+    notes = ["Эдгээр нь зарлага биш тул дээрх нийлбэрт ороогүй."]
+    notes += [f"«{NON_SPENDING_SHORT.get(kind, kind)}»: {_explanation(kind)}." for kind in kinds if _explanation(kind)]
+    details = Table([{"Төрөл": NON_SPENDING_SHORT.get(kind, kind), "Байгууллага": name, "Гүйлгээ": n,
+                      "Дүн (сая ₮)": million(total)} for kind, name, n, total in detail_rows],
+                    title="Байгууллага бүрээр")
+    return Table(rows, notes, [SHILENDANS], details=details if detail_rows else None)

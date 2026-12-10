@@ -247,6 +247,11 @@ def test_payment_larger_than_the_whole_yearly_budget_is_named_and_kept_out_of_th
     [note] = [c for c in result.caveats if c.startswith("⚠ Дүн алдаатай бичигдсэн байж болзошгүй")]
     assert "96,196,160,600.00" in note and "тэр оны бүх төсөв 2,220.0 сая ₮-аас их" in note
     assert "сэжиг" not in note + result.text
+    # The short answer (web app): the same two figures, rounded, in two lines (owner, 2026-12-10).
+    assert result.summary.splitlines()[:2] == [
+        "2023 оны Шилэн дансны 2 гүйлгээний нийлбэр нь 96.2 тэрбум төгрөг байна.",
+        "⚠ Үүнд дүн нь алдаатай байж болзошгүй 1 гүйлгээ Шилэн дансанд нийтэлснээр нь орсон; тэдгээрийг хасвал "
+        "нийт дүн 20.0 сая төгрөг."]
 
 
 

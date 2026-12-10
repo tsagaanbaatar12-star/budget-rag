@@ -47,6 +47,22 @@ def mentions_ministry(question: str) -> bool:
     return bool(_MINISTRY.search(question))
 
 
+# "Яамны төсвийг хэн захиран зарцуулдаг вэ?": who manages the budget by law. Answered from the Budget
+# Law's roles and the state budget law's article 6.1, not with the budget's amount alone. "Хэнд" (to whom)
+# asks for recipients; "хамгийн" / "хэд" ask for rankings and amounts; another ministry is not ours.
+_GOVERNOR = re.compile(r"захиран\s+зарцуул|захирагч|захирдаг|зарцуулдаг|хариуцдаг|удирддаг", re.IGNORECASE)
+_WHO = re.compile(r"(?<!\w)хэн(?!\w)|ямар\s+(?:албан|байгууллага|хүн)|аль\s+(?:албан|байгууллага)", re.IGNORECASE)
+_OTHER_BODY = re.compile(r"яам|сайд|газар|хороо|агентлаг", re.IGNORECASE)
+
+
+def is_governor_question(question: str) -> bool:
+    if not (_GOVERNOR.search(question) and _WHO.search(question)):
+        return False
+    if _EXPLANATION.search(question) or re.search(r"хамгийн|хэд", question, re.IGNORECASE):
+        return False
+    return mentions_ministry(question) or not _OTHER_BODY.search(question)
+
+
 # Revenue of a tax type ("НӨАТ-аас хэд орсон", "роялтийн орлого"): answered with the national revenue by type.
 # "төлбөр" in "нөөц ашигласны төлбөр" must not send it to the payment table.
 _TAX_REVENUE = re.compile(
@@ -67,6 +83,8 @@ class Route:
 
 def route_question(question: str) -> Route:
     """Route known numeric domains to fixed SQL templates; never accept SQL from the model."""
+    if is_governor_question(question):
+        return Route("sql", dataset="governor", reason="Хуулиар төсвийг хэн захиран зарцуулдгийг харуулна.")
     received_ranking = bool(_RANKING.search(question) and _RECEIVED_MONEY.search(question))
     ministry = mentions_ministry(question)
     tax_revenue = bool(_TAX_REVENUE.search(question)) and not ministry
@@ -108,5 +126,5 @@ def route_question(question: str) -> Route:
     if dataset != "transactions" and re.search(no_template, question, re.I):
         return Route("unsupported_sql", reason="Дундаж/эрэмбийн энэ асуултад тохирох бүрэн бүтэцтэй хүснэгт алга.")
     if explanation or (document_scope and not aggregate):
-        return Route("mixed", dataset=dataset, reason="Тоог SQL-ээр, тайлбарыг баримтын хайлтаар хариулна.")
-    return Route("sql", dataset=dataset, reason="Тоон хариуг урьдчилан тодорхойлсон SQL асуулгаар тооцно.")
+        return Route("mixed", dataset=dataset, reason="Тоог тогтмол тооцоогоор, тайлбарыг баримтын хайлтаар хариулна.")
+    return Route("sql", dataset=dataset, reason="Тоон хариуг урьдчилан тодорхойлсон тооцоогоор гаргана.")

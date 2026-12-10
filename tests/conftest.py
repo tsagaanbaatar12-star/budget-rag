@@ -25,7 +25,7 @@ MINISTRY = {"org_id": 4076, "org_name": "Соёл, спорт, аялал жуу
 
 def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_no: str = "1",
        org_id: int | str = "", econ_code: str = "", account: str = "", description: str = "test",
-       date_blank: bool = False) -> dict[str, str]:
+       date_blank: bool = False, econ_name: str = "") -> dict[str, str]:
     """One fake transaction row with sensible defaults."""
     return {
         "report_month": month,
@@ -41,7 +41,7 @@ def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_
         "org_id": str(org_id),  # "" = the old single-organization files (the ministry)
         "org_name": "",
         "econ_code": econ_code,
-        "econ_name": "",
+        "econ_name": econ_name,
         "payer_account": account,
         "date_blank": "true" if date_blank else "false",
     }

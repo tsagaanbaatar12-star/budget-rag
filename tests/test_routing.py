@@ -33,6 +33,14 @@ from conftest import tx
         ("Улсын төсөв гэж юу вэ?", "rag", None),
         # Payments still win: a balance return to the state budget is a transaction.
         ("2025 онд улсын төсөвт хэдэн төгрөгийн үлдэгдэл төвлөрүүлсэн бэ?", "sql", "transactions"),
+        # Who manages the budget by law -> the governor answer, not the budget's amount alone.
+        # Regression (owner, 2026-12-10): answered with the 457,548.4M figure only.
+        ("Яамны төсвийг хэн захиран зарцуулдаг вэ?", "sql", "governor"),
+        ("Соёлын яамны нийт төсвийн захиран зарцуулагч хэн бэ", "sql", "governor"),
+        ("Төсвийг ямар байгууллага захиран зарцуулдаг вэ?", "sql", "governor"),
+        ("Сангийн яамны төсвийг хэн захирдаг вэ?", "rag", None),  # another ministry
+        ("Төсвийн ерөнхийлөн захирагч гэж юу вэ?", "rag", None),  # a term
+        ("Яам хэнд хамгийн их мөнгө зарцуулсан бэ?", "sql", "transactions"),  # recipients, not the governor
     ],
 )
 def test_route_question(question, kind, dataset):

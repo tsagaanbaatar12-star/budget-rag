@@ -206,3 +206,21 @@ def test_ministry_budget_names_the_bill_next_to_the_enacted_law(tmp_path, monkey
     result = answer_sql(connection, "budget", "2026 онд төсөв хэд вэ?")
     assert "тодотгосон хууль / нийт зардал: 457,548.4 сая төгрөг" in result.text
     assert any("өргөн мэдүүлсэн тодотголын төсөлд нийт зардал 456,810.9" in caveat for caveat in result.caveats)
+
+
+def test_who_manages_the_budget_names_the_minister_the_amount_by_law_and_the_heads_of_organizations(national):
+    question = "Яамны төсвийг хэн захиран зарцуулдаг вэ?"
+    assert route_question(question).dataset == "governor"
+    result = answer_sql(national(), "governor", question)
+    assert result.text.startswith(f"Хуулиар яамны төсвийг **{MINISTER}** захиран зарцуулна.")
+    assert "**төсвийн ерөнхийлөн захирагч** (ТЕЗ)" in result.text and "**төсвийн шууд захирагч** (ТШЗ)" in result.text
+    # the law in force first, the first-enacted law beside it
+    assert ("2026 онд сайдад 50.0 тэрбум төгрөг батлагдсан (тодотгосон хууль, 2026-10-16; анх баталсан хуулиар "
+            "60.0 тэрбум төгрөг).") in result.text
+    assert "legalinfo.mn/mn/detail/12254" in result.source_lines[0] and URL in result.source_lines[1]
+
+
+def test_who_manages_a_year_without_a_law_says_so(national):
+    result = answer_sql(national(), "governor", "2024 оны төсвийг хэн захиран зарцуулсан бэ?")
+    assert "2024 оны төсвийн хуулийн мэдээлэл одоогийн санд алга." in result.text
+    assert len(result.source_lines) == 1

@@ -67,9 +67,10 @@ CHUNK = RetrievedChunk("C1", "Яамны 2026 оны төсвийн танилц
 
 def test_rag_answer_says_the_llm_wrote_it(monkeypatch):
     monkeypatch.setattr(answer, "generate", lambda settings, prompt: "Тайлбар [E1].")
-    text = answer._format_rag("асуулт", [CHUNK], GEMINI, verbose=False)
-    assert text.startswith("Тайлбар [E1].\n\n(Энэ тайлбарыг gemini-3.5-flash-lite хиймэл оюун")
-    assert "[E1] Танилцуулга" in text
+    layers = answer._rag_layers("асуулт", [CHUNK], GEMINI, verbose=False)
+    assert layers.short.startswith("Тайлбар [E1].\n\n(Энэ тайлбарыг gemini-3.5-flash-lite хиймэл оюун")
+    assert layers.sources[0].startswith("[E1] Танилцуулга")
+    assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in layers.details  # the excerpt, folded
 
 
 def test_rag_answer_falls_back_to_the_evidence_when_the_llm_fails(monkeypatch):
@@ -77,9 +78,9 @@ def test_rag_answer_falls_back_to_the_evidence_when_the_llm_fails(monkeypatch):
         raise LlmError("HTTP 429: үнэгүй хэрэглээний хязгаар")
 
     monkeypatch.setattr(answer, "generate", fail)
-    text = answer._format_rag("асуулт", [CHUNK], GEMINI, verbose=False)
-    assert text.startswith("LLM үйлчилгээ ажилласангүй (HTTP 429")
-    assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in text
+    layers = answer._rag_layers("асуулт", [CHUNK], GEMINI, verbose=False)
+    assert layers.short.startswith("Хиймэл оюуны үйлчилгээ ажилласангүй (HTTP 429")
+    assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in layers.short
 
 
 def test_llm_check_names_the_models_this_key_can_use(monkeypatch, capsys):

@@ -98,8 +98,24 @@ def test_a_failing_gemini_falls_back_to_the_offline_conversion(monkeypatch):
 def test_the_answer_starts_with_how_the_question_was_understood(monkeypatch):
     monkeypatch.setattr(answer, "index_vocabulary", lambda connection: VOCABULARY)
     monkeypatch.setattr(answer, "_answer_with_data",
-                        lambda connection, settings, question, route, verbose: (f"ХАРИУ: {question}", route))
+                        lambda connection, settings, question, route, verbose, defined: (answer.Answer(f"ХАРИУ: {question}"), route))
     text, route = answer.answer_question(None, NONE, "Yamnii 2026 onii tusuv hed ve?")
     assert text == ("Таны асуултыг ингэж ойлголоо (латинаас кирилл рүү хөрвүүлэв): «Яамны 2026 оны төсөв хэд вэ?»."
                     "\n\nХАРИУ: Яамны 2026 оны төсөв хэд вэ?")
     assert (route.kind, route.dataset) == ("sql", "budget")
+
+
+def test_a_known_stem_keeps_the_typed_ending():
+    # Regression (owner, 2026-12-10): "zartsuulagch" became "зарцуулах", a word the index has.
+    vocabulary = Vocabulary(["Төсвийг захиран зарцуулах. Театрын тоглолт. Төлбөр төлсөн. Музейн үзмэр. Төсвөөс."])
+    assert vocabulary.find("zartsuulagch") == "зарцуулагч"
+    assert vocabulary.find("teatruudiin") == "театруудын"  # back vowels: "ы", "у"
+    assert vocabulary.find("tulburuud") == "төлбөрүүд"  # front vowels: "ү"
+    assert vocabulary.find("muzeinuud") == "музейнүүд"
+    assert vocabulary.find("tusvuus") == "төсвөөс"  # a known word stays as it is
+
+
+def test_the_owners_governor_question_is_understood():
+    conversion = to_cyrillic("Soyoliin yamnii niit tusuwiin zahiran zartsuulagch hen be", VOCABULARY)
+    assert conversion.text == "Соёлын яамны нийт төсвийн захиран зарцуулагч хэн бэ"
+    assert route_question(conversion.text).dataset == "governor"

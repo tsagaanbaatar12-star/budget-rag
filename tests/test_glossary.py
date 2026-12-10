@@ -1,6 +1,6 @@
 import pytest
 
-from budget_rag.glossary import GlossaryEntry, find_terms, format_entries, is_definition_question
+from budget_rag.glossary import GlossaryEntry, entry_layers, find_terms, is_definition_question
 
 
 def entry(term: str, row: int = 2) -> GlossaryEntry:
@@ -61,8 +61,8 @@ def test_is_definition_question(question, expected):
     assert is_definition_question(question) is expected
 
 
-def test_format_keeps_example_label_and_source_link():
-    text = format_entries([entry("үлдэгдэл", 4)])
-    assert "Жишээ (хийсвэр)" in text  # examples must never look like real figures
-    assert "https://legalinfo.mn/mn/detail/12254" in text
-    assert "мөр 4" in text
+def test_layers_keep_example_label_and_source_link():
+    short, details, sources = entry_layers([entry("үлдэгдэл", 4)])
+    assert short == "**үлдэгдэл** — үлдэгдэл тайлбар"
+    assert "Жишээ (хийсвэр)" in details  # examples must never look like real figures
+    assert "https://legalinfo.mn/mn/detail/12254" in sources[0] and "мөр 4" in sources[0]
