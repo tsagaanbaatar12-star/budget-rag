@@ -35,7 +35,8 @@ _RANKING = re.compile(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|ra
 _BUDGET = re.compile(r"төсөв|төсв|урсгал\s+зардал|батлагдсан\s+хуули", re.IGNORECASE)
 # Mongolia's state budget as a whole ("Монгол Улсын 2026 оны нийт төсөв", "улсын төсвийн орлого"), not the
 # ministry's. Answered from the budget law (national_budget), also for "who" questions without a number.
-_NATIONAL = re.compile(r"улсын\s+(?:\d{4}\s+оны\s+)?(?:нийт\s+|нэгдсэн\s+)?төс(?:ө|в)", re.IGNORECASE)
+# "Монголын төсөв нийтдээ хэд вэ?" is the state budget too (hard eval H11)
+_NATIONAL = re.compile(r"(?:улсын|монголын)\s+(?:\d{4}\s+оны\s+)?(?:нийт\s+|нэгдсэн\s+)?төс(?:ө|в)", re.IGNORECASE)
 _PROJECT = re.compile(r"төсл|УТ\s*\d", re.IGNORECASE)  # investment projects stay with the investment table
 # The ministry, its sectors or its organizations. The assistant is the ministry's: such a question is
 # answered about the ministry first ("Яам НӨАТ хэд төлсөн бэ?" asks for its payments, not Mongolia's VAT).
@@ -81,8 +82,27 @@ class Route:
     reason: str = ""
 
 
+# "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
+# A year or period word with a database word; "санд хэдэн төгрөг" (a fund) is not one.
+_COVERAGE = re.compile(
+    r"(?:хэдэн|ямар|аль)\s+(?:\w+\s+)?(?:жил|он)\w*\s+(?:\w+\s+){0,4}?"
+    r"(?:санд|сан(?!\w)|мэдээлэл|өгөгдөл|нийтэд|орсон|бий|(?:гүйлгээ|төсөв|төсв|тайлан|хууль)\w*\s+(?:байгаа|байна|бий))"
+    r"|(?:чиний|таны|танай|энэ|туслахын)\s+санд"
+    r"|санд\s+(?:\w+\s+){0,3}?(?:ямар|юу|аль|хэдэн)\s+(?:\w+\s+){0,2}?(?:мэдээлэл|өгөгдөл|баримт|жил|он|юм)"
+    r"|(?:ямар|юу)\s+(?:\w+\s+)?(?:мэдээлэл|өгөгдөл)\s+(?:\w+\s+)?(?:байгаа|байна|бий|орсон)"
+    r"|хамрах\s+хүрээ",
+    re.IGNORECASE)
+
+
+def is_coverage_question(question: str) -> bool:
+    """What years, sources and data the assistant has (answered from the tables themselves)."""
+    return bool(_COVERAGE.search(question))
+
+
 def route_question(question: str) -> Route:
     """Route known numeric domains to fixed SQL templates; never accept SQL from the model."""
+    if is_coverage_question(question):
+        return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
     if is_governor_question(question):
         return Route("sql", dataset="governor", reason="Хуулиар төсвийг хэн захиран зарцуулдгийг харуулна.")
     received_ranking = bool(_RANKING.search(question) and _RECEIVED_MONEY.search(question))

@@ -1,8 +1,11 @@
+import numpy as np
 import pandas as pd
 import pytest
 
 from budget_rag.anomaly import (
+    CEILING_FEATURES,
     FEATURES,
+    ceiling_list,
     INJECTION_TYPES,
     build_features,
     evaluate,
@@ -72,6 +75,39 @@ def test_calendar_flags():
     assert f["is_month_end"].tolist() == [1, 0, 1, 0]
 
 
+RENT = [(f"2024-{m:02d}-05", 19_800_000, "Түрээслүүлэгч", "түрээс") for m in (2, 3, 4)]
+
+
+def test_just_below_a_procurement_ceiling_since_2024_but_not_a_regular_bill():
+    f = build_features(frame([
+        ("2024-05-10", 19_500_000, "A", "компьютер"),  # 2.5% below the 20M ceiling
+        ("2023-05-10", 19_500_000, "B", "компьютер"),  # before resolution No. 02 of 2024-01-03: no ceiling
+        ("2024-05-10", 21_000_000, "C", "тоног"),       # above the ceiling
+        ("2024-06-10", 95_000_000, "D", "тоног"),       # 5% below the 100M ceiling
+        *RENT,                                          # the same rent every month is a bill, not a purchase
+    ]))
+    assert f["near_ceiling"].tolist() == [1, 0, 0, 1, 0, 0, 0]
+    assert f.loc[3, "near_ceiling_mnt"] == 100_000_000
+    reason = reasons(f.iloc[0], f)
+    assert "Худалдан авалтын 20 сая ₮-ийн дээд хязгаараас 2.5%-иар доогуур" in " ".join(reason)
+
+
+def test_payments_each_under_a_ceiling_that_add_up_over_it_within_7_days():
+    f = build_features(frame([
+        ("2024-09-17", 16_030_000, "Аялал ХХК", "явган аялал"),  # the real case: 3 x 16.03M on 3 days
+        ("2024-09-18", 16_030_000, "Аялал ХХК", "явган аялал"),
+        ("2024-09-19", 16_030_000, "Аялал ХХК", "явган аялал"),
+        ("2024-10-01", 15_000_000, "Хэвлэл ХХК", "ном"),
+        ("2024-10-03", 3_000_000, "Хэвлэл ХХК", "ном"),          # 18M together: under the ceiling
+        ("2024-11-01", 15_000_000, "Тавилга ХХК", "ширээ"),
+        ("2024-11-20", 15_000_000, "Тавилга ХХК", "сандал"),     # 19 days apart
+    ]))
+    assert f["split_over_ceiling"].tolist() == [1, 1, 1, 0, 0, 0, 0]
+    text = " ".join(reasons(f.iloc[0], f))
+    assert "7 хоногийн дотор 3 төлбөр — тус бүр 20 сая ₮-өөс бага ч нийлээд 48.1 сая ₮" in text
+    assert "сэжиг" not in text and "зөрчил" not in text  # facts to check, never an accusation (rule 4)
+
+
 def test_huge_payment_is_ranked_first():
     rows = [(f"2025-{m:02d}-10", 10_000_000 + m * 1000, "A", "x") for m in range(1, 13)]
     rows += [(f"2025-{m:02d}-12", 8_000_000 + m * 1000, "B", "y") for m in range(1, 13)]
@@ -123,10 +159,12 @@ def test_mask_recipients_own_name_in_description():
 
 def test_inject_adds_20_labelled_rows():
     real = frame([(f"2025-{m:02d}-10", 1e7 * m, f"R{m % 4}", "x") for m in range(1, 13)] * 2)
-    data = inject_anomalies(real, per_type=5, seed=1)
+    data = inject_anomalies(real, seed=1)  # 5 kinds x 4
     fakes = data[data["is_injected"]]
     assert len(fakes) == 20
     assert sorted(fakes["injection_type"].unique()) == sorted(INJECTION_TYPES)
+    split = fakes[fakes["injection_type"] == "split_below_ceiling"]
+    assert split["amount_mnt"].between(18_000_000, 20_000_000).all()  # under the 20M ceiling, with a real one over it
     assert (real["amount_mnt"].values == data.loc[~data["is_injected"], "amount_mnt"].values).all()  # real rows unchanged
 
 
@@ -189,3 +227,24 @@ def test_rows_that_would_bias_the_model_are_left_out_with_a_reason(load_transact
                                                "bounced_or_mistaken", "non_spending", "doubtful_amount"])
     assert set(reasons.values()) <= set(EXCLUSION_REASONS)
     assert list(load_transactions_for_ml(connection)["amount_100th_mnt"]) == [20_000_000 * 100]
+
+
+def test_ceiling_signals_are_shown_but_not_given_to_the_model(load_transactions):
+    # Ablation (docs/ml_anomaly.md): in the model they marked ~1,600 real rows and pushed the planted fakes out.
+    assert not set(CEILING_FEATURES) & set(FEATURES)
+    rows = [tx("2024-09", "16030000.00", "Аялал ХХК", row_no=str(i), description="явган аялал") for i in (1, 2, 3)]
+    rows += [tx(f"2024-{m:02d}", f"{m * 1_000_000}.00", "Бусад ХХК", row_no="9") for m in range(1, 13)]
+    listed, counts = ceiling_list(load_transactions(rows), top=5)
+    assert counts["split_over_ceiling"] == 3 and counts["both"] == 0  # 16.03M is 20% below 20M: not "just below"
+    assert listed.empty
+
+
+def test_a_payment_far_above_its_payers_usual_one_is_measured_and_explained():
+    rows = [(f"2025-{m:02d}-10", 6e6, f"R{m}", "x") for m in range(1, 13)] + [("2025-06-12", 1.2e8, "Big", "x")]
+    features = build_features(frame(rows))
+    assert features["log_ratio_to_payer"].iloc[-1] == pytest.approx(np.log10(20))
+    assert (features["log_ratio_to_payer"].iloc[:-1] == 0).all()   # the usual payments are not larger
+    assert (features["log_ratio_to_category"] == 0).all()           # no economic code: nothing to compare
+    assert "Төлсөн байгууллагын ердийн (медиан) төлбөрөөс 20 дахин их" in reasons(features.iloc[-1], features)
+    small = build_features(frame(rows[:5] + rows[-1:]))             # under GROUP_MIN rows: no "usual" payment
+    assert (small["log_ratio_to_payer"] == 0).all()

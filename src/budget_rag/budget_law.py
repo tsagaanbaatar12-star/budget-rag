@@ -1,7 +1,9 @@
 """National figures from the State Budget Law page saved from legalinfo.mn.
 
 The page has two tabs we use: "Эрх зүйн акт" (the law in force, amendments included) and
-"Анхны эх" (the text as first enacted). Both hold the same articles:
+"Анхны эх" (the text as first enacted). Both hold the same articles. legalinfo does not serve
+"Анхны эх" for every law (the 2024 and 2025 laws have none, 2026-12-10): then only the law in force
+is read, and the first-enacted figures are simply absent (never guessed).
 
   3    revenue each budget governor (ТЕЗ) collects, with the collecting agencies
   4    balanced revenue (one figure)
@@ -31,6 +33,10 @@ from .config import DATA_ROOT
 LAWS_DIR = DATA_ROOT / "laws"
 # fiscal year -> (saved page, its address). Add a year by saving its legalinfo page here.
 BUDGET_LAWS = {
+    2024: (LAWS_DIR / "2024_tosviin_tuhai_huuli_legalinfo.html",
+           "https://legalinfo.mn/mn/detail?lawId=16960457247471"),
+    2025: (LAWS_DIR / "2025_tosviin_tuhai_huuli_legalinfo.html",
+           "https://legalinfo.mn/mn/detail?lawId=17333359498301"),
     2026: (LAWS_DIR / "2026_tosviin_tuhai_huuli_legalinfo.html",
            "https://legalinfo.mn/mn/detail?lawId=17434225418322"),
 }
@@ -65,13 +71,20 @@ def parse_law(path: Path, fiscal_year: int, url: str) -> list[LawRow]:
     """All rows of both versions (the in-force tab only when the law was amended)."""
     page = path.read_text(encoding="utf-8")
     rows: list[LawRow] = []
-    original = _paragraphs(_tab(page, "Анхны эх"))
-    rows += _version(original, fiscal_year, ORIGINAL, _enacted_on(original), url)
     in_force = _paragraphs(_tab(page, "Эрх зүйн акт"))
     amended_on = sorted("{}-{:0>2}-{:0>2}".format(*m) for m in _AMENDED_ON.findall("\n".join(in_force)))
+    if _has_tab(page, "Анхны эх"):
+        original = _paragraphs(_tab(page, "Анхны эх"))
+        rows += _version(original, fiscal_year, ORIGINAL, _enacted_on(original), url)
+    elif not amended_on:  # no "Анхны эх" tab, never amended: the in-force text is the original one
+        rows += _version(in_force, fiscal_year, ORIGINAL, _enacted_on(in_force), url)
     if amended_on:  # never amended -> the in-force text is the original one
         rows += _version(in_force, fiscal_year, AMENDED, amended_on[-1], url)
     return rows
+
+
+def _has_tab(page: str, label: str) -> bool:
+    return re.search(r'href="#([\w-]+)"[^>]*>\s*(?:<[^>]+>\s*)*' + label, page) is not None
 
 
 def _tab(page: str, label: str) -> str:

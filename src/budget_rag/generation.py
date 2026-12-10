@@ -138,6 +138,22 @@ def transliterate(settings: Settings, question: str) -> str:
     return "".join(part["text"] for part in parts if part.get("text") and not part.get("thought")).strip()
 
 
+def classify(settings: Settings, instructions: str, question: str) -> str:
+    """Gemini reads a question and returns JSON (interpretation.py checks it); never an answer or a number."""
+    if not settings.gemini_api_key:
+        raise LlmError("GEMINI_API_KEY байхгүй байна.")
+    payload = {
+        "systemInstruction": {"parts": [{"text": instructions}]},
+        "contents": [{"role": "user", "parts": [{"text": question}]}],
+        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 1024, "responseMimeType": "application/json"},
+    }
+    result = _http_json(f"{GEMINI_URL}/models/{settings.llm_model}:generateContent",
+                        {"x-goog-api-key": settings.gemini_api_key}, settings.timeout_seconds, payload)
+    candidates = result.get("candidates", [])
+    parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+    return "".join(part["text"] for part in parts if part.get("text") and not part.get("thought")).strip()
+
+
 def gemini_models(settings: Settings) -> list[str]:
     """Model codes this key may call with generateContent (for `llm-check`)."""
     if not settings.gemini_api_key:

@@ -119,3 +119,13 @@ def test_the_owners_governor_question_is_understood():
     conversion = to_cyrillic("Soyoliin yamnii niit tusuwiin zahiran zartsuulagch hen be", VOCABULARY)
     assert conversion.text == "Соёлын яамны нийт төсвийн захиран зарцуулагч хэн бэ"
     assert route_question(conversion.text).dataset == "governor"
+
+
+def test_words_spoken_to_the_assistant_are_not_snapped_to_a_document_word():
+    """2026-12-10: "chinii" became "цайны" (a tea house in the documents); "bga" became "бага"."""
+    vocabulary = Vocabulary(DOCUMENTS + ["Цайны газрын түрээс. Цайны газар."])
+    conversion = to_cyrillic("Soyoliin yamnii heden jiliin tusviig chinii sand niitedee baigaa ve", vocabulary)
+    assert "чиний санд" in conversion.text and "цайны" not in conversion.text
+    assert route_question(conversion.text).dataset == "coverage"
+    assert to_cyrillic("minii asuult", vocabulary).text == "миний асуулт"
+    assert to_cyrillic("hed jiliin medeelel bga ve", vocabulary).text == "хэд жилийн мэдээлэл байгаа вэ"

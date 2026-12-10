@@ -29,12 +29,26 @@ from .ingestion import is_financing_received
 from .months import missing_months_before
 from .shilendans import BLANK_RECIPIENT, MINISTRY_ID
 
+# 2026-12-10: log_ratio_to_payer replaced log_amount (still computed, used in the reasons). 88 organizations
+# differ hundreds of times in size; compared with its own payer a payment is unusual for that organization,
+# not just big. 20 runs, 5 kinds x 4 fakes: Isolation Forest 27.7% ± 7.0 -> 32.2% ± 5.6 (amount_x100 65% -> 86%,
+# the others unchanged). Adding the payer ratio next to log_amount: 27.5%; the category ratio as well: 22.0%;
+# the category ratio instead of the amount: 29.0% -- so the category ratio is a reason only.
 FEATURES = [
-    "log_amount",              # log10 of the amount: 5M and 50M differ by 1, not by 45M
+    "log_ratio_to_payer",      # log10(how many times LARGER than the paying organization's median payment)
     "log_ratio_to_recipient",  # log10(how many times LARGER than this recipient's other payments); 0 = not larger / no history
     "is_year_end",             # 1 if paid in November or December
     "is_month_end",            # 1 if paid in the last 5 days of the month
     "same_amount_repeats",     # other payments: same recipient, amount AND description, within 7 days
+]
+# Procurement-ceiling signals (CEO plan: "just below the tender threshold, split"). Computed for every row and
+# shown as reasons and as a list of their own (ceiling_list), but NOT given to the model: they mark 757 and 897
+# of 17,873 rows, so they fill the model's top ranks. Ablation 2026-12-10 (anomalies --evaluate --with-ceiling,
+# 10 runs, 5 kinds x 4 fakes): Isolation Forest 27.5% -> 5.5% with both, 11.5% / 8.5% with one, 21.5% with only
+# rows that have both; the planted splits were caught at most 10%. Owner decides whether they go into the model.
+CEILING_FEATURES = [
+    "near_ceiling",            # 1 if within 10% below a procurement ceiling (20 / 100 / 150M, since 2024-01-03)
+    "split_over_ceiling",      # 1 if payments to one recipient within 7 days are each under a ceiling but add up over it
 ]
 # Two choices made after the manual top-10 review (docs/ml_anomaly.md):
 # - "smaller than usual" is not a risk signal, so the ratio only counts upward;
@@ -42,6 +56,19 @@ FEATURES = [
 #   so a repeat must also have the same description to count as a possible double payment.
 REPEAT_WINDOW_DAYS = 7
 MONTH_END_DAYS = 5
+
+# Procurement ceilings, Government resolution No. 02 of 2024-01-03 (verified 2026-12-09, CLAUDE.md): direct
+# purchase ≤ 20M ₮ (goods, works, services); price comparison ≤ 100M (goods, services), ≤ 150M (works). The
+# earlier resolution's numbers are unverified, so rows before 2024-01-03 get no ceiling feature. A ceiling
+# applies to a purchase's budgeted cost, not to one payment: these features point at rows to check, nothing more.
+# Real data since 2024-01-03: 766 payments at 18–20M against 149 at 20–22M (5x more just below the ceiling).
+# The Shilendans reporting threshold (5M) is left out: payments under 5M need not be reported, so the data
+# cannot show splitting below it (652 rows at 4.5–5M are voluntary reports, fewer than the 992 at 5–5.5M).
+CEILINGS_MNT = (20_000_000, 100_000_000, 150_000_000)
+CEILINGS_FROM = pd.Timestamp("2024-01-03")
+NEAR_CEILING_SHARE = 0.9   # "just below" = 90–100% of a ceiling
+SPLIT_WINDOW_DAYS = 7
+REGULAR_MONTHS = 3         # same payer, recipient and amount in ≥ 3 months: a regular bill (rent), not a purchase
 
 
 # ---------------------------------------------------------------- data + features
@@ -87,8 +114,8 @@ def load_transactions(connection: sqlite3.Connection) -> pd.DataFrame:
     rows in `excluded_rows` left out."""
     df = pd.read_sql_query(
         "SELECT csv_row, report_month, transaction_date, amount_100th_mnt, recipient_name, "
-        "recipient_canonical, recipient_id, transaction_description, source_url, org_id, org_name "
-        "FROM transactions ORDER BY csv_row",
+        "recipient_canonical, recipient_id, transaction_description, source_url, org_id, org_name, "
+        "econ_code, econ_name FROM transactions ORDER BY csv_row",
         connection,
     )
     df = df[~df["csv_row"].isin(excluded_rows(connection))].reset_index(drop=True)
@@ -130,6 +157,17 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     out["ratio_to_recipient"] = out["amount_mnt"] / others_mean
     out["log_ratio_to_recipient"] = np.log10(out["ratio_to_recipient"]).clip(lower=0).fillna(0.0)
 
+    # The paying organization's usual payment (median): the 88 organizations differ hundreds of times in size,
+    # so log_amount mostly says "a big payer". The same inside an economic category (6-digit code): a 300M
+    # electricity bill is unusual, a 300M building is not. Groups under GROUP_MIN rows say nothing (0).
+    out["log_ratio_to_payer"] = _log_ratio_to_median(out, out["org_id"].astype(str))
+    if "econ_code" not in out:
+        out["econ_code"], out["econ_name"] = "", ""
+    from .overview import econ_key  # imported here: overview loads the answer modules
+
+    out["econ_key"] = [econ_key(code, name) for code, name in zip(out["econ_code"], out["econ_name"])]
+    out["log_ratio_to_category"] = _log_ratio_to_median(out, out["econ_key"].where(out["econ_key"] != "", None))
+
     out["is_year_end"] = out["date"].dt.month.isin([11, 12]).astype(int)
     out["is_month_end"] = (out["date"].dt.days_in_month - out["date"].dt.day < MONTH_END_DAYS).astype(int)
 
@@ -143,7 +181,47 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
             gap_days = np.abs((dates - date) / np.timedelta64(1, "D"))
             repeats[positions[index]] = int((gap_days <= REPEAT_WINDOW_DAYS).sum()) - 1  # minus itself
     out["same_amount_repeats"] = repeats
+    _ceiling_features(out)
     return out
+
+
+GROUP_MIN = 10  # rows a payer or category needs before "its usual payment" means anything
+
+
+def _log_ratio_to_median(out: pd.DataFrame, keys: pd.Series) -> pd.Series:
+    """log10(how many times LARGER than the group's median payment); 0 = not larger, no group, small group."""
+    group = out["amount_mnt"].groupby(keys)
+    median = group.transform("median")
+    size = group.transform("count")
+    ratio = np.log10(out["amount_mnt"] / median).clip(lower=0)
+    return ratio.where(size >= GROUP_MIN, 0.0).fillna(0.0)
+
+
+def _ceiling_features(out: pd.DataFrame) -> None:
+    """near_ceiling and split_over_ceiling, with helper columns for the reasons (see CEILINGS_MNT)."""
+    months = out.groupby(["org_id", "recipient_canonical", "amount_100th_mnt"])["report_month"].transform("nunique")
+    candidate = (out["date"] >= CEILINGS_FROM) & (months < REGULAR_MONTHS)
+    amount = out["amount_mnt"]
+    out["near_ceiling_mnt"] = 0
+    for ceiling in reversed(CEILINGS_MNT):  # the smallest ceiling that fits wins
+        near = candidate & (amount >= NEAR_CEILING_SHARE * ceiling) & (amount <= ceiling)
+        out.loc[near, "near_ceiling_mnt"] = ceiling
+    out["near_ceiling"] = (out["near_ceiling_mnt"] > 0).astype(int)
+
+    out["split_ceiling_mnt"], out["split_count"], out["split_total_mnt"] = 0, 0, 0.0
+    for _, rows in out[candidate].groupby(["org_id", "recipient_canonical"]):
+        if len(rows) < 2:
+            continue
+        dates, amounts = rows["date"].to_numpy(), rows["amount_mnt"].to_numpy()
+        for index, date, paid in zip(rows.index, dates, amounts):
+            close = np.abs((dates - date) / np.timedelta64(1, "D")) <= SPLIT_WINDOW_DAYS
+            for ceiling in CEILINGS_MNT:  # the smallest ceiling the payments add up over
+                parts = close & (amounts <= ceiling)
+                if paid <= ceiling and parts.sum() >= 2 and amounts[parts].sum() > ceiling:
+                    out.loc[index, ["split_ceiling_mnt", "split_count", "split_total_mnt"]] = (
+                        ceiling, int(parts.sum()), float(amounts[parts].sum()))
+                    break
+    out["split_over_ceiling"] = (out["split_ceiling_mnt"] > 0).astype(int)
 
 
 # ---------------------------------------------------------------- models
@@ -154,13 +232,13 @@ class Scores:
     lof: np.ndarray               # higher = more unusual
 
 
-def score(features: pd.DataFrame, *, seed: int = 42) -> Scores:
+def score(features: pd.DataFrame, *, seed: int = 42, columns: list[str] | None = None) -> Scores:
     """Fit both models on the rows and return an unusualness score per row.
 
     Features are standardized (mean 0, std 1) so that no feature dominates the
     distance LOF uses just because of its units.
     """
-    X = StandardScaler().fit_transform(features[FEATURES].to_numpy(dtype=float))
+    X = StandardScaler().fit_transform(features[columns or FEATURES].to_numpy(dtype=float))
     forest = IsolationForest(n_estimators=300, random_state=seed).fit(X)
     lof = LocalOutlierFactor(n_neighbors=min(20, len(X) - 1)).fit(X)
     return Scores(
@@ -233,6 +311,11 @@ def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
     ratio = row["ratio_to_recipient"]
     if pd.notna(ratio) and ratio >= 3:
         found.append(f"Энэ хүлээн авагчийн бусад {int(row['recipient_history'])} гүйлгээний дунджаас {ratio:.1f} дахин их")
+    if row.get("log_ratio_to_payer", 0) >= 1:  # 10 times or more
+        found.append(f"Төлсөн байгууллагын ердийн (медиан) төлбөрөөс {10 ** row['log_ratio_to_payer']:,.0f} дахин их")
+    if row.get("log_ratio_to_category", 0) >= 1:
+        found.append(f"Энэ ангиллын ({row['econ_key']}) ердийн (медиан) төлбөрөөс "
+                     f"{10 ** row['log_ratio_to_category']:,.0f} дахин их")
     if row["same_amount_repeats"] >= 1:
         found.append(
             f"Ижил хүлээн авагчид ижил дүн, ижил утгатай төлбөр {REPEAT_WINDOW_DAYS} хоногийн дотор "
@@ -244,6 +327,15 @@ def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
         found.append(f"Жилийн эцэст ({row['date'].month}-р сар) хийгдсэн")
     if row["is_month_end"]:
         found.append("Сарын сүүлийн 5 хоногт хийгдсэн")
+    if row.get("near_ceiling", 0):
+        ceiling = row["near_ceiling_mnt"] / 1_000_000
+        below = (1 - row["amount_mnt"] / row["near_ceiling_mnt"]) * 100
+        found.append(f"Худалдан авалтын {ceiling:.0f} сая ₮-ийн дээд хязгаараас {below:.1f}%-иар доогуур "
+                     "(хязгаар нь нэг төлбөрт биш, худалдан авалтын төсөвт өртөгт хамаарна)")
+    if row.get("split_over_ceiling", 0):
+        found.append(f"Ижил хүлээн авагчид {SPLIT_WINDOW_DAYS} хоногийн дотор {int(row['split_count'])} төлбөр — тус бүр "
+                     f"{row['split_ceiling_mnt'] / 1_000_000:.0f} сая ₮-өөс бага ч нийлээд "
+                     f"{row['split_total_mnt'] / 1_000_000:,.1f} сая ₮; нэг худалдан авалт эсэхийг гэрээтэй нь тулгана уу")
     if row["recipient_history"] == 0 and percentile >= 75:
         found.append("Энэ хүлээн авагчид өөр гүйлгээ байхгүй (харьцуулах түүх алга)")
     return found or ["Хэд хэдэн шинжийн хослол бусдаас ялгаатай (нэг тод шалтгаангүй)"]
@@ -264,25 +356,50 @@ def review_list(connection: sqlite3.Connection, *, top: int = 10, seed: int = 42
     return result
 
 
+def ceiling_list(connection: sqlite3.Connection, *, top: int = 10) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Rows with both ceiling signals (each just under a ceiling, together over it), the largest group
+    totals first, names masked like review_list; and how many rows have each signal."""
+    features = build_features(load_transactions(connection))
+    counts = {"near_ceiling": int(features["near_ceiling"].sum()),
+              "split_over_ceiling": int(features["split_over_ceiling"].sum()),
+              "both": int((features["near_ceiling"] & features["split_over_ceiling"]).sum()),
+              "rows": len(features)}
+    both = features[(features["near_ceiling"] == 1) & (features["split_over_ceiling"] == 1)]
+    result = both.sort_values(["split_total_mnt", "amount_mnt"], ascending=False).head(top).copy()
+    result["reasons"] = [reasons(row, features) for _, row in result.iterrows()]
+    person = [is_individual(n, i) for n, i in zip(result["recipient_canonical"], result["recipient_id"])]
+    result["recipient_display"] = [display_name(n, i) for n, i in zip(result["recipient_canonical"], result["recipient_id"])]
+    result["description_display"] = [
+        mask_people(d, n if p else "") for p, d, n in zip(person, result["transaction_description"], result["recipient_name"])
+    ]
+    return result, counts
+
+
 # ---------------------------------------------------------------- evaluation
 
-INJECTION_TYPES = ("amount_x100", "duplicate_payment", "year_end_x10", "month_end_x5")
+INJECTION_TYPES = ("amount_x100", "duplicate_payment", "year_end_x10", "month_end_x5", "split_below_ceiling")
 
 
-def inject_anomalies(df: pd.DataFrame, *, per_type: int = 5, seed: int = 0) -> pd.DataFrame:
-    """Copy real rows and distort them into 4 kinds of fake anomalies (CEO: 20 rows).
+def inject_anomalies(df: pd.DataFrame, *, per_type: int = 4, seed: int = 0) -> pd.DataFrame:
+    """Copy real rows and distort them into 5 kinds of fake anomalies (CEO: 20 rows = 5 kinds x 4).
 
     amount_x100       amount multiplied by 100
     duplicate_payment exact copy paid again 0-3 days later
     year_end_x10      moved to 26-31 December with 10x the amount
     month_end_x5      moved to the last day of its month with 5x the amount (subtle)
+    split_below_ceiling a second payment of 18–20M to the same recipient 0-3 days after a real one of
+                      2.1–20M since 2024-01-03: each under the 20M ceiling, together over it (the model,
+                      without CEILING_FEATURES, is not expected to catch it: it measures that gap)
     """
     rng = np.random.default_rng(seed)
     real = df[~df["is_injected"]]
     fakes = []
     next_row = int(df["csv_row"].max()) + 1
+    dates = pd.to_datetime(real["transaction_date"], errors="coerce")
+    splittable = real[(dates >= CEILINGS_FROM) & real["amount_mnt"].between(2_100_000, CEILINGS_MNT[0])]
     for kind in INJECTION_TYPES:
-        for source_index in rng.choice(real.index, size=per_type, replace=False):
+        pool = splittable if kind == "split_below_ceiling" and len(splittable) >= per_type else real
+        for source_index in rng.choice(pool.index, size=per_type, replace=False):
             fake = real.loc[source_index].copy()
             date = pd.to_datetime(fake["transaction_date"])
             amount = fake["amount_mnt"]
@@ -296,6 +413,9 @@ def inject_anomalies(df: pd.DataFrame, *, per_type: int = 5, seed: int = 0) -> p
             elif kind == "month_end_x5":
                 date = date + pd.offsets.MonthEnd(0)
                 amount *= 5
+            elif kind == "split_below_ceiling":
+                date += pd.Timedelta(days=int(rng.integers(0, 4)))
+                amount = round(float(rng.uniform(18_000_000, 19_990_000)), -4)
             fake["amount_mnt"] = round(amount, 2)
             fake["amount_100th_mnt"] = int(round(amount * 100))
             fake["transaction_date"] = date.strftime("%Y-%m-%d")
@@ -312,7 +432,8 @@ def _recall_at(order: np.ndarray, is_fake: np.ndarray, k: int) -> float:
     return float(is_fake[order[:k]].sum() / is_fake.sum())
 
 
-def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 5) -> dict:
+def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 4,
+             columns: list[str] | None = None) -> dict:
     """Recall@K (K = number of fakes) over several random injections.
 
     Also reports two baselines, so we can see whether ML adds anything:
@@ -324,7 +445,7 @@ def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 
     by_type = {name: {kind: [] for kind in INJECTION_TYPES} for name in totals}
     for run in range(runs):
         data = build_features(inject_anomalies(real, per_type=per_type, seed=run))
-        scores = score(data, seed=run)
+        scores = score(data, seed=run, columns=columns)
         is_fake = data["is_injected"].to_numpy()
         k = int(is_fake.sum())
         orders = {

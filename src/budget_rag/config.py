@@ -50,6 +50,8 @@ class Settings:
     openai_api_key: str | None
     top_k: int
     timeout_seconds: int
+    # When Gemini re-reads a question (interpretation.py): "unclear" (default), "always" or "off"
+    reread: str = "unclear"
 
     @classmethod
     def load(cls) -> "Settings":
@@ -66,6 +68,9 @@ class Settings:
         if llm_provider not in {"none", "openai", "gemini"}:
             raise ValueError("LLM_PROVIDER нь none, openai эсвэл gemini байна.")
         default_llm = "gpt-6-luna" if llm_provider == "openai" else "gemini-3.5-flash-lite"
+        reread = os.getenv("LLM_REREAD", "unclear").strip().lower()
+        if reread not in {"off", "unclear", "always"}:
+            raise ValueError("LLM_REREAD нь off, unclear эсвэл always байна.")
         return cls(
             embedding_provider=embedding_provider,
             embedding_model=os.getenv("EMBEDDING_MODEL", default_embedding).strip(),
@@ -75,4 +80,5 @@ class Settings:
             openai_api_key=os.getenv("OPENAI_API_KEY"),
             top_k=max(1, min(int(os.getenv("TOP_K", "5")), 20)),
             timeout_seconds=max(5, int(os.getenv("API_TIMEOUT_SECONDS", "45"))),
+            reread=reread,
         )

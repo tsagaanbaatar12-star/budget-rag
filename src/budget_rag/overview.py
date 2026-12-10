@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from .completeness import doubtful_amounts
 from .ingestion import is_financing_received, is_repayable_loan
-from .sql_answers import MINISTER, NON_SPENDING_LABELS
+from .sql_answers import MINISTER, NON_SPENDING_LABELS, ministry_law_by_year
 
 SHILENDANS = "[Шилэн данс, маягт 1116](https://shilendans.gov.mn)"
 FORM_1116_NOTE = ("Зөвхөн Шилэн дансанд маягт 1116-аар тайлагнасан төлбөр: цалин ороогүй, зөвхөн 5 сая төгрөгөөс "
@@ -34,6 +34,7 @@ STATUS_LABELS = {
 }
 LAW_STATUSES = ("тодотгосон хууль", "анх баталсан хууль")  # the newest law that exists is in force
 IN_FORCE = " — одоо хүчинтэй"
+FINAL = " — эцсийн хувилбар"  # the version in force of each year's law (a past year's law is not "now" in force)
 NON_SPENDING_SHORT = {"balance_return": "Үлдэгдэл буцаалт", "own_transfer": "Данс хоорондын шилжүүлэг",
                       "revenue_transfer": "Орлого төвлөрүүлэлт"}
 
@@ -133,6 +134,48 @@ def ministry_budget(connection: sqlite3.Connection, year: int) -> Table:
                      "0.1 хүртэл тоймлов; сая төгрөгөөр нь эх сурвалжид.")
     if shares:
         notes.append("Эзлэх хувь = яамны дүн (хуулийн 6.1-р зүйл) / улсын төсвийн нийт зарлага (7-р зүйл).")
+    return Table(rows, notes, sources)
+
+
+def budget_by_year(connection: sqlite3.Connection) -> Table:
+    """The ministry's budget in each year's state budget law, one row per year and version (rule 5: never
+    merged); "Өмнөх оноос" compares the versions in force. Nominal amounts, no inflation adjustment."""
+    from .budget_law import AMENDED, ORIGINAL
+
+    laws = ministry_law_by_year(connection)
+    rows, sources, previous = [], [], None
+    for year, versions in sorted(laws.items()):
+        in_force = AMENDED if AMENDED in versions else ORIGINAL
+        for status in (ORIGINAL, AMENDED):
+            if status not in versions:
+                continue
+            version, items = versions[status], versions[status]["items"]
+            total = items.get("")
+            change = ""
+            if status == in_force and total is not None:
+                if previous:
+                    change = f"{(total / previous - 1) * 100:+.1f}%"
+                previous = total
+            rows.append({
+                "Он": str(year),
+                "Хууль": STATUS_LABELS.get(status, status) + (FINAL if status == in_force else ""),
+                "Огноо": version["as_of"],
+                "Нийт (тэрбум ₮)": billion(total) if total is not None else None,
+                "Урсгал (тэрбум ₮)": billion(items["Урсгал зардал"]) if "Урсгал зардал" in items else None,
+                "Хөрөнгө оруулалт (тэрбум ₮)": billion(items["Хөрөнгийн зардал"]) if "Хөрөнгийн зардал" in items else None,
+                "Улсын төсөвт эзлэх хувь": f"{total / version['state'] * 100:.2f}%" if total else "",
+                "Өмнөх оноос": change,
+            })
+        sources.append(f"[{year} оны төсвийн тухай хууль]({versions[in_force]['url']})")
+    notes = []
+    if rows:
+        notes.append("Монгол Улсын жил бүрийн төсвийн тухай хуулийн 6.1-р зүйлийн сайдын мөр (яам болон харьяа "
+                     "байгууллагууд). Нэрлэсэн дүн — үнийн өсөлтийг (инфляц) тооцоогүй. «Өмнөх оноос» нь хүчин "
+                     "төгөлдөр (эцсийн) хувилбаруудыг харьцуулна.")
+        without = [str(year) for year, versions in sorted(laws.items()) if ORIGINAL not in versions]
+        if without:
+            notes.append(f"{', '.join(without)} оны анх баталсан хуулийн текст legalinfo.mn дээр нийтлэгдээгүй тул "
+                         "зөвхөн тодотгосон хуулийг харууллаа.")
     return Table(rows, notes, sources)
 
 

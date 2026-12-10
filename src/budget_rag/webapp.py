@@ -1,4 +1,5 @@
-"""Streamlit web app: Chat (questions answered with sources) and Overview (fixed figures).
+"""Streamlit web app: Chat (questions answered with sources), Overview (fixed figures) and Review (what a
+person should check: reporting gaps, doubtful amounts, unusual payments; names of individuals hidden).
 
 Run from the repository root:  streamlit run streamlit_app.py
 The app only reads the index (data/index/budget_rag.sqlite3, or BUDGET_RAG_INDEX); build it with
@@ -15,10 +16,12 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from . import overview
+from . import overview, review, usage
 from .answer import answer_layers
 from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
+from .completeness import DISCLAIMER
 from .db import connect_readonly
+from .transliteration import is_latin
 
 TITLE = "Соёл, спорт, аялал жуулчлал, залуучуудын яамны төсвийн туслах"
 MAX_QUESTION = 500  # characters; keeps one question from using up the free LLM quota
@@ -45,7 +48,7 @@ def index_path() -> Path:
     return INDEX_PATH if INDEX_PATH.is_file() else PUBLIC_INDEX_PATH
 
 
-SECRET_SETTINGS = ("LLM_PROVIDER", "LLM_MODEL", "GEMINI_API_KEY", "TOP_K")
+SECRET_SETTINGS = ("LLM_PROVIDER", "LLM_MODEL", "GEMINI_API_KEY", "TOP_K", "LLM_REREAD", "SUPABASE_URL", "SUPABASE_KEY")
 
 
 def load_secrets() -> None:
@@ -70,8 +73,20 @@ def ask(settings: Settings, question: str) -> dict[str, object]:
     connection per question."""
     with closing(connect_readonly(index_path())) as connection:
         answer, route = answer_layers(connection, settings, question)
+    # Counts and kinds only, never the question's text (owner, 2026-12-10; usage.py)
+    usage.record(route.kind, usage.NO_INFO if "одоогийн санд алга" in answer.short else usage.ANSWERED,
+                 topic=answer.topic, need=answer.need, year=answer.year, latin=is_latin(question),
+                 llm=bool(answer.written_by), reread=bool(answer.reread_by))
     return {"role": "assistant", "text": answer.short, "note": answer.note, "sources": answer.sources,
-            "details": answer.details, "route": ROUTE_LABELS.get(route.kind, "")}
+            "details": answer.details, "route": _how(route.kind, answer.written_by)}
+
+
+def _how(kind: str, written_by: str) -> str:
+    """The grey line under an answer: where it came from, and which model wrote it (not in the answer)."""
+    label = ROUTE_LABELS.get(kind, "")
+    if written_by:
+        label = (label + "; " if label else "") + f"тайлбарыг {written_by} хиймэл оюун бичив"
+    return label
 
 
 def _show_message(message: dict[str, object]) -> None:
@@ -111,6 +126,7 @@ def chat_tab(settings: Settings) -> None:
             try:
                 reply = ask(settings, question)
             except RuntimeError as error:  # missing or outdated index
+                usage.record("none", usage.ERROR)
                 reply = {"role": "assistant", "text": f"Алдаа: {error}"}
         messages.extend([user, reply])
         st.rerun()
@@ -168,6 +184,22 @@ def _bar_chart(table: overview.Table, label: str, title: str, top: int = 15) -> 
         st.caption("Графикт алдаатай байж болзошгүй дүнг хассан; хүснэгтэд Шилэн дансанд нийтэлснээр нь байна.")
 
 
+def _budget_chart(table: overview.Table) -> None:
+    """Stacked bars per year: current and capital spending in the law in force."""
+    rows = [row for row in table.rows if overview.FINAL in row["Хууль"]]
+    frame = pd.DataFrame([{"Он": row["Он"], "Зардал": kind, "Тэрбум ₮": row[f"{kind} (тэрбум ₮)"]}
+                          for row in rows for kind in ("Урсгал", "Хөрөнгө оруулалт") if row[f"{kind} (тэрбум ₮)"] is not None])
+    if frame.empty:
+        return
+    chart = alt.Chart(frame).mark_bar(size=48).encode(
+        x=alt.X("Он:N", title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("Тэрбум ₮:Q", title="тэрбум төгрөг", stack="zero"),
+        color=alt.Color("Зардал:N", scale=alt.Scale(range=[BAR_COLOR, "#9bb8d3"]), legend=alt.Legend(orient="bottom", title=None)),
+        tooltip=["Он:N", "Зардал:N", alt.Tooltip("Тэрбум ₮:Q", format=",.1f")],
+    ).properties(height=260)
+    st.altair_chart(chart, width="stretch")
+
+
 def overview_tab() -> None:
     path = str(index_path())
     stamp = index_path().stat().st_mtime_ns
@@ -176,6 +208,11 @@ def overview_tab() -> None:
         _show_figures(figures)
     st.subheader("Яамны 2026 оны төсөв")
     _show_table(_table("ministry_budget", 2026, path, stamp))
+
+    st.subheader("Яамны төсөв оноор (төсвийн тухай хуулиар)")
+    by_law = _table("budget_by_year", None, path, stamp)
+    _budget_chart(by_law)
+    _show_table(by_law)
 
     st.subheader("Шилэн дансанд тайлагнасан төлбөр, оноор")
     _show_table(_table("payments_by_year", None, path, stamp))
@@ -203,6 +240,61 @@ def overview_tab() -> None:
     _show_table(_table("non_spending", year, path, stamp))
 
 
+@st.cache_data(show_spinner="Жагсаалтыг бэлтгэж байна…")
+def _review(name: str, year: int | None, path: str, stamp: int):
+    """A review list, cached until the index file changes (the model is fitted once, a few seconds)."""
+    with closing(connect_readonly(Path(path))) as connection:
+        function = getattr(review, name)
+        return function(connection) if year is None else function(connection, year)
+
+
+def plain(text: str) -> str:
+    """Published text (descriptions, names) as plain text in Markdown: no bold, links or headings by accident."""
+    return re.sub(r"([*_#`\[\]<>|])", r"\\\1", to_markdown(text))
+
+
+def _show_items(items: list[review.ReviewItem]) -> None:
+    for item in items:
+        with st.expander(item.title):
+            for line in item.lines:  # describe() indents a line that belongs to the one above it
+                st.markdown(("    - " if line.startswith("  ") else "- ") + plain(line.strip()))
+            if item.source:
+                st.markdown(f"[Эх сурвалж — Шилэн данс]({item.source})")
+
+
+def review_tab() -> None:
+    path = str(index_path())
+    stamp = index_path().stat().st_mtime_ns
+    st.info(review.INTRO)
+
+    st.subheader("Тайлагналт дутуу байж болзошгүй байгууллагууд")
+    st.caption("Төсвийн гүйцэтгэлийн тайланд (маягт 1590) их зардал байгаа ч Шилэн дансны гүйлгээний тайланд "
+               "(маягт 1116) харагдахгүй, тайлангүй сар, сар бүрийн төлбөр алга болсон сар. " + DISCLAIMER)
+    with closing(connect_readonly(index_path())) as connection:
+        years = overview.years(connection)
+    choice = st.selectbox("Он", ["Бүх он", *years], key="review_year")
+    gaps = _review("reporting_gaps", None if choice == "Бүх он" else int(choice), path, stamp)
+    st.caption(f"{len(gaps)} байгууллага-жил; хамгийн их мөнгөтэй нь эхэнд.")
+    _show_items(gaps[:30])
+    if len(gaps) > 30:
+        st.caption("Эхний 30-ыг харуулав; бүгдийг `python -m budget_rag completeness` командаар харна.")
+
+    st.subheader("Дүн нь алдаатай байж болзошгүй гүйлгээ")
+    st.caption("Шилэн дансанд нийтэлснээр нь тоолдог боловч бүхэл салбарын, эсвэл төлсөн байгууллагын жилийн бүх "
+               "төсвөөс их тул бичилтийн алдаа байж болзошгүй.")
+    _show_items(_review("doubtful_payments", None, path, stamp))
+
+    st.subheader("Бусдаас ялгаатай гүйлгээ (машин сургалт)")
+    st.caption(review.ML_NOTE)
+    _show_items(_review("unusual_payments", None, path, stamp))
+
+    st.subheader("Худалдан авалтын дээд хязгаараас яг доогуур, хувааж төлсөн байж болзошгүй")
+    st.caption(review.CEILING_NOTE)
+    items, summary = _review("ceiling_payments", None, path, stamp)
+    st.caption(summary)
+    _show_items(items)
+
+
 def sidebar(settings: Settings) -> None:
     with st.sidebar:
         st.markdown("### Энэ туслах юу хийдэг вэ")
@@ -218,6 +310,21 @@ def sidebar(settings: Settings) -> None:
         if settings.llm_provider == "gemini":
             st.caption(f"Баримтаас хариулах үед асуулт тань Google-ийн {settings.llm_model} загвар руу илгээгдэнэ "
                        "(үнэгүй хувилбарт Google өгөгдлийг ашиглаж болзошгүй). Хувийн мэдээлэл бүү бичнэ үү.")
+        st.caption("Асуултын текстийг хадгалдаггүй; зөвхөн өдөр бүр хэдэн асуулт ирж, ямар төрлийнх (төсөв, "
+                   "төлбөр, нэр томьёо …), аль оных байж, хэд нь хариулагдсаныг тоолдог.")
+        if st.query_params.get("usage"):  # the owner's view: ?usage=1 (counts only, nothing personal)
+            with st.expander("Хэрэглээ (өдрөөр)", expanded=True):
+                counts = usage.daily(days=30)
+                if counts:
+                    st.dataframe(pd.DataFrame(counts), hide_index=True)
+                    kinds = usage.kinds(days=30)
+                    for key, title in (("topics", "Асуултын төрөл"), ("needs", "Хариулаагүй асуулт юу хүссэн"),
+                                       ("years", "Асуусан он")):
+                        if kinds[key]:
+                            st.caption(title)
+                            st.dataframe(pd.DataFrame(kinds[key]), hide_index=True)
+                else:
+                    st.caption("Одоогоор тоолсон асуулт алга (сервер дахин эхлэхэд тоо арилна).")
         if st.session_state.get("messages") and st.button("Чатыг цэвэрлэх"):
             st.session_state["messages"] = []
             st.rerun()
@@ -232,8 +339,10 @@ def main() -> None:
     if not index_path().is_file():
         st.error(f"Индекс олдсонгүй ({index_path()}). `python -m budget_rag ingest`-ийг ажиллуулна уу.")
         return
-    chat, summary = st.tabs(["Асуулт хариулт", "Тойм"])
+    chat, summary, check = st.tabs(["Асуулт хариулт", "Тойм", "Нягтлах"])
     with chat:
         chat_tab(settings)
     with summary:
         overview_tab()
+    with check:
+        review_tab()

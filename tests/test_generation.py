@@ -5,7 +5,7 @@ import urllib.error
 
 import pytest
 
-from budget_rag import answer, cli, generation
+from budget_rag import answer, cli, generation, webapp
 from budget_rag.config import Settings
 from budget_rag.generation import LlmError, generate
 from budget_rag.retrieval import RetrievedChunk
@@ -68,7 +68,10 @@ CHUNK = RetrievedChunk("C1", "Яамны 2026 оны төсвийн танилц
 def test_rag_answer_says_the_llm_wrote_it(monkeypatch):
     monkeypatch.setattr(answer, "generate", lambda settings, prompt: "Тайлбар [E1].")
     layers = answer._rag_layers("асуулт", [CHUNK], GEMINI, verbose=False)
-    assert layers.short.startswith("Тайлбар [E1].\n\n(Энэ тайлбарыг gemini-3.5-flash-lite хиймэл оюун")
+    # the answer asks to check the sources; the model is named under the answer, not inside it (owner, 2026-12-10)
+    assert layers.short == "Тайлбар [E1].\n\nТа доорх эх сурвалжаас нягтална уу."
+    assert layers.written_by == "gemini-3.5-flash-lite"
+    assert webapp._how("rag", layers.written_by) == "Баримт бичгээс хайв; тайлбарыг gemini-3.5-flash-lite хиймэл оюун бичив"
     assert layers.sources[0].startswith("[E1] Танилцуулга")
     assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in layers.details  # the excerpt, folded
 
@@ -79,8 +82,25 @@ def test_rag_answer_falls_back_to_the_evidence_when_the_llm_fails(monkeypatch):
 
     monkeypatch.setattr(answer, "generate", fail)
     layers = answer._rag_layers("асуулт", [CHUNK], GEMINI, verbose=False)
-    assert layers.short.startswith("Хиймэл оюуны үйлчилгээ ажилласангүй (HTTP 429")
+    assert layers.short.startswith("Хиймэл оюуны үйлчилгээ ажилласангүй (HTTP 429") and not layers.written_by
     assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in layers.short
+
+
+def test_when_the_model_finds_no_answer_the_reply_is_rule_3_without_sources(monkeypatch):
+    monkeypatch.setattr(answer, "generate", lambda settings, prompt: "Энэ талаарх мэдээлэл одоогийн санд алга.")
+    layers = answer._rag_layers("Соёлын сайдын цалин хэд вэ?", [CHUNK], GEMINI, verbose=False)
+    assert layers.short == "Энэ талаарх мэдээлэл одоогийн санд алга." and layers.sources == ()
+    assert "асуултад хариулаагүй" in layers.details and layers.evidence == ("C1",)
+
+
+def test_the_model_never_sees_a_glossary_entrys_made_up_example(monkeypatch):
+    prompts = []
+    monkeypatch.setattr(answer, "generate", lambda settings, prompt: prompts.append(prompt) or "Тайлбар [E1].")
+    entry = RetrievedChunk("GLOSSARY::32", "гадаад зээл: Олон улсын байгууллагаас авсан зээл.\n"
+                           "Жишээ (хийсвэр): Соёлын өвийг дижитал хэлбэрт оруулах төсөл.", {}, 0.8)
+    layers = answer._rag_layers("Гадаадын зээлээр ямар төсөл байна?", [entry], GEMINI, verbose=False)
+    assert "Олон улсын байгууллагаас" in prompts[0] and "дижитал" not in prompts[0]
+    assert "Жишээ (хийсвэр)" in layers.details  # the reader still sees it, labelled
 
 
 def test_llm_check_names_the_models_this_key_can_use(monkeypatch, capsys):

@@ -117,8 +117,19 @@ def _passages(text: str, max_chars: int = 650) -> list[str]:
     return passages
 
 
+# 2 (2026-12-10): each chunk is embedded and searched with its document's title, period and section in front
+# ("contextual chunk header"). A chunk alone ("Төсвийн нийт зардлын гүйцэтгэл 85.9 хувь …") does not say whose
+# report it is; with the title the right document came first in 3 more of the 20 evaluation questions.
+CHUNK_FORMAT = 2
+
+
+def chunk_header(entry: dict) -> str:
+    parts = (entry.get("document_title"), entry.get("fiscal_period"), entry.get("page_or_section"))
+    return " | ".join(" ".join(str(part).split()) for part in parts if part)
+
+
 def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int | None) -> tuple[int, bool]:
-    digest = _sha256(CORPUS)
+    digest = f"{_sha256(CORPUS)}:format{CHUNK_FORMAT}"  # a new format re-embeds the corpus
     scope = f"corpus:{limit if limit is not None else 'all'}"
     model = settings.embedding_model
     if not _needs_sync(connection, scope, digest, model):
@@ -138,9 +149,10 @@ def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int 
                 continue
             source_count += 1
             passages = _passages(original)
+            header = chunk_header(entry)
             for part_index, passage in enumerate(passages, 1):
                 item = dict(entry)
-                item["_search_text"] = " ".join(passage.split())
+                item["_search_text"] = " ".join(f"{header}\n{passage}".split())
                 item["_body"] = passage
                 item["_chunk_id"] = str(entry["chunk_id"]) if len(passages) == 1 else f"{entry['chunk_id']}::part{part_index}"
                 entries.append(item)

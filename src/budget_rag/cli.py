@@ -29,7 +29,17 @@ def _parser() -> argparse.ArgumentParser:
     anomalies.add_argument("--top", type=int, default=10, help="хэдэн гүйлгээ харуулах")
     anomalies.add_argument("--evaluate", action="store_true", help="зохиомол 20 гүйлгээ нэмж recall хэмжих")
     anomalies.add_argument("--runs", type=int, default=10, help="үнэлгээг хэдэн удаа санамсаргүй давтах")
+    anomalies.add_argument("--with-ceiling", action="store_true",
+                           help="үнэлгээнд худалдан авалтын хязгаарын 2 шинжийг загварт нэмж харьцуулах")
     anomalies.add_argument("--index", type=Path, default=INDEX_PATH)
+    evaluate = sub.add_parser("eval", help="20 асуултын үнэлгээ (eval/questions.csv), үр дүн eval/results/-д")
+    evaluate.add_argument("--llm", action="store_true", help="тайлбарыг Gemini-ээр бичүүлж үнэлэх (үнэгүй хязгаарт)")
+    evaluate.add_argument("--label", default="", help="үр дүнгийн файлын нэрийн төгсгөл (жишээ нь baseline)")
+    evaluate.add_argument("--index", type=Path, default=INDEX_PATH)
+    evaluate.add_argument("--pause", type=float, default=0.0,
+                          help="секунд асуулт хооронд (Gemini-ийн минутын үнэгүй хязгаарт хүрэхгүйн тулд, жишээ нь 6)")
+    evaluate.add_argument("--questions", type=Path, default=None,
+                          help="асуултын өөр CSV (жишээ нь eval/hard_questions.csv); анхдагч нь eval/questions.csv")
     collect = sub.add_parser("collect", help="Шилэн данснаас 5 саяас дээш зарлагын гүйлгээ татах (кэштэй, 1 хүсэлт/сек)")
     collect.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага (өгөхгүй бол яам + бүх харьяа)")
     collect.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
@@ -45,6 +55,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("collect-revenue",
                    help="ҮСХ-ноос нэгдсэн төсвийн орлогыг татварын төрлөөр татах (2 хүсэлт)")
     sub.add_parser("llm-check", help="LLM API (Gemini) холболтыг нэг богино асуултаар шалгах")
+    counts = sub.add_parser("usage", help="вэб апп-д ирсэн асуултын тоо, өдрөөр (асуултын текст хадгалдаггүй)")
+    counts.add_argument("--days", type=int, default=30)
     publish = sub.add_parser("publish-index", help="вэб апп-д зориулж индексийн нийтийн хуулбар (deploy/) гаргах")
     publish.add_argument("--index", type=Path, default=INDEX_PATH)
     publish.add_argument("--target", type=Path, default=PUBLIC_INDEX_PATH)
@@ -112,10 +124,31 @@ def _print_completeness(connection: sqlite3.Connection, year: int | None, top: i
         print()
 
 
-def _print_evaluation(connection: sqlite3.Connection, runs: int) -> None:
-    from .anomaly import EXCLUSION_REASONS, INJECTION_TYPES, evaluate
+def _print_ceiling(connection: sqlite3.Connection, top: int) -> None:
+    from .anomaly import NEAR_CEILING_SHARE, SPLIT_WINDOW_DAYS, ceiling_list
+
+    rows, counts = ceiling_list(connection, top=top)
+    print("ХУДАЛДАН АВАЛТЫН ДЭЭД ХЯЗГААРТАЙ ХОЛБООТОЙ — НЯГТЛАХ (2024-01-03-ны 02 тогтоол: 20 / 100 / 150 сая ₮).")
+    print(f"{counts['rows']} мөрөөс: хязгаараас {round((1 - NEAR_CEILING_SHARE) * 100)}%-иас бага доогуур "
+          f"{counts['near_ceiling']}; {SPLIT_WINDOW_DAYS} хоногт нэг хүлээн авагчид тус бүр хязгаараас бага ч "
+          f"нийлээд давсан {counts['split_over_ceiling']}; хоёулаа {counts['both']}.")
+    print("Анхаар: хязгаар нь нэг төлбөрт биш, худалдан авалтын төсөвт өртөгт хамаарна; урьдчилгаа, хэсэгчилсэн "
+          "төлбөр, тушаалаар олгосон санхүүжилт ч ийм харагдана. Гэрээтэй нь тулгаж шалгана.\n")
+    for number, (_, row) in enumerate(rows.iterrows(), 1):
+        print(f"{number}. {row['transaction_date']} — {row['amount_mnt']:,.2f} ₮ — {row['recipient_display']}")
+        if row.get("org_name"):
+            print(f"   Төлөгч: {row['org_name']}")
+        print(f"   Утга: {row['description_display']}")
+        for reason in row["reasons"]:
+            print(f"   • {reason}")
+        print(f"   Эх сурвалж: {row['source_url']} (CSV мөр {row['csv_row']})\n")
+
+
+def _print_evaluation(connection: sqlite3.Connection, runs: int, *, with_ceiling: bool = False) -> None:
+    from .anomaly import CEILING_FEATURES, EXCLUSION_REASONS, FEATURES, INJECTION_TYPES, evaluate
 
     result = evaluate(connection, runs=runs)
+    with_rules = evaluate(connection, runs=runs, columns=FEATURES + CEILING_FEATURES) if with_ceiling else None
     excluded = result["excluded"]
     print(f"ML-д оруулаагүй {sum(excluded.values())} мөр (хариулт эдгээрийг нийтэлснээр нь харуулна):")
     for key, label in EXCLUSION_REASONS.items():
@@ -133,6 +166,41 @@ def _print_evaluation(connection: sqlite3.Connection, runs: int) -> None:
     print(f"  {'':<18}" + "".join(f"{labels[n][:16]:>18}" for n in labels))
     for kind in INJECTION_TYPES:
         print(f"  {kind:<18}" + "".join(f"{result['by_type'][n][kind]:>18.0%}" for n in labels))
+    if with_rules:
+        mean, std = with_rules["recall"]["isolation_forest"]
+        print(f"\nХязгаарын 2 шинжийг загварт нэмбэл: Isolation Forest {mean:.1%} ± {std:.1%} (нэмээгүй: "
+              f"{result['recall']['isolation_forest'][0]:.1%}). Төрлөөр: "
+              + ", ".join(f"{kind} {share:.0%}" for kind, share in with_rules["by_type"]["isolation_forest"].items()))
+
+
+def _print_eval(connection: sqlite3.Connection, settings: Settings, use_llm: bool, label: str,
+                questions_path: Path | None = None, pause: float = 0.0) -> None:
+    from datetime import date
+
+    from .evaluation import CATEGORIES, RESULTS_DIR, load_questions, run, save, summary
+
+    questions = load_questions(questions_path) if questions_path else None
+    results = run(connection, settings, use_llm=use_llm, questions=questions, pause=pause)
+    print(f"{len(results)} АСУУЛТЫН ҮНЭЛГЭЭ — {'Gemini ' + settings.llm_model if use_llm else 'хиймэл оюунгүй (баримтын эх текст)'}\n")
+    for r in results:
+        rank = f" [зөв баримт #{r.gold_rank}]" if r.gold_rank else ""
+        reread = f"\n      → {r.reread}" if r.reread else ""
+        print(f"{'✓' if r.passed else '✗'} {r.question.id} {r.route:<9} {r.question.question}{rank}{reread}")
+        for problem in r.problems:
+            print(f"      – {problem}")
+    totals = summary(results)
+    print()
+    for category, name in CATEGORIES.items():
+        passed, total = totals[category]
+        print(f"{name:<13} {passed}/{total}")
+    passed, total = totals["all"]
+    print(f"{'Нийт':<13} {passed}/{total} ({passed / max(1, total):.0%})")
+    found, searched = totals["retrieval"]
+    print(f"Баримтын хайлт: зөв баримт эхний {settings.top_k}-д {found}/{searched}")
+    prefix = f"{questions_path.stem}_" if questions_path else ""
+    path = RESULTS_DIR / f"{date.today()}_{prefix}{label or ('llm' if use_llm else 'no-llm')}.csv"
+    save(results, path)
+    print(f"\nҮр дүн: {path}")
 
 
 def _ask(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> None:
@@ -208,6 +276,23 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "llm-check":
             return _llm_check(settings)
+        if args.command == "usage":
+            from .usage import daily, kinds, usage_path
+
+            rows = daily(days=args.days)
+            print(f"Асуултын тоо ({usage_path() or 'тоолохгүй: BUDGET_RAG_USAGE=off'}):")
+            for row in rows:
+                print("  " + "; ".join(f"{key} {value}" for key, value in row.items()))
+            if not rows:
+                print("  одоогоор тоолсон асуулт алга")
+            for key, title in (("topics", "Асуултын төрөл"), ("needs", "Хариулаагүй асуулт юу хүссэн"),
+                               ("years", "Асуусан он")):
+                found = kinds(days=args.days)[key]
+                if found:
+                    print(f"\n{title}:")
+                    for row in found:
+                        print("  " + "; ".join(f"{name} {value}" for name, value in row.items()))
+            return 0
         if args.command == "publish-index":
             from .db import publish_index
 
@@ -240,11 +325,15 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "completeness":
                 _print_completeness(connection, args.year, args.top)
                 return 0
+            if args.command == "eval":
+                _print_eval(connection, settings, args.llm, args.label, args.questions, args.pause)
+                return 0
             if args.command == "anomalies":
                 if args.evaluate:
-                    _print_evaluation(connection, args.runs)
+                    _print_evaluation(connection, args.runs, with_ceiling=args.with_ceiling)
                 else:
                     _print_review(connection, args.top)
+                    _print_ceiling(connection, args.top)
                 return 0
             print("Төсвийн мэдээлэл хайх горим. Гарахдаа exit эсвэл quit бичнэ үү.")
             while True:

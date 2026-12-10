@@ -79,3 +79,26 @@ def test_received_money_ranking_matches_recipient_ranking(load_transactions):
 )
 def test_questions_naming_the_ministry_stay_with_the_ministry(question, dataset):
     assert route_question(question).dataset == dataset
+
+
+@pytest.mark.parametrize("question", [
+    "Соёлын яамны хэдэн жилийн төсөв чиний санд нийтэдээ байгаа вэ?",
+    "Санд ямар онуудын мэдээлэл байгаа вэ?",
+    "Таны санд ямар мэдээлэл байна вэ?",
+    "Хэдэн оны гүйлгээ байгаа вэ?",
+    "Аль оны мэдээлэл орсон бэ?",
+])
+def test_what_the_database_holds_is_asked(question):
+    assert route_question(question).dataset == "coverage"
+
+
+@pytest.mark.parametrize("question", [
+    "Яамны 2026 оны нийт төсөв хэд вэ?",
+    "Кино урлагийг дэмжих санд хэдэн төгрөг шилжүүлсэн бэ?",   # a fund, not the database
+    "Төслийг хэдэн жилийн хугацаанд барих вэ?",
+    "Хэдэн жил хоцорч байгаа вэ?",
+    "2025 онд хэдэн гүйлгээ байгаа вэ?",
+    "Яамны төсөв жил бүр хэд байсан бэ?",
+])
+def test_other_questions_about_years_are_not_about_the_database(question):
+    assert route_question(question).dataset != "coverage"

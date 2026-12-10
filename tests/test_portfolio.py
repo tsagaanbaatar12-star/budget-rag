@@ -157,3 +157,13 @@ def test_only_repayable_loans_are_labelled_as_loans():
     assert is_repayable_loan("Эргэж төлөгдөх зээл олгов")
     assert not is_repayable_loan("Тушаал А/402-2023 оны 1 ээлжийн эргэн төлөгдөх нөхцөлгүй санхүүжилт")
     assert not is_repayable_loan("США дэмжлэг Ипотек зээл төлөлт")     # an employee's mortgage support
+
+
+def test_the_ministrys_sector_means_every_payer_but_the_ministry_paying_its_bodies_stays_the_ministry(load_transactions):
+    # Evaluation N06: "яамны салбарын байгууллагууд" answered with the ministry's own payments only.
+    sector = ask(load_transactions, "2025 онд яамны салбарын байгууллагууд нийт хэдэн төгрөг төлсөн бэ?")
+    assert "180,000,000.00 төгрөг" in sector.text and "Төлсөн байгууллага: " not in sector.text
+    bodies = ask(load_transactions, "Салбарын байгууллагууд 2025 онд нийт хэдэн төгрөг төлсөн бэ?")
+    assert "180,000,000.00 төгрөг" in bodies.text
+    ministry = ask(load_transactions, "Яам харьяа байгууллагууддаа 2025 онд хэдэн төгрөг шилжүүлсэн бэ?")
+    assert "110,000,000.00 төгрөг" in ministry.text

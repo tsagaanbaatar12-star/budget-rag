@@ -166,29 +166,39 @@ def test_answers_keep_their_line_breaks_in_markdown():
 
 
 @pytest.fixture
-def app(index, monkeypatch):
+def app(index, monkeypatch, tmp_path):
     from streamlit.testing.v1 import AppTest
 
     path = index.execute("PRAGMA database_list").fetchone()[2]
     index.close()
     monkeypatch.setenv("BUDGET_RAG_INDEX", path)
     monkeypatch.setenv("LLM_PROVIDER", "none")  # never call an LLM from a test
+    monkeypatch.setenv("BUDGET_RAG_USAGE", str(tmp_path / "usage.sqlite3"))  # never data/usage
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py"), default_timeout=60)
     return app.run()
 
 
-def test_app_starts_with_both_tabs_and_examples(app):
+def test_app_starts_with_its_tabs_and_examples(app):
     assert not app.exception
     assert app.title[0].value == TITLE
-    assert [tab.label for tab in app.tabs] == ["Асуулт хариулт", "Тойм"]
+    assert [tab.label for tab in app.tabs] == ["Асуулт хариулт", "Тойм", "Нягтлах"]
+    review_tab = app.tabs[2]
+    assert any("зөрчил гэсэн үг **биш**" in info.value for info in review_tab.info)  # rule 4, said first
+    assert [header.value for header in review_tab.subheader][:2] == [
+        "Тайлагналт дутуу байж болзошгүй байгууллагууд", "Дүн нь алдаатай байж болзошгүй гүйлгээ"]
     assert any(button.label == "Яамны 2026 оны төсөв хэд вэ?" for button in app.button)
     assert len(app.dataframe) >= 4  # overview tables
     assert [metric.label for metric in app.metric] == ["2025 онд тайлагнасан төлбөр"]  # no budget law in the test index
 
 
-def test_app_answers_a_question_from_the_tables_without_jargon(app):
+def test_app_answers_a_question_from_the_tables_without_jargon(app, tmp_path):
     app.chat_input[0].set_value("2025 онд Шүтээн уул ХХК-д нийт хэдэн төгрөг шилжүүлсэн бэ?").run()
     assert not app.exception
+    from budget_rag.usage import daily
+
+    [today] = daily(tmp_path / "usage.sqlite3")
+    assert (today["Асуулт"], today["Хүснэгтээс"], today["«Санд алга»"]) == (1, 1, 0)  # counted ...
+    assert "Шүтээн".encode() not in (tmp_path / "usage.sqlite3").read_bytes()      # ... the text is not kept
     texts = [block.value for message in app.chat_message for block in message.markdown]
     assert any("Шүтээн уул ХХК" in text and "нийлбэр" in text for text in texts)
     assert not any("SQL" in caption.value for caption in app.caption)  # means nothing to a citizen

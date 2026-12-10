@@ -12,6 +12,24 @@ from .embeddings import Embedder
 
 _WORD = re.compile(r"[0-9A-Za-zА-Яа-яЁёӨөҮү_]+", re.UNICODE)
 
+# Internal audits of aimag-governed organizations (Dornod, Sukhbaatar): kept in the index, but outside the
+# ministry's budget (CLAUDE.md, Scope). They are 8 of the 13 audits and filled the top 5 for questions about
+# the ministry (evaluation E05, X01). Found by their cover page ("Хамрагдсан байгууллага: Дорнод аймгийн …"),
+# so a new local audit is caught too; a question that names an aimag or a local body gets them as before.
+_LOCAL_AUDIT = re.compile(r"хамрагдсан\s+байгууллага\s*:?\s*[^\n]{0,40}аймгийн", re.IGNORECASE)
+_ASKS_LOCAL = re.compile(r"аймаг|аймг|орон\s+нутг|сумын|дүүрг|дорнод|сүхбаатар", re.IGNORECASE)
+LOCAL_PENALTY = 0.05
+
+# Citizens' words -> the documents' words, added to the meaning-based (dense) query only. The ministry's own
+# reports call its budget the budget of the "төсвийн ерөнхийлөн захирагч" (the minister), and an unspent
+# budget "гүйцэтгэл … дутуу зарцуулсан". Without them the National Audit Office's answer to "Яамны 2025 оны
+# төсөв яагаад бүрэн зарцуулагдаагүй вэ?" ranked 73rd; with them, 2nd.
+EXPANSIONS = (
+    (re.compile(r"(?<!сангийн )яам\w*\s+(?:\S+\s+){0,3}төс(?:ө|в)", re.IGNORECASE), "Төсвийн ерөнхийлөн захирагчийн төсөв"),
+    (re.compile(r"зарцуулагдаагүй|зарцуулаагүй|дутуу\s+зарцуул|үлдсэн\s+мөнгө", re.IGNORECASE),
+     "төсвийн гүйцэтгэл дутуу зарцуулсан"),
+)
+
 
 @dataclass(frozen=True)
 class RetrievedChunk:
@@ -19,6 +37,12 @@ class RetrievedChunk:
     body: str
     metadata: dict
     score: float
+    local: bool = False  # an aimag organization's audit: not the ministry's budget
+
+
+def expand_query(question: str) -> str:
+    extra = [words for pattern, words in EXPANSIONS if pattern.search(question)]
+    return " ".join([question, *extra])
 
 
 def _tokens(text: str) -> set[str]:
@@ -35,13 +59,17 @@ def retrieve(
     fiscal_year: str | None = None,
     budget_status: str | None = None,
 ) -> list[RetrievedChunk]:
-    query_vector = embedder.query(question)
+    query_vector = embedder.query(expand_query(question))
     query_tokens = _tokens(question)
     candidates = connection.execute(
         "SELECT chunk_id, body, search_text, metadata_json, embedding "
         "FROM evidence_chunks WHERE embedding_model = ?",
         (embedder.model_id,),
     ).fetchall()
+    local_sources = {
+        json.loads(row["metadata_json"]).get("source_id") for row in candidates if _LOCAL_AUDIT.search(row["body"])
+    } - {None}
+    penalty = 0.0 if _ASKS_LOCAL.search(question) else LOCAL_PENALTY
     # Filter by stored model and vector width so incompatible embedding spaces never mix.
     scored: list[RetrievedChunk] = []
     for row in candidates:
@@ -58,14 +86,34 @@ def retrieve(
         dense = float(np.dot(query_vector, vector))
         doc_tokens = _tokens(row["search_text"])
         lexical = len(query_tokens & doc_tokens) / max(1, len(query_tokens))
-        combined = 0.82 * dense + 0.18 * min(1.0, lexical)
+        local = metadata.get("source_id") in local_sources
+        combined = 0.82 * dense + 0.18 * min(1.0, lexical) - (penalty if local else 0.0)
         scored.append(
             RetrievedChunk(
                 chunk_id=row["chunk_id"],
                 body=row["body"],
                 metadata=metadata,
                 score=combined,
+                local=local,
             )
         )
     scored.sort(key=lambda item: item.score, reverse=True)
-    return [item for item in scored[:top_k] if item.score >= min_score]
+    found = [item for item in scored[:top_k] if item.score >= min_score]
+    return _with_section_neighbour(found, scored[top_k:])
+
+
+def _section(chunk: RetrievedChunk) -> tuple[str, str] | None:
+    source, place = chunk.metadata.get("source_id"), chunk.metadata.get("page_or_section")
+    return (str(source), str(place)) if source and place else None
+
+
+def _with_section_neighbour(found: list[RetrievedChunk], rest: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """The best chunk's section continues in another chunk (a page split in parts, a section in two
+    excerpts): that part comes second, the weakest result goes. The National Audit Office's two excerpts of
+    section 3.5.2 say "the ministry spent 85.9%" and, in the second, why (evaluation E05)."""
+    if not found or _section(found[0]) is None:
+        return found
+    neighbour = next((item for item in rest if _section(item) == _section(found[0])), None)
+    if neighbour is None:
+        return found
+    return [found[0], neighbour, *found[1:]][: len(found)]

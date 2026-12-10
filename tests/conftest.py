@@ -23,6 +23,14 @@ COLUMNS = [
 MINISTRY = {"org_id": 4076, "org_name": "Соёл, спорт, аялал жуулчлал, залуучуудын яам", "org_group": "Яам"}
 
 
+@pytest.fixture(autouse=True)
+def no_supabase(monkeypatch: pytest.MonkeyPatch):
+    """Tests never send counts to Supabase, even when the owner's .env has SUPABASE_URL."""
+    from budget_rag import usage
+
+    monkeypatch.setattr(usage, "supabase_target", lambda: None)
+
+
 def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_no: str = "1",
        org_id: int | str = "", econ_code: str = "", account: str = "", description: str = "test",
        date_blank: bool = False, econ_name: str = "") -> dict[str, str]:

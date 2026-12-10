@@ -126,6 +126,19 @@ def test_law_never_amended_has_only_the_original(tmp_path):
     assert {r.status for r in rows} == {ORIGINAL}
 
 
+def _without_original_tab(page: str) -> str:
+    """legalinfo serves no "Анхны эх" tab for some laws (2024, 2025)."""
+    page = page.replace('<li><a href="#t2" class="nav-link" data-toggle="tab">Анхны эх</a></li>', "")
+    return page[:page.index('<div class="tab-pane" id="t2">')]
+
+
+def test_page_without_the_original_tab_gives_the_law_in_force_only(tmp_path):
+    rows = parse(tmp_path, _without_original_tab(law_page()))
+    assert {(r.status, r.as_of) for r in rows} == {(AMENDED, "2026-10-16")}
+    never_amended = parse(tmp_path, _without_original_tab(law_page(amended=False)))
+    assert {(r.status, r.as_of) for r in never_amended} == {(ORIGINAL, "2025-11-12")}
+
+
 # --- answers ---
 
 def test_national_total_shows_both_versions_and_the_ministry_share(national):
@@ -224,3 +237,74 @@ def test_who_manages_a_year_without_a_law_says_so(national):
     result = answer_sql(national(), "governor", "2024 оны төсвийг хэн захиран зарцуулсан бэ?")
     assert "2024 оны төсвийн хуулийн мэдээлэл одоогийн санд алга." in result.text
     assert len(result.source_lines) == 1
+
+
+# --- several years ---
+
+def _only_in_force(in_force: str) -> str:
+    """A page like the 2024 / 2025 laws: the law in force, no "Анхны эх" tab."""
+    return ('<ul><li><a href="#t1" class="nav-link" data-toggle="tab">Эрх зүйн акт</a></li></ul>'
+            f'<div class="tab-pane" id="t1">{in_force}</div>')
+
+
+@pytest.fixture
+def two_years(tmp_path, monkeypatch):
+    """2025: amended only, the minister 40,000 (25,000 current, 15,000 capital); 2026: both versions."""
+    old = tmp_path / "2025.html"
+    old.write_text(_only_in_force(_version(("40,000.0", "25,000.0", "15,000.0"), "960,000.0", AMENDMENT_NOTE)),
+                   encoding="utf-8")
+    new = tmp_path / "2026.html"
+    new.write_text(law_page(), encoding="utf-8")
+    monkeypatch.setattr(budget_law, "BUDGET_LAWS", {2025: (old, URL + "2025"), 2026: (new, URL + "2026")})
+    connection = connect(tmp_path / "index.sqlite3", rebuild_if_outdated=True)
+    with connection:
+        ingestion._load_national_budget(connection)
+    return connection
+
+
+def test_a_year_without_budget_facts_is_answered_from_its_law(two_years):
+    result = answer_sql(two_years, "budget", "Яамны 2025 оны төсөв хэд вэ?")
+    assert "40,000.0 сая төгрөг" in result.text and AMENDED in result.text
+    assert result.source_lines == (f"[Монгол Улсын 2025 оны төсвийн тухай хууль — {AMENDED} (2026-10-16), 6.1, 7-р зүйл]"
+                              f"({URL}2025)",)
+    capital = answer_sql(two_years, "budget", "Яамны 2025 оны хөрөнгө оруулалтын зардал хэд вэ?")
+    assert "15,000.0 сая төгрөг" in capital.text
+
+
+def test_a_version_the_page_does_not_have_is_not_guessed(two_years):
+    result = answer_sql(two_years, "budget", "Яамны 2025 оны анх баталсан төсөв хэд вэ?")
+    assert "анх баталсан хуулийн текст legalinfo.mn дээр нийтлэгдээгүй" in result.summary
+    assert "одоогийн санд алга" in result.summary and "40,000.0 сая төгрөг" in result.text
+
+
+def test_every_year_is_compared_in_the_law_in_force_with_the_other_version_beside(two_years):
+    result = answer_sql(two_years, "budget", "Яамны төсөв жил бүр хэд байсан бэ?")
+    lines = result.summary.splitlines()
+    assert lines[1].startswith("- 2025:") and lines[2].startswith("- 2026:")
+    assert "өмнөх оноос +25.0%" in lines[2] and "анх баталсан хуулиар" in lines[2]
+    assert any("2025 оны анх баталсан хуулийн текст" in caveat for caveat in result.caveats)
+    assert len(result.source_lines) == 2
+
+
+def test_a_year_with_no_law_names_the_years_there_are(two_years):
+    result = answer_sql(two_years, "budget", "Яамны 2027 оны төсөв хэд вэ?")
+    assert result.text == "2027 оны тохирох төсвийн мөр одоогийн санд алга. Санд 2025, 2026 оны төсвийн хууль бий."
+
+
+def test_overview_lists_every_version_of_every_year(two_years):
+    from budget_rag.overview import budget_by_year
+
+    table = budget_by_year(two_years)
+    assert [(row["Он"], row["Нийт (тэрбум ₮)"], row["Өмнөх оноос"]) for row in table.rows] == [
+        ("2025", 40.0, ""), ("2026", 60.0, ""), ("2026", 50.0, "+25.0%")]
+    assert "2025 оны анх баталсан хуулийн текст" in table.notes[1]
+
+
+def test_what_the_database_holds_is_counted_from_the_tables(two_years):
+    result = answer_sql(two_years, "coverage", "Хэдэн жилийн төсөв санд байгаа вэ?")
+    lines = result.summary.splitlines()
+    assert lines[1] == ("- **Яамны төсөв** (Монгол Улсын төсвийн тухай хуулиар): 2 он — 2025, 2026 "
+                        "(2025 оных зөвхөн тодотгосон хувилбар).")
+    assert not any("Шилэн данс" in line for line in lines)   # no payments in this index: not claimed
+    assert lines[-1].endswith("одоогийн санд алга.")
+    assert result.source_lines[0].startswith("[Монгол Улсын 2026 оны төсвийн тухай хууль")  # the newest law first

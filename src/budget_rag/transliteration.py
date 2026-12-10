@@ -31,8 +31,15 @@ QUESTION_WORDS = (
     "мөнгө мөнгийг мөнгөө авсан авагч хүлээн төлсөн төлөх зарцуулсан зарцуулалт бүрдүүлэгч бүрдүүлэгчид "
     "бүрдүүлдэг орсон харуул жагсаа эрэмбэл яам яамны яаманд яамнаас манай улсын оны онд "
     "захиран захирагч захирагчид захирдаг зарцуулагч зарцуулдаг зарцуулах ерөнхийлөн төвлөрүүлэн шууд "
-    "хариуцдаг удирддаг"
+    "хариуцдаг удирддаг "
+    # talking to the assistant (2026-12-10: "chinii" was read as "цайны", the nearest index word)
+    "чи та би бид чиний таны танай миний манайх чамд танд надад санд сан сангаас мэдээлэл мэдээллийг өгөгдөл "
+    "жил жилийн жилүүд жилүүдийн он онууд онуудын асуулт хариулт тайлбар тайлбарла нийтэд байна байдаг"
 ).split()
+# Chat shorthand, whole words only ("bga" is "байгаа", not "бага")
+CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна", "bna": "байна",
+              "bsan": "байсан", "bsn": "байсан", "bdag": "байдаг", "bdg": "байдаг", "bol": "бол"}
+KNOWN_PREFIX = 5  # Vocabulary.knows: "метроны" is unknown, "төсвийн" known
 MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
 
 _CYR_TO_LATIN = {
@@ -83,6 +90,7 @@ class Vocabulary:
     def __init__(self, texts: Iterable[str]) -> None:
         counts = Counter(word.casefold() for text in texts for word in _CYRILLIC_WORD.findall(text))
         counts.update({word: 1000 for word in QUESTION_WORDS})  # common in questions, rare in documents
+        self._prefixes = {word[:KNOWN_PREFIX] for word in counts}
         best: dict[str, tuple[int, str]] = {}
         for word, count in counts.items():
             key = latin_key(_romanize(word))
@@ -92,6 +100,10 @@ class Vocabulary:
         self._by_first: dict[str, list[str]] = defaultdict(list)
         for key in best:
             self._by_first[key[0]].append(key)
+
+    def knows(self, word: str) -> bool:
+        """Some index word starts with the same letters (inflections differ after the first 5)."""
+        return word.casefold()[:KNOWN_PREFIX] in self._prefixes
 
     def find(self, latin_word: str) -> str | None:
         key = latin_key(latin_word)
@@ -209,7 +221,7 @@ def to_cyrillic(question: str, vocabulary: Vocabulary) -> Conversion:
         nonlocal words
         word = match.group(0)
         words += 1
-        found = vocabulary.find(word)
+        found = CHAT_SHORT.get(word.casefold()) or vocabulary.find(word)
         if found is None:
             unknown.append(word)
             found = _letters(word)
@@ -229,6 +241,7 @@ def acceptable(original: str, converted: str) -> bool:
 class Understood:
     question: str  # what the rest of the system answers
     note: str      # shown above the answer; '' when the question was already Cyrillic
+    unsure: bool = False  # converted offline with unknown words or low confidence (interpretation.py)
 
 
 def understand(question: str, settings: Settings, vocabulary: Vocabulary) -> Understood:
@@ -248,7 +261,7 @@ def understand(question: str, settings: Settings, vocabulary: Vocabulary) -> Und
     note = f"Таны асуултыг ингэж ойлголоо (латинаас кирилл рүү хөрвүүлэв): «{conversion.text}»"
     if conversion.unknown:
         note += f". Танигдаагүй үг: {', '.join(conversion.unknown)} — буруу ойлгосон бол кириллээр бичнэ үү"
-    return Understood(conversion.text, note + ".")
+    return Understood(conversion.text, note + ".", unsure=bool(conversion.unknown) or not conversion.confident)
 
 
 _CACHE: dict[tuple[str, int], Vocabulary] = {}

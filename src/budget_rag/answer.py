@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import sqlite3
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .config import GLOSSARY_PATH, Settings
 from .embeddings import create_embedder
 from .generation import evidence_prompt, generate
 from .glossary import cached_glossary, entry_layers, find_terms, format_related, is_definition_question
+from . import question_types
+from .interpretation import asks_figure, interpret, unclear_reason
 from .retrieval import RetrievedChunk, retrieve
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql
@@ -15,6 +17,16 @@ from .transliteration import index_vocabulary, is_latin, understand
 
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
+# A question word no document uses ("метроны") means the documents are about something else: say so instead
+# of showing the nearest excerpts (evaluation X02). Verb forms ("хийдэг", "дуусах") are skipped: the documents
+# are written in other tenses. Only for document search; tables answer their own questions.
+_VERB_ENDING = re.compile(r"(?:даг|дэг|дог|дөг|сан|сэн|сон|сөн|ах|эх|ох|өх|на|нэ|но|нө|ж|ч|аад|ээд|оод|өөд|вал|вэл|гүй)$")
+
+
+def unknown_words(question: str, vocabulary) -> list[str]:
+    words = re.findall(r"[А-Яа-яЁёӨөҮү]+", question)
+    return [w for w in words if len(w) >= 5 and not _VERB_ENDING.search(w.casefold()) and not vocabulary.knows(w)]
+CHECK_SOURCES = "Та доорх эх сурвалжаас нягтална уу."  # ends every explanation the model wrote (owner, 2026-12-10)
 
 # Words a citizen writes -> the budget_status code used in corpus.jsonl metadata.
 # retrieval.py matches the code as a substring, so "budget_ceiling" also matches
@@ -33,7 +45,8 @@ def _source_label(chunk: RetrievedChunk, number: int) -> str:
     url = metadata.get("source_url")
     local = metadata.get("local_file_path")
     target = f"[эх сурвалж]({url})" if url else str(local or "линк байхгүй")
-    return f"[E{number}] {title} — {location} — {target}"
+    scope = " (аймгийн байгууллагын аудит — яамны төсөвт хамаарахгүй)" if chunk.local else ""
+    return f"[E{number}] {title}{scope} — {location} — {target}"
 
 
 VISIBLE_SOURCES = 3  # sources shown under the short answer; all of them are in the details
@@ -43,12 +56,21 @@ VISIBLE_SOURCES = 3  # sources shown under the short answer; all of them are in 
 class Answer:
     """One answer in layers (owner, 2026-12-10): `short` is read first, `sources` stay visible under it
     (rule 2), `details` is folded in the web app ("Дэлгэрэнгүй"): exact amounts, breakdowns, caveats,
-    the other sources. `note` says how a Latin-letter question was read."""
+    the other sources. `note` says how a Latin-letter question was read; `written_by` names the model that
+    wrote `short` (shown under the answer, not inside it). `evidence` lists the document chunks found, in
+    search order ("GLOSSARY" for a glossary entry); the evaluation (`evaluation.py`) checks them."""
 
     short: str
     details: str = ""
     sources: tuple[str, ...] = ()
     note: str = ""
+    written_by: str = ""
+    evidence: tuple[str, ...] = ()
+    reread_by: str = ""  # the model that re-read an unclear question (interpretation.py); "" = not re-read
+    # What kind of question it was, for the anonymous counts (question_types.py, usage.py); never its text.
+    topic: str = ""
+    need: str = ""
+    year: int = 0
 
     @property
     def text(self) -> str:
@@ -92,7 +114,9 @@ def _join(*answers: Answer) -> Answer:
     """Several answers in one (a definition and a figure; a figure and its explanation)."""
     return Answer("\n\n---\n\n".join(a.short for a in answers),
                   "\n\n".join(a.details for a in answers if a.details),
-                  tuple(line for a in answers for line in a.sources))
+                  tuple(line for a in answers for line in a.sources),
+                  written_by=next((a.written_by for a in answers if a.written_by), ""),
+                  evidence=tuple(chunk for a in answers for chunk in a.evidence))
 
 
 def _evidence_text(chunk: RetrievedChunk) -> str:
@@ -109,7 +133,16 @@ def _evidence_text(chunk: RetrievedChunk) -> str:
         fields.append("OCR шалгалт шаардлагатай")
     if metadata.get("notes"):
         fields.append(f"Эх тэмдэглэл: {metadata['notes']}")
-    return "\n".join(fields) + "\nЭх текст:\n" + chunk.body
+    return "\n".join(fields) + "\nЭх текст:\n" + _without_made_up_example(chunk)
+
+
+def _without_made_up_example(chunk: RetrievedChunk) -> str:
+    """A glossary entry without its "Жишээ (хийсвэр)": the model wrote the made-up example as a real project
+    ("соёлын өвийг дижитал хэлбэрт оруулах төсөл …", evaluation E06 with Gemini). The reader still sees it,
+    labelled, in the excerpts."""
+    if not chunk.chunk_id.startswith("GLOSSARY"):
+        return chunk.body
+    return re.split(r"\s*Жишээ\s*\(хийсвэр\)", chunk.body)[0]
 
 
 def _rag_layers(question: str, chunks: list[RetrievedChunk], settings: Settings, verbose: bool) -> Answer:
@@ -118,16 +151,19 @@ def _rag_layers(question: str, chunks: list[RetrievedChunk], settings: Settings,
         return Answer(NO_INFO)
     numbered = [(chunk.chunk_id, _evidence_text(chunk)[:3000]) for chunk in chunks]
     excerpts = [f"[E{i}] {chunk.body[:850].strip()}" for i, chunk in enumerate(chunks, 1)]
-    details = []
+    details, written_by = [], ""
     if settings.llm_provider == "none":
         short = "Тохирох баримтын хэсгүүд олдлоо. Хиймэл оюун холбогдоогүй тул эх текстийг нь харуулав.\n\n" + excerpts[0]
         details = excerpts[1:]
     else:
         try:
-            short = generate(settings, evidence_prompt(question, numbered))
-            short += (f"\n\n(Энэ тайлбарыг {settings.llm_model} хиймэл оюун доорх эх сурвалжаас бичив; "
-                      "тоо, нэрийг эх сурвалжтай нь тулгана уу.)")
-            details = excerpts
+            written = generate(settings, evidence_prompt(question, numbered)).strip()
+            if written.startswith(NO_INFO):  # the excerpts do not answer it: no sources to check (X01)
+                return Answer(NO_INFO + ".", "**Хайлтаар олдсон хамгийн ойр хэсгүүд** (асуултад хариулаагүй)\n\n"
+                              + "\n\n".join(excerpts), written_by=settings.llm_model,
+                              evidence=tuple(chunk.chunk_id for chunk in chunks))
+            short = written + "\n\n" + CHECK_SOURCES
+            details, written_by = excerpts, settings.llm_model
         except RuntimeError as exc:
             short = (f"Хиймэл оюуны үйлчилгээ ажилласангүй ({exc}). Хариуг таамаглахгүйгээр олдсон эх текстийг "
                      f"харуулав.\n\n{excerpts[0]}")
@@ -139,12 +175,13 @@ def _rag_layers(question: str, chunks: list[RetrievedChunk], settings: Settings,
         details.append("Хайлтын оноо:\n" + "\n".join(
             f"- [E{i}] score={chunk.score:.3f}; chunk_id={chunk.chunk_id}" for i, chunk in enumerate(chunks, 1)))
     sources = tuple(_source_label(chunk, i) for i, chunk in enumerate(chunks, 1))
-    return Answer(short, "\n\n".join(details), sources)
+    return Answer(short, "\n\n".join(details), sources, written_by=written_by,
+                  evidence=tuple(chunk.chunk_id for chunk in chunks))
 
 
 def _glossary_layers(terms) -> Answer:
     short, details, sources = entry_layers(terms)
-    return Answer(short, details, sources)
+    return Answer(short, details, sources, evidence=("GLOSSARY",))
 
 
 def answer_question(
@@ -166,10 +203,74 @@ def answer_layers(
     *,
     verbose: bool = False,
 ) -> tuple[Answer, Route]:
+    layers, route, answered, reading = _read_and_answer(connection, settings, question, verbose)
+    return _with_kind(connection, layers, route, answered, reading), route
+
+
+def _with_kind(connection: sqlite3.Connection, layers: Answer, route: Route, answered: str, reading) -> Answer:
+    """Label the answer with its kind for the counts: the template used, and a calculation no template
+    makes (Gemini's `need` when it was asked anyway, else a keyword guess; "other" when unanswered)."""
+    need = (reading.need if reading else "") or question_types.guess_need(answered, question_types.known_years(connection))
+    unanswered = ("одоогийн санд алга" in layers.short or route.kind == "unsupported_sql"
+                  or (route.kind == "rag" and asks_figure(answered)))
+    if not need and unanswered:
+        need = "other"
+    return replace(layers, topic=question_types.topic(connection, route, answered), need=need,
+                   year=question_types.first_year(answered))
+
+
+def _read_and_answer(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool):
+    """-> (answer, route, the question actually answered, Gemini's reading or None)."""
     # A question typed in Latin letters is converted to Cyrillic first; the user sees how it was read.
-    understood = understand(question, settings, index_vocabulary(connection)) if is_latin(question) else None
+    original = question
+    vocabulary = index_vocabulary(connection)
+    understood = understand(question, settings, vocabulary) if is_latin(question) else None
     if understood:
         question = understood.question
+    route = route_question(question)
+    # An unclear question is re-read by Gemini into one of the fixed templates (never a number, never SQL).
+    # LLM_REREAD=always: every question is read; a clear one changes only when the reading picks another template.
+    # Unknown words count only for document search: a table question often names a company the index never saw.
+    unknown = unknown_words(question, vocabulary) if route.kind == "rag" else []
+    reason = unclear_reason(question, route, unknown, bool(understood and understood.unsure))
+    asked = settings.reread == "always" or (settings.reread == "unclear" and bool(reason))
+    reading = interpret(settings, original, cached_glossary(GLOSSARY_PATH)) if asked else None
+    # A table answer is replaced only by another template; a document search or a missing template by any reading.
+    replaces = route.kind in {"rag", "unsupported_sql"} and bool(reason)
+    if reading and reading.canonical and reading.canonical != question and (replaces or _elsewhere(reading, question, route)):
+        layers, route = _layers(connection, settings, reading.canonical, verbose)
+        return (replace(layers, note=_reread_note(settings, reading.canonical), reread_by=settings.llm_model), route,
+                reading.canonical, reading)
+    layers, route = _layers(connection, settings, question, verbose)
+    # A table that found nothing may have been the wrong one: re-read once, and use the reading only if it finds data.
+    if (reading is None and route.kind in {"sql", "mixed"} and "одоогийн санд алга" in layers.short
+            and settings.llm_provider == "gemini" and settings.reread != "off"):
+        reading = interpret(settings, original, cached_glossary(GLOSSARY_PATH))
+        if reading and reading.canonical and reading.canonical != question:
+            other, other_route = _layers(connection, settings, reading.canonical, verbose)
+            if "одоогийн санд алга" not in other.short:
+                return (replace(other, note=_reread_note(settings, reading.canonical), reread_by=settings.llm_model),
+                        other_route, reading.canonical, reading)
+    if understood:
+        layers = replace(layers, note=understood.note)
+    return layers, route, question, reading
+
+
+def _elsewhere(reading, question: str, route: Route) -> bool:
+    """The reading sends a clear question to another template than the router did."""
+    if reading.intent == "definition":
+        return not is_definition_question(question)
+    other = route_question(reading.canonical)
+    return (other.kind, other.dataset) != (route.kind, route.dataset)
+
+
+def _reread_note(settings: Settings, canonical: str) -> str:
+    return (f"Таны асуултыг ингэж ойлголоо ({settings.llm_model} тайлбарлав): «{canonical}». "
+            "Буруу ойлгосон бол өөрөөр асууна уу.")
+
+
+def _layers(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> tuple[Answer, Route]:
+    """The answer to a Cyrillic question: glossary, tables and/or documents."""
     route = route_question(question)
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
     definition = is_definition_question(question)
@@ -183,9 +284,7 @@ def answer_layers(
             layers = _join(_glossary_layers(terms), layers)
         elif terms and route.kind in {"rag", "mixed"}:  # e.g. "Яагаад тодотгол хийдэг вэ?"
             related = format_related(terms)
-            layers = Answer(layers.short, "\n\n".join(p for p in (layers.details, related) if p), layers.sources)
-    if understood:
-        layers = Answer(layers.short, layers.details, layers.sources, understood.note)
+            layers = replace(layers, details="\n\n".join(p for p in (layers.details, related) if p))
     return layers, route
 
 
@@ -208,6 +307,11 @@ def _answer_with_data(
         if route.kind == "sql":
             return _sql_layers(sql_result), route
 
+    if route.kind == "rag":
+        unknown = unknown_words(question, index_vocabulary(connection))
+        if unknown:
+            words = ", ".join(f"«{word}»" for word in unknown)
+            return Answer(f"{NO_INFO}. Санд байгаа баримтуудад {words} гэсэн үг огт гардаггүй."), route
     embedder = create_embedder(settings)
     year_match = re.search(r"\b(20\d{2})\b", question)
     status_filter = None
@@ -226,9 +330,14 @@ def _answer_with_data(
     rag = _rag_layers(question, chunks, settings, verbose)
     if sql_result is None:
         return rag, route
+    if "одоогийн санд алга" in sql_result.text and rag.evidence:
+        # "2025 оны тохирох төсвийн мөр одоогийн санд алга" first, the documents' answer second, read as
+        # "no answer" (evaluation E05): the documents answer, the tables' gap is a note in the details.
+        note = "**Хүснэгтээс:** " + sql_result.text
+        return replace(rag, details="\n\n".join(p for p in (rag.details, note) if p)), route
     figure = _sql_layers(sql_result)
     if defined:
         details = "\n\n".join(p for p in (figure.details, "**Баримтын тайлбар**\n\n" + rag.short, rag.details) if p)
-        return Answer(figure.short, details, figure.sources + rag.sources), route
-    explained = Answer("**Баримтын тайлбар**\n\n" + rag.short, rag.details, rag.sources)
+        return Answer(figure.short, details, figure.sources + rag.sources, evidence=rag.evidence), route
+    explained = replace(rag, short="**Баримтын тайлбар**\n\n" + rag.short)
     return _join(figure, explained), route
