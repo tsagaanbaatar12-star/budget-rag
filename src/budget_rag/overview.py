@@ -1,0 +1,258 @@
+"""Figures for the web app's Overview tab: fixed SQL over the index, no LLM.
+
+Each function returns a Table: rows for st.dataframe, notes (caveats shown under the table) and
+sources (Markdown links). The same rules as the chat answers apply:
+- amounts are summed as published; rows that may be wrong or may not be spending are counted and named
+  in their own columns, with the total without them next to the published one (owner, 2026-12-09/10);
+- different statuses of the budget (анх баталсан / тодотгосон / төсөл / хязгаар) are separate rows;
+- repeated payments count once (duplicate_of IS NULL), non-spending payments are left out and listed.
+"""
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from .completeness import doubtful_amounts
+from .ingestion import is_financing_received, is_repayable_loan
+from .sql_answers import MINISTER, NON_SPENDING_LABELS
+
+SHILENDANS = "[Шилэн данс, маягт 1116](https://shilendans.gov.mn)"
+FORM_1116_NOTE = ("Зөвхөн Шилэн дансанд маягт 1116-аар тайлагнасан төлбөр: цалин ороогүй, зөвхөн 5 сая төгрөгөөс "
+                  "дээш төлбөрийг заавал тайлагнадаг тул байгууллагын бүх зарлага биш.")
+# The budget's statuses in the order they happen (the ceiling comes before the law).
+STATUS_ORDER = ("төсвийн хязгаар", "анх баталсан хууль", "тодотголын төсөл", "тодотгосон хууль")
+STATUS_NOTES = {
+    "төсвийн хязгаар": "хязгаар, батлагдсан төсөв биш",
+    "тодотголын төсөл": "УИХ-д өргөн мэдүүлсэн төсөл, батлагдсан хууль биш",
+}
+
+
+@dataclass
+class Table:
+    rows: list[dict[str, object]]
+    notes: list[str] = field(default_factory=list)
+    sources: list[str] = field(default_factory=list)
+
+
+def million(value_100th_mnt: int) -> float:
+    """Hundredths of a tögrög -> million tögrög, rounded to 0.1 (only for display)."""
+    return round(value_100th_mnt / 100 / 1_000_000, 1)
+
+
+def years(connection: sqlite3.Connection) -> list[int]:
+    return [int(row[0]) for row in connection.execute(
+        "SELECT DISTINCT substr(report_month, 1, 4) FROM transactions ORDER BY 1 DESC")]
+
+
+def ministry_budget(connection: sqlite3.Connection, year: int) -> Table:
+    """The ministry's budget (the minister as budget governor) in every status, plus its share of the
+    state budget where the law gives both figures."""
+    facts: dict[str, dict[str, sqlite3.Row]] = defaultdict(dict)
+    for row in connection.execute(
+        "SELECT status, measure, amount_100th_mnt, as_of, source_url FROM budget_facts "
+        "WHERE fiscal_year = ? AND agency LIKE 'Соёл%сайд'", (year,)
+    ):
+        facts[row["status"]][row["measure"]] = row
+    shares = {}
+    for status, ministry, total in connection.execute(
+        "SELECT m.status, m.amount_100th_mnt, t.amount_100th_mnt FROM national_budget m "
+        "JOIN national_budget t ON t.fiscal_year = m.fiscal_year AND t.status = m.status AND t.article = '7' "
+        "AND t.governor = '' AND t.row_no = 0 "
+        "WHERE m.fiscal_year = ? AND m.article = '6.1' AND m.governor = ? AND m.item = '' AND m.level = 0",
+        (year, MINISTER),
+    ):
+        shares[status] = (ministry, total)
+    rows, sources = [], []
+    for status in sorted(facts, key=lambda s: STATUS_ORDER.index(s) if s in STATUS_ORDER else len(STATUS_ORDER)):
+        measures = facts[status]
+        total = measures.get("нийт зардал") or measures.get("нийт")
+
+        def amount(measure: str) -> float | None:
+            return million(measures[measure]["amount_100th_mnt"]) if measure in measures else None
+
+        share = shares.get(status)
+        rows.append({
+            "Төлөв": status,
+            "Огноо": total["as_of"] if total else "",
+            "Нийт зардал (сая ₮)": million(total["amount_100th_mnt"]) if total else None,
+            "Урсгал зардал": amount("урсгал зардал"),
+            "Хөрөнгө оруулалт": amount("хөрөнгө оруулалтын зардал"),
+            "Улсын төсөвт эзлэх хувь": f"{share[0] / share[1] * 100:.2f}%" if share else "",
+            "Тайлбар": STATUS_NOTES.get(status, ""),
+        })
+        if total:
+            sources.append(f"[{status} ({total['as_of']})]({total['source_url']})")
+    notes = []
+    if rows:
+        notes.append("Төсвийн ерөнхийлөн захирагчийн (сайдын) нэгтгэсэн багц: яамны төв аппарат болон харьяа "
+                     "байгууллагууд орно. Төлөв бүрийг тусад нь харуулав, нэгтгээгүй.")
+    if shares:
+        notes.append("Эзлэх хувь = яамны дүн (хуулийн 6.1-р зүйл) / улсын төсвийн нийт зарлага (7-р зүйл).")
+    return Table(rows, notes, sources)
+
+
+def _spending(connection: sqlite3.Connection, year: int | None = None) -> list[sqlite3.Row]:
+    """Counted spending rows: no repeated copies, no balance returns or transfers."""
+    where, params = "duplicate_of IS NULL AND non_spending = ''", []
+    if year is not None:
+        where += " AND report_month LIKE ?"
+        params.append(f"{year}-%")
+    return connection.execute(
+        f"SELECT csv_row, report_month, org_id, org_name, org_group, amount_100th_mnt, econ_code, econ_name, "
+        f"transaction_description, internal_transfer, source_url FROM transactions WHERE {where}",
+        params,
+    ).fetchall()
+
+
+def _kind(row: sqlite3.Row, doubtful: dict[int, str]) -> str:
+    """'doubtful' / 'financing' / 'loan' / '' — one label per row, in the same order as the chat answers."""
+    if int(row["csv_row"]) in doubtful:
+        return "doubtful"
+    if is_financing_received(row["econ_code"], row["econ_name"]):
+        return "financing"
+    if is_repayable_loan(row["transaction_description"]):
+        return "loan"
+    return ""
+
+
+class _Sums:
+    """Published total of a group of rows and the parts that may be wrong or may not be spending."""
+
+    def __init__(self) -> None:
+        self.rows = 0
+        self.total = 0
+        self.parts = {"doubtful": 0, "financing": 0, "loan": 0}
+        self.internal = 0
+
+    def add(self, row: sqlite3.Row, kind: str) -> None:
+        amount = int(row["amount_100th_mnt"])
+        self.rows += 1
+        self.total += amount
+        if kind:
+            self.parts[kind] += amount
+        if row["internal_transfer"] and kind != "doubtful":
+            self.internal += amount
+
+    def columns(self) -> dict[str, object]:
+        return {
+            "Гүйлгээ": self.rows,
+            "Нийтэлсэн дүн (сая ₮)": million(self.total),
+            "Үүнээс алдаатай байж болзошгүй": million(self.parts["doubtful"]),
+            "Үүнээс код 122005": million(self.parts["financing"]),
+            "Үүнээс эргэн төлөгдөх зээл": million(self.parts["loan"]),
+            "Эдгээрийг хассан дүн": million(self.total - sum(self.parts.values())),
+        }
+
+
+_PART_NOTES = (
+    "«Алдаатай байж болзошгүй»: боломжгүй их дүн, эсвэл төлсөн байгууллагын тэр оны бүх төсвөөс их төлбөр — "
+    "Шилэн дансанд нийтэлснээр нь нийлбэрт орсон.",
+    "«Код 122005» (төсвөөс санхүүжих): төлбөр биш, хүлээн авсан санхүүжилт байж болзошгүй.",
+    "«Эргэн төлөгдөх зээл»: зээлдэгч буцааж төлөх мөнгө тул зарлага биш байж болзошгүй.",
+)
+
+
+def payments_by_year(connection: sqlite3.Connection) -> Table:
+    doubtful = doubtful_amounts(connection)
+    sums: dict[str, _Sums] = defaultdict(_Sums)
+    payers: dict[str, set[int]] = defaultdict(set)
+    for row in _spending(connection):
+        year = row["report_month"][:4]
+        sums[year].add(row, _kind(row, doubtful))
+        payers[year].add(int(row["org_id"]))
+    # The newest month reported in any way (an "empty" month or a balance return also counts).
+    last_month = dict(connection.execute(
+        "SELECT substr(report_month, 1, 4), MAX(report_month) FROM (SELECT report_month FROM transactions "
+        "UNION SELECT report_month FROM report_months WHERE status IN ('submitted', 'empty')) GROUP BY 1"))
+    rows = [{"Он": year, "Сүүлийн тайлан": last_month[year], "Төлсөн байгууллага": len(payers[year]),
+             **sums[year].columns(), "Үүнээс багц доторх шилжүүлэг": million(sums[year].internal)}
+            for year in sorted(sums, reverse=True)]
+    notes = [FORM_1116_NOTE,
+             "Давхардсан байж болзошгүй мөрийг нэг удаа тоолсон; үлдэгдэл буцаалт, данс хоорондын шилжүүлэг, "
+             "орлого төвлөрүүлэлтийг хассан (доорх «Зарлага биш гүйлгээ» хүснэгт).",
+             *_PART_NOTES,
+             "«Багц доторх шилжүүлэг»: яамны багцын нэг байгууллага нөгөөдөө шилжүүлсэн мөнгө (алдаатай байж "
+             "болзошгүй дүнгээс бусад); хүлээн авагч нь түүнийгээ дахин зарцуулбал давхар тоологдоно."]
+    partial = [f"{row['Он']} ({row['Сүүлийн тайлан']} хүртэл)" for row in rows if not row["Сүүлийн тайлан"].endswith("-12")]
+    if partial:
+        notes.append("Бүтэн биш он: " + ", ".join(partial) + ".")
+    return Table(rows, notes, [SHILENDANS])
+
+
+def payments_by_payer(connection: sqlite3.Connection, year: int) -> Table:
+    doubtful = doubtful_amounts(connection)
+    sums: dict[int, _Sums] = defaultdict(_Sums)
+    names: dict[int, tuple[str, str, str]] = {}
+    for row in _spending(connection, year):
+        org = int(row["org_id"])
+        sums[org].add(row, _kind(row, doubtful))
+        if org not in names:
+            names[org] = (row["org_name"], row["org_group"], row["source_url"])
+    rows = [{"Төлсөн байгууллага": names[org][0], "Бүлэг": names[org][1], **sums[org].columns(),
+             "Шилэн данс": names[org][2]}
+            for org in sorted(sums, key=lambda org: sums[org].total, reverse=True)]
+    notes = [FORM_1116_NOTE, *_PART_NOTES[:1], "«Шилэн данс» багана: тэр байгууллагын тайлангийн нэг сар."]
+    return Table(rows, notes, [SHILENDANS])
+
+
+def payments_by_category(connection: sqlite3.Connection, year: int, top: int = 15) -> Table:
+    """Spending by economic classification code (what the money was for)."""
+    doubtful = doubtful_amounts(connection)
+    sums: dict[str, _Sums] = defaultdict(_Sums)
+    names: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for row in _spending(connection, year):
+        code = row["econ_code"] or ""
+        sums[code].add(row, _kind(row, doubtful))
+        names[code][row["econ_name"] or ""] += 1
+    ordered = sorted(sums, key=lambda code: sums[code].total, reverse=True)
+    rows = []
+    for code in ordered[:top]:
+        name = max(names[code], key=names[code].get) if names[code] else ""
+        rows.append({"Ангиллын код": code or "(бичээгүй)", "Зориулалт": name or "(бичээгүй)", **sums[code].columns()})
+    notes = [FORM_1116_NOTE, "Эдийн засгийн ангиллын кодоор (мөнгийг юунд зарцуулсан); нэг код олон нэртэй "
+             "бичигдсэн бол хамгийн олон давтагдсан нэрийг харуулав."]
+    if len(ordered) > top:
+        notes.append(f"Эхний {top} ангиллыг харуулав (нийт {len(ordered)}).")
+    return Table(rows, notes, [SHILENDANS])
+
+
+REPORT_STATUS_LABELS = {
+    "submitted": "Тайлан ирүүлсэн",
+    "empty": "«5 саяас дээш төлбөр байхгүй» гэж ирүүлсэн",
+    "missing": "Тайлан ирүүлээгүй",
+    "no_form": "Маягт 1116 огт нийтлээгүй",
+}
+
+
+def report_status(connection: sqlite3.Connection, year: int) -> Table:
+    """How many organization-months were reported, and which organizations have gaps."""
+    counts = dict(connection.execute(
+        "SELECT status, COUNT(*) FROM report_months WHERE report_month LIKE ? GROUP BY status", (f"{year}-%",)))
+    rows = [{"Төлөв": label, "Байгууллага-сар": counts.get(status, 0)} for status, label in REPORT_STATUS_LABELS.items()]
+    gaps: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    for name, month, status in connection.execute(
+        "SELECT COALESCE(o.org_name, r.org_id), r.report_month, r.status FROM report_months r "
+        "LEFT JOIN organizations o ON o.org_id = r.org_id "
+        "WHERE r.report_month LIKE ? AND r.status IN ('missing', 'no_form') ORDER BY 1, 2", (f"{year}-%",)
+    ):
+        gaps[str(name)][status].append(month[5:])
+    notes = [f"{REPORT_STATUS_LABELS['missing']}: " + "; ".join(
+        f"{name} ({', '.join(months['missing'])}-р сар)" for name, months in gaps.items() if months["missing"])]
+    no_form = [name for name, months in gaps.items() if months["no_form"]]
+    if no_form:
+        notes.append(f"{REPORT_STATUS_LABELS['no_form']}: " + "; ".join(no_form) + ".")
+    if not any(months["missing"] for months in gaps.values()):
+        notes = notes[1:]
+    return Table(rows, notes, [SHILENDANS])
+
+
+def non_spending(connection: sqlite3.Connection, year: int) -> Table:
+    """Balance returns, own-account transfers and revenue transfers: not counted as spending."""
+    rows = [{"Төрөл": NON_SPENDING_LABELS.get(kind, kind), "Байгууллага": name, "Гүйлгээ": n,
+             "Дүн (сая ₮)": million(total)}
+            for kind, name, n, total in connection.execute(
+                "SELECT non_spending, org_name, COUNT(*), SUM(amount_100th_mnt) FROM transactions "
+                "WHERE non_spending != '' AND duplicate_of IS NULL AND report_month LIKE ? "
+                "GROUP BY non_spending, org_name ORDER BY non_spending, SUM(amount_100th_mnt) DESC", (f"{year}-%",))]
+    return Table(rows, ["Эдгээр нь зарлага биш тул дээрх нийлбэрт ороогүй."], [SHILENDANS])

@@ -50,6 +50,7 @@ get approval before architectural changes.
 | Ministry first (2026-12-10) | A question that names the ministry, its sectors or organizations (`routing.mentions_ministry`; "Сангийн яам" excluded) is answered about the ministry: its payments stay with the payment table even when they name a tax ("Яам НӨАТ хэд төлсөн бэ?"); in a national answer the ministry's lines come first (spending share and rank; for revenue its own row of article 3) and the national totals follow as "харьцуулахад"; the list of all ТЕЗ only when ranking/listing words ask for it | Owner: the assistant is specialized for the ministry |
 | LLM wiring (2026-12-10) | Gemini over REST (no SDK), `gemini-3.5-flash-lite` (listed in Google's model docs); the LLM only phrases RAG evidence — SQL answers are never sent through it; its text is labelled as written by that model; any failure (`generation.LlmError`: bad key, missing model, free-tier 429, blocked) shows the evidence instead; `llm-check` tests key, model and [E1] citing with one short request | Owner tests the connection before the web app; free tier first |
 | Latin-letter questions (2026-12-10) | A question typed mostly in Latin letters ("Yamnii 2026 onii tusuv hed ve?") is converted to Cyrillic before routing (`transliteration.py`): offline first — each Latin word is matched by a rough spelling key (ө/о/ү/у → u, ы/й/и/ь → i, h = kh = x, v = w, double letters once; ≤ 1–2 letters off) to the most frequent word of the index's vocabulary; when < 75% of the words are found and Gemini is enabled, Gemini converts it, used only if Cyrillic and every number is kept. The answer starts with "Таны асуултыг ингэж ойлголоо …" and names unknown words | Owner chose the hybrid: offline is free, unlimited and testable; Gemini covers free-form text. Before, on 6 test questions: the 3 that need SQL went to document search, no glossary hit, 0/30 of the Cyrillic twin's top-5 documents; after: same route 6/6, same glossary 6/6, documents 30/30 |
+| Web app (2026-12-10) | `streamlit run streamlit_app.py` → `webapp.py`: tab "Асуулт хариулт" (chat over `answer_question`, Latin questions included, ≤ 500 characters, how each answer was made shown under it) and "Тойм" (`overview.py`: the ministry's budget by status, form 1116 payments by year / payer / economic code, report statuses, non-spending). It opens the index read-only (`db.connect_readonly`; `BUDGET_RAG_INDEX` overrides the path) and loads the embedding model once per process. Tables show amounts as published, with doubtful / 122005 / loan parts in their own columns; bar charts leave out doubtful amounts (stated under the chart) because one 14.7-quadrillion row would hide every other bar. The sidebar says when questions go to Gemini. The Review tab comes with Phase 5 | First local version; hosting not chosen yet |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -76,6 +77,8 @@ src/budget_rag/
   retrieval.py    dense + lexical hybrid search over evidence_chunks
   generation.py   optional Gemini/OpenAI phrasing of RAG evidence; ministry-first, evidence-only prompt
   answer.py       glue: route → SQL and/or RAG → formatted answer
+  overview.py     fixed figures for the web app's Overview tab (tables + notes + sources)
+  webapp.py       Streamlit UI (Chat, Overview); entry point streamlit_app.py at the repo root
   cli.py          `collect`, `collect-execution`, `collect-revenue`, `llm-check`, `ingest`, `ask`, `chat`, `anomalies`,
                   `completeness`
 tests/            pytest; tests must not depend on data/ (not in git)
@@ -104,6 +107,7 @@ PYTHONPATH=src python -m budget_rag collect-execution   # form 1590, newest repo
 PYTHONPATH=src python -m budget_rag completeness [--year 2025] [--top 15]
 PYTHONPATH=src python -m budget_rag llm-check           # needs .env: LLM_PROVIDER=gemini, GEMINI_API_KEY
 PYTHONPATH=src python -m budget_rag collect-revenue     # NSO revenue by tax type (2 requests), then ingest
+streamlit run streamlit_app.py --server.address localhost   # web app on http://localhost:8501
 python -m pytest
 ```
 
@@ -113,7 +117,8 @@ python -m pytest
 - [x] Phase 1 — glossary: "X гэж юу вэ?" answered exactly from the glossary; other questions get a
       "Холбогдох нэр томьёо" block; rows also embedded for RAG. Examples are always labelled хийсвэр.
 - [ ] Phase 2 — 20-question eval (8 numeric, 8 explanation, 4 not-in-database) + eval script
-- [ ] Phase 3 — Streamlit Chat + Overview tabs
+- [~] Phase 3 — Streamlit Chat + Overview tabs run locally (2026-12-10); still to do: hosting (where, how the
+      index and model get there), the owner's review of the pages
 - [~] Phase 4 — done: form 1116 for the whole portfolio (88 orgs, 2023-01..2026-11, 18,456 rows; the
       ministry's rows match its own earlier file exactly); month statuses; form 1590 execution and the
       reporting-completeness list; the 2026 state budget law (national totals, ТЕЗ shares, revenue

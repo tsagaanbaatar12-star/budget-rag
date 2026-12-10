@@ -141,6 +141,18 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 SCHEMA_VERSION = 13
 
 
+def connect_readonly(path: Path) -> sqlite3.Connection:
+    """For the web app: opens the index read-only, so a page can never change the data."""
+    if not path.is_file():
+        raise RuntimeError(f"Индекс олдсонгүй ({path}). `python -m budget_rag ingest`-ийг ажиллуулна уу.")
+    connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+        connection.close()
+        raise RuntimeError("Индексийн бүтэц хуучирсан байна. `python -m budget_rag ingest`-ийг дахин ажиллуулна уу.")
+    return connection
+
+
 def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)

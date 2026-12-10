@@ -1,0 +1,6 @@
+# Streamlit settings for this app (streamlit run streamlit_app.py).
+[browser]
+gatherUsageStats = false   # do not send usage statistics to Streamlit
+
+[server]
+maxUploadSize = 1          # the app accepts no uploads

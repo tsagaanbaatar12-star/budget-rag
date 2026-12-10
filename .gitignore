@@ -12,3 +12,4 @@ data/*
 # Small, hand-reviewed files belong in git even though *.csv is ignored above.
 !eval/**/*.csv
 !data/glossary/*.csv
+.streamlit/secrets.toml

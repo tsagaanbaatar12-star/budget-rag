@@ -144,7 +144,13 @@ class GeminiEmbedder:
         return self._one(text, query=True)
 
 
+_LOCAL_MODELS: dict[str, LocalE5Embedder] = {}
+
+
 def create_embedder(settings: Settings) -> Embedder:
     if settings.embedding_provider == "gemini":
         return GeminiEmbedder(settings)
-    return LocalE5Embedder(settings.embedding_model)
+    # Loading the local model takes seconds, so each model is loaded once per process (chat, web app).
+    if settings.embedding_model not in _LOCAL_MODELS:
+        _LOCAL_MODELS[settings.embedding_model] = LocalE5Embedder(settings.embedding_model)
+    return _LOCAL_MODELS[settings.embedding_model]
