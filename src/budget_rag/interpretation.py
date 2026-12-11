@@ -30,6 +30,7 @@ INTENTS = {
     "ministry_share": "яамны төсөв улсын төсвийн хэдэн хувь",
     "national_budget": "Монгол Улсын (улсын) нийт төсөв, зарлага",
     "national_revenue": "улсын төсвийн орлого, түүнийг хэн бүрдүүлдэг, татварын төрлүүд",
+    "revenue_sources": "яамны (эсвэл улсын) төсөв хаанаас, хэний халааснаас, ямар татвараас бүрддэг",
     "payments_total": "Шилэн дансаар төлсөн нийт мөнгө: яамны бүх байгууллага, эсвэл name-д нэрлэсэн нэг төлөгч байгууллага",
     "payments_to": "name-д нэрлэсэн хүлээн авагчид (компани, холбоо, байгууллага) шилжүүлсэн нийт мөнгө",
     "top_recipients": "хамгийн их мөнгө хүлээн авсан байгууллагууд",
@@ -125,6 +126,8 @@ def _canonical(intent: str, year: int | None, version: str, measure: str, name: 
         return f"Монгол Улсын {of_year}нийт төсөв хэд вэ?"
     if intent == "national_revenue":
         return f"Улсын {of_year}төсвийн орлогыг хэн бүрдүүлдэг вэ?"
+    if intent == "revenue_sources":
+        return f"Яамны {of_year}төсөв хаанаас бүрддэг вэ?"
     if intent == "payments_total":
         if name:
             return f"{in_year}{name} нийт хэдэн төгрөг зарцуулсан бэ?"

@@ -41,7 +41,22 @@ _PROJECT = re.compile(r"төсл|УТ\s*\d", re.IGNORECASE)  # investment projec
 # The ministry, its sectors or its organizations. The assistant is the ministry's: such a question is
 # answered about the ministry first ("Яам НӨАТ хэд төлсөн бэ?" asks for its payments, not Mongolia's VAT).
 # "Сангийн яам" (Ministry of Finance) is not ours.
-_MINISTRY = re.compile(r"соёл|спорт|аялал\s+жуулчлал|залуучу|(?<!сангийн )яам|музей|театр", re.IGNORECASE)
+_MINISTRY = re.compile(r"соёл|спорт|аялал\s+жуулчлал|залуучу|(?<!сангийн )яам(?!д)|музей|театр", re.IGNORECASE)
+# "яамд", "яамдад", "яамдын" = ministries in general (plural), not ours.
+
+# "Яамны төсөв хаанаас бүрддэг вэ?", "хэний халааснаас", "юунаас бүрддэг": where the money comes from
+# (owner, 2026-12-11). Answered from the law, the NSO tables and form 1590 (sql_answers._revenue_sources_answer).
+_SOURCES = re.compile(r"хаанаас|халааснаас|хэний\s+(?:\w+\s+)?(?:халаас|мөнг|татвар)|юунаас\s+(?:\w+\s+)?бүрд"
+                      r"|эх\s+үүсвэр|бүрддэг|санхүүж(?:дэг|үүлдэг)", re.IGNORECASE)
+_MONEY_WORDS = re.compile(r"төсөв|төсв|орлог|мөнг|санхүүж", re.IGNORECASE)
+_PAYMENT_WORDS = re.compile(r"гүйлгээ|төлсөн|шилжүүлсэн|хүлээн\s+ав", re.IGNORECASE)
+# "Улсын төсөв яамдад хэрхэн хуваарилагддаг вэ?": the law's article 6.1, even when asked with "хэрхэн".
+_DISTRIBUTION = re.compile(r"хуваарил", re.IGNORECASE)
+
+
+def is_revenue_sources_question(question: str) -> bool:
+    return bool(_SOURCES.search(question) and _MONEY_WORDS.search(question)
+                and not _PAYMENT_WORDS.search(question) and not _PROJECT.search(question))
 
 
 def mentions_ministry(question: str) -> bool:
@@ -124,6 +139,9 @@ def route_question(question: str) -> Route:
         return Route("sql", dataset="governor", reason="Хуулиар төсвийг хэн захиран зарцуулдгийг харуулна.")
     if is_execution_question(question):
         return Route("sql", dataset="execution", reason="Батлагдсан төсөв ба гүйцэтгэлийг маягт 1590-аас тооцно.")
+    if is_revenue_sources_question(question):
+        return Route("sql", dataset="revenue_sources", reason="Төсвийн мөнгө хаанаас бүрддэгийг хууль, ҮСХ-ны "
+                     "хүснэгтээр харуулна.")
     received_ranking = bool(_RANKING.search(question) and _RECEIVED_MONEY.search(question))
     ministry = mentions_ministry(question)
     tax_revenue = bool(_TAX_REVENUE.search(question)) and not ministry
@@ -138,6 +156,8 @@ def route_question(question: str) -> Route:
     document_scope = bool(_DOCUMENT_SCOPE.search(question))
     national = bool(_NATIONAL.search(question) or tax_revenue) and not _PROJECT.search(question) or ministry_revenue
 
+    if national and _DISTRIBUTION.search(question):
+        return Route("sql", dataset="national", reason="Улсын төсвийн хуваарилалтыг хуулийн 6.1-р зүйлээр харуулна.")
     # "Улсын төсвийн гол бүрдүүлэгч хэн бэ?" names no number, but the law's tables answer it.
     if not numeric and not aggregate and not (national and not explanation):
         return Route("rag", reason="Нэр томьёо, журам эсвэл баримтын агуулга хайна.")

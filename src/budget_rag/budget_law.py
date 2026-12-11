@@ -33,6 +33,8 @@ from .config import DATA_ROOT
 LAWS_DIR = DATA_ROOT / "laws"
 # fiscal year -> (saved page, its address). Add a year by saving its legalinfo page here.
 BUDGET_LAWS = {
+    2023: (LAWS_DIR / "2023_tosviin_tuhai_huuli_legalinfo.html",   # amended 2023-06-16; no "Анхны эх" tab
+           "https://legalinfo.mn/mn/detail?lawId=16532001935011"),
     2024: (LAWS_DIR / "2024_tosviin_tuhai_huuli_legalinfo.html",
            "https://legalinfo.mn/mn/detail?lawId=16960457247471"),
     2025: (LAWS_DIR / "2025_tosviin_tuhai_huuli_legalinfo.html",

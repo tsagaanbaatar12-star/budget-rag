@@ -727,6 +727,26 @@ def reembed(connection: sqlite3.Connection, settings: Settings, batch: int = 16,
     return done, len(rows) - done
 
 
+def _load_local_revenue(connection: sqlite3.Connection) -> tuple[int, bool]:
+    """Local budget revenue by type from the saved NSO table (collect-revenue); nothing when never collected."""
+    path = national_revenue.LOCAL_SAVED_FILE
+    digest = _sha256(path) if path.is_file() else "missing"
+    if not _needs_sync(connection, "local_revenue", digest):
+        return connection.execute("SELECT COUNT(*) FROM local_revenue").fetchone()[0], False
+    rows = [
+        (r.year, r.code, r.item, _amount_hundredths(str(r.amount_million), million=True), r.updated,
+         national_revenue.LOCAL_PAGE_URL)
+        for r in (national_revenue.parse_local(path) if path.is_file() else [])
+    ]
+    connection.execute("DELETE FROM local_revenue")
+    connection.executemany(
+        "INSERT INTO local_revenue(year, code, item, amount_100th_mnt, updated, source_url) VALUES (?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    _mark_sync(connection, "local_revenue", digest)
+    return len(rows), True
+
+
 def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -> dict[str, tuple[int, bool]]:
     if limit is not None and limit < 1:
         raise ValueError("--limit 1 буюу түүнээс их бүхэл тоо байна.")
@@ -742,6 +762,7 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
                 "budget_facts": _load_budget_facts(connection),
                 "national_budget": _load_national_budget(connection),
                 "national_revenue": _load_national_revenue(connection),
+                "local_revenue": _load_local_revenue(connection),
                 "transactions": _load_transactions(connection),
                 "budget_execution": _load_execution(connection),
                 "investments": _load_investments(connection),

@@ -24,6 +24,7 @@ TOPICS = {
     "ministry_share": "Улсын төсөвт эзлэх хувь",
     "national_budget": "Улсын төсөв",
     "national_revenue": "Улсын төсвийн орлого",
+    "revenue_sources": "Төсөв хаанаас бүрддэг",
     "payments_total": "Шилэн дансны нийт төлбөр",
     "payments_to": "Нэг хүлээн авагчид шилжүүлсэн",
     "top_recipients": "Хамгийн их хүлээн авагчид",

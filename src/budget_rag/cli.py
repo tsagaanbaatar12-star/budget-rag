@@ -59,7 +59,7 @@ def _parser() -> argparse.ArgumentParser:
     execution.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага")
     execution.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     sub.add_parser("collect-revenue",
-                   help="ҮСХ-ноос нэгдсэн төсвийн орлогыг татварын төрлөөр татах (2 хүсэлт)")
+                   help="ҮСХ-ноос нэгдсэн болон орон нутгийн төсвийн орлогыг төрлөөр татах (4 хүсэлт)")
     sub.add_parser("llm-check", help="LLM API (Gemini) холболтыг нэг богино асуултаар шалгах")
     counts = sub.add_parser("usage", help="вэб апп-д ирсэн асуултын тоо, өдрөөр (асуултын текст хадгалдаггүй)")
     counts.add_argument("--days", type=int, default=30)
@@ -323,11 +323,17 @@ def main(argv: list[str] | None = None) -> int:
                   f"{result['hidden_registers']} мөр. Git-д commit хийж push хийхэд апп шинэчлэгдэнэ.")
             return 0
         if args.command == "collect-revenue":
-            from .national_revenue import collect, parse
+            import time
+
+            from .national_revenue import collect, collect_local, parse, parse_local
 
             path = collect()
             periods = sorted({row.period for row in parse(path)})
-            print(f"{path}: {periods[0]}..{periods[-1]} ({len(periods)} сар, өссөн дүнгээр). Дараа нь `ingest`.")
+            print(f"{path}: {periods[0]}..{periods[-1]} ({len(periods)} сар, өссөн дүнгээр).")
+            time.sleep(1)  # one request per second
+            local = collect_local()
+            years = sorted({row.year for row in parse_local(local)})
+            print(f"{local}: орон нутгийн төсөв {years[0]}..{years[-1]} (жилээр). Дараа нь `ingest`.")
             return 0
         if args.command == "ingest":
             outcomes = ingest_all(args.index, settings, limit=args.limit)

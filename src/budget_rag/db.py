@@ -110,6 +110,15 @@ CREATE TABLE IF NOT EXISTS national_revenue (  -- нэгдсэн төсвийн 
     source_url TEXT NOT NULL,
     PRIMARY KEY (period, code)
 );
+CREATE TABLE IF NOT EXISTS local_revenue (  -- орон нутгийн төсвийн орлого төрлөөр, ҮСХ (national_revenue.py)
+    year INTEGER NOT NULL,                 -- a whole year (гүйцэтгэл)
+    code TEXT NOT NULL,                    -- NSO category code of DT_NSO_0800_004V1
+    item TEXT NOT NULL,                    -- e.g. "Орлогын албан татвар"
+    amount_100th_mnt INTEGER NOT NULL,
+    updated TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    PRIMARY KEY (year, code)
+);
 CREATE TABLE IF NOT EXISTS investments (
     id INTEGER PRIMARY KEY,
     csv_row INTEGER NOT NULL,
@@ -139,7 +148,11 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
+# Older versions whose tables are all unchanged in SCHEMA_VERSION (only new tables were added since): connect()
+# creates the new tables instead of rebuilding the index. 13 -> 14 added local_revenue; a rebuild would embed
+# every chunk again — with Gemini more than the free tier's 1,000 texts a day (2026-12-11).
+ADDITIVE_SINCE = {13}
 
 
 def publish_index(source: Path, target: Path) -> dict[str, int]:
@@ -181,7 +194,7 @@ def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connect
     connection.row_factory = sqlite3.Row
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
-    if tables and version != SCHEMA_VERSION:
+    if tables and version != SCHEMA_VERSION and version not in ADDITIVE_SINCE:
         if not rebuild_if_outdated:
             connection.close()
             raise RuntimeError(

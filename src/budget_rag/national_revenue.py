@@ -95,6 +95,48 @@ TREE: dict[str, tuple[str, str | None]] = {
     "51": ("Тусламжийн орлого", "4"),
 }
 
+# --- local budgets (орон нутгийн төсөв), to tell which taxes reach the state budget -------------------
+# The consolidated budget's taxes go to the state budget, to local budgets or to the social insurance
+# fund. The NSO's yearly table of local budget revenue by type lets us take the local part out: property
+# tax and land fees are wholly local, about half of income tax too (2023-2025), while VAT, excise,
+# customs duties and royalties never appear in it. What is left after the local taxes and social
+# insurance contributions is (approximately) the tax revenue of the state budget, which pays for the
+# ministries — computed from two published tables, never published as such (answers say so).
+LOCAL_TABLE_ID = "DT_NSO_0800_004V1"
+LOCAL_API_URL = ("https://data.1212.mn/api/v1/mn/NSO/Economy,%20environment/Government%20budget/"
+                 f"{LOCAL_TABLE_ID}.px")
+LOCAL_PAGE_URL = ("https://data.1212.mn/pxweb/mn/NSO/NSO__Economy,%20environment__Government%20budget/"
+                  f"{LOCAL_TABLE_ID}.px/")
+LOCAL_SAVED_FILE = DATA_ROOT / "national_revenue" / f"nso_{LOCAL_TABLE_ID}.json"
+LOCAL_TAX = "2"  # "Татварын орлого" of local budgets
+SOCIAL_INSURANCE = "11"  # consolidated "Нийгмийн даатгалын орлого": goes to the social insurance fund
+# consolidated tax type (TREE code) -> the same tax in the local table (its code), or None when the local
+# table has no such category (the tax does not go to local budgets). Checked against the labels below.
+STATE_TAX_LINES: dict[str, str | None] = {
+    "14": "15",   # НӨАТ
+    "7": "3",     # орлогын албан татвар
+    "33": "22",   # ашигт малтмалын нөөц ашигласны төлбөр
+    "29": None,   # импортын барааны гаалийн албан татвар
+    "18": None,   # онцгой албан татвар
+    "12": "13",   # хөрөнгийн албан татвар
+    "35": "24",   # газрын төлбөр
+    "31": "20",   # улсын тэмдэгтийн хураамж
+}
+LOCAL_LABELS = {
+    "2": "Татварын орлого", "3": "Орлогын албан татвар", "13": "Хөрөнгийн/Өмчийн татвар",
+    "15": "Нэмэгдсэн өртгийн албан татвар", "20": "Улсын тэмдэгтийн хураамж",
+    "22": "Ашигт малтмалын нөөц ашигласны төлбөр", "24": "Газрын төлбөр",
+}
+
+
+@dataclass(frozen=True)
+class LocalRow:
+    year: int
+    code: str
+    item: str
+    amount_million: Decimal
+    updated: str
+
 
 @dataclass(frozen=True)
 class RevenueRow:
@@ -141,6 +183,60 @@ def collect(path: Path = SAVED_FILE, http: Callable[[str, bytes | None], str] = 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding="utf-8")
     return path
+
+
+def collect_local(path: Path = LOCAL_SAVED_FILE, http: Callable[[str, bytes | None], str] = _http) -> Path:
+    """Two requests: the local budget table's description, then every category for years >= FIRST_YEAR."""
+    meta = json.loads(http(LOCAL_API_URL, None))
+    variables = {variable["code"]: variable for variable in meta["variables"]}
+    years = [code for code, label in zip(variables["Он"]["values"], variables["Он"]["valueTexts"])
+             if int(label[:4]) >= FIRST_YEAR]
+    query = {
+        "query": [
+            {"code": "Үзүүлэлт", "selection": {"filter": "item", "values": variables["Үзүүлэлт"]["values"]}},
+            {"code": "Он", "selection": {"filter": "item", "values": years}},
+        ],
+        "response": {"format": "json-stat2"},
+    }
+    body = http(LOCAL_API_URL, json.dumps(query).encode("utf-8"))
+    parse_local_text(body)  # check before saving
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def parse_local(path: Path = LOCAL_SAVED_FILE) -> list[LocalRow]:
+    return parse_local_text(path.read_text(encoding="utf-8"))
+
+
+def parse_local_text(text: str) -> list[LocalRow]:
+    """json-stat2 of DT_NSO_0800_004V1 -> one row per year and category that has a value."""
+    data = json.loads(text)
+    if data["extension"]["px"]["tableid"] != LOCAL_TABLE_ID:
+        raise ValueError(f"ҮСХ-ны хүснэгт {LOCAL_TABLE_ID} биш байна.")
+    dims, sizes = data["id"], data["size"]
+
+    def labels(dim: str) -> list[tuple[str, str]]:
+        category = data["dimension"][dim]["category"]
+        return [(code, category["label"][code].strip()) for code in sorted(category["index"], key=category["index"].get)]
+
+    categories, years = labels("Үзүүлэлт"), labels("Он")
+    found = dict(categories)
+    for code, label in LOCAL_LABELS.items():
+        if found.get(code) != label:
+            raise ValueError(f"ҮСХ-ны орон нутгийн ангилал өөрчлөгдсөн: {code} = '{found.get(code)}', хүлээсэн '{label}'.")
+    position = {dim: i for i, dim in enumerate(dims)}
+    strides = [1] * len(dims)
+    for i in range(len(dims) - 2, -1, -1):
+        strides[i] = strides[i + 1] * sizes[i + 1]
+    updated = data.get("updated", "")[:10]
+    rows = []
+    for c, (code, label) in enumerate(categories):
+        for y, (_, year) in enumerate(years):
+            value = data["value"][c * strides[position["Үзүүлэлт"]] + y * strides[position["Он"]]]
+            if value is not None:
+                rows.append(LocalRow(int(year), code, label, Decimal(str(value)), updated))
+    return rows
 
 
 def parse(path: Path = SAVED_FILE) -> list[RevenueRow]:
