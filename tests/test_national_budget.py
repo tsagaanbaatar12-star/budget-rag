@@ -165,7 +165,7 @@ def test_ministry_revenue_question_gives_the_ministry_row_of_article_3(national)
     result = ask(national(), "Соёлын яамны орлого хэд вэ?")
     lines = result.text.splitlines()
     assert lines[1] == (f"{MINISTER}ын төвлөрүүлэх орлого (3-р зүйл): 1,000.0 сая төгрөг — Харьяа төсөвт байгууллагын "
-                        "өөрийн орлого 1,000.0 сая төгрөг (3-р зүйлийн нийт орлогын 0.10%); анх баталсан хууль "
+                        "өөрийн орлого 1,000.0 сая төгрөг (3-р зүйлийн нийт орлогын 0.10%), анх баталсан хууль "
                         "(2025-11-12): 1,000.0 сая төгрөг.")
     assert lines[2].startswith("Харьцуулбал: улсын төсвийн орлогын 99.90%-ийг Сангийн сайд (Татварын ерөнхий газар, "
                                "Гаалийн ерөнхий газар г.м.) төвлөрүүлдэг")
@@ -193,7 +193,7 @@ def test_original_version_names_its_unexplained_gap(national):
 def test_who_collects_revenue(national):
     result = ask(national(), "Улсын төсвийн орлогыг хамгийн их бүрдүүлдэг нь хэн бэ?")
     assert ("1. Сангийн сайд — 1,000,000.0 сая төгрөг (99.90%): Татварын ерөнхий газар 600,000.0 сая төгрөг "
-            "(үүнээс: Төсвийн тогтворжуулалтын санд 50,000.0 сая төгрөг); Гаалийн ерөнхий газар 400,000.0") in result.text
+            "(үүнээс: Төсвийн тогтворжуулалтын санд 50,000.0 сая төгрөг), Гаалийн ерөнхий газар 400,000.0") in result.text
     assert any("4-р зүйлийн тэнцвэржүүлсэн орлогоос 101,000.0 сая төгрөгөөр их" in caveat for caveat in result.caveats)
     assert any("татварын төрлөөрх задаргаа" in caveat for caveat in result.caveats)
 
@@ -228,7 +228,7 @@ def test_who_manages_the_budget_names_the_minister_the_amount_by_law_and_the_hea
     assert result.text.startswith(f"Хуулиар яамны төсвийг **{MINISTER}** захиран зарцуулна.")
     assert "**төсвийн ерөнхийлөн захирагч** (ТЕЗ)" in result.text and "**төсвийн шууд захирагч** (ТШЗ)" in result.text
     # the law in force first, the first-enacted law beside it
-    assert ("2026 онд сайдад 50.0 тэрбум төгрөг батлагдсан (тодотгосон хууль, 2026-10-16; анх баталсан хуулиар "
+    assert ("2026 онд сайдад 50.0 тэрбум төгрөг батлагдсан (тодотгосон хууль, 2026-10-16, анх баталсан хуулиар "
             "60.0 тэрбум төгрөг).") in result.text
     assert "legalinfo.mn/mn/detail/12254" in result.source_lines[0] and URL in result.source_lines[1]
 

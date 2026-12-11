@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 
@@ -48,7 +49,8 @@ def index_path() -> Path:
     return INDEX_PATH if INDEX_PATH.is_file() else PUBLIC_INDEX_PATH
 
 
-SECRET_SETTINGS = ("LLM_PROVIDER", "LLM_MODEL", "GEMINI_API_KEY", "TOP_K", "LLM_REREAD", "SUPABASE_URL", "SUPABASE_KEY")
+SECRET_SETTINGS = ("LLM_PROVIDER", "LLM_MODEL", "GEMINI_API_KEY", "TOP_K", "LLM_REREAD", "SUPABASE_URL", "SUPABASE_KEY",
+                   "EMBEDDING_PROVIDER", "EMBEDDING_MODEL")
 
 
 def load_secrets() -> None:
@@ -59,6 +61,20 @@ def load_secrets() -> None:
         return
     for key, value in secrets.items():
         os.environ.setdefault(key, value)
+
+
+def follow_index_embedding(path: Path) -> None:
+    """The index decides which embedding model reads the questions (2026-12-11: gemini-embedding-001), so
+    publishing a new index needs no change in the Secrets. A model named in the Secrets still wins; a wrong
+    one is reported by `retrieval.rank` instead of answering every document question "санд алга"."""
+    try:
+        with closing(connect_readonly(path)) as connection:
+            models = [row[0] for row in connection.execute("SELECT DISTINCT embedding_model FROM evidence_chunks")]
+    except (RuntimeError, sqlite3.Error):  # no index or an old one: main() and the answers say so
+        return
+    if len(models) == 1:
+        os.environ.setdefault("EMBEDDING_PROVIDER", "gemini" if models[0].startswith("gemini-") else "local")
+        os.environ.setdefault("EMBEDDING_MODEL", models[0])
 
 
 def to_markdown(text: str) -> str:
@@ -82,10 +98,11 @@ def ask(settings: Settings, question: str) -> dict[str, object]:
 
 
 def _how(kind: str, written_by: str) -> str:
-    """The grey line under an answer: where it came from, and which model wrote it (not in the answer)."""
+    """The grey line under an answer: where it came from, and that AI wrote the text, without the model's name
+    (owner, 2026-12-11: model names mean nothing to citizens)."""
     label = ROUTE_LABELS.get(kind, "")
     if written_by:
-        label = (label + "; " if label else "") + f"тайлбарыг {written_by} хиймэл оюун бичив"
+        label = (label + ", " if label else "") + "тайлбарыг хиймэл оюун бичив"
     return label
 
 
@@ -153,7 +170,7 @@ def _show_table(table: overview.Table, *, link_column: str | None = None) -> Non
     for note in table.notes:
         st.caption(note)
     if table.sources:
-        st.caption("Эх сурвалж: " + "; ".join(table.sources))
+        st.caption("Эх сурвалж: " + ", ".join(table.sources))
     if table.details:  # never shown inside another expander (Streamlit does not nest them)
         with st.expander(table.details.title or "Дэлгэрэнгүй"):
             _show_table(table.details)
@@ -172,16 +189,16 @@ def _bar_chart(table: overview.Table, label: str, title: str, top: int = 15) -> 
     frame = pd.DataFrame(table.rows[:top])
     if frame.empty:
         return
-    frame["Дүн (тэрбум ₮)"] = (frame["Нийтэлсэн дүн (сая ₮)"] - frame["Үүнээс алдаатай байж болзошгүй"]) / 1000
+    frame["Дүн (тэрбум ₮)"] = (frame[overview.PUBLISHED] - frame[overview.DOUBTFUL]) / 1000
     chart = alt.Chart(frame, title=title).mark_bar(color=BAR_COLOR, size=18, cornerRadiusEnd=4).encode(
         x=alt.X("Дүн (тэрбум ₮):Q", title="тэрбум төгрөг"),
         y=alt.Y(f"{label}:N", sort="-x", title=None, axis=alt.Axis(labelLimit=1000)),  # never cut a name
         tooltip=[alt.Tooltip(f"{label}:N"), alt.Tooltip("Дүн (тэрбум ₮):Q", format=",.2f"),
-                 alt.Tooltip("Гүйлгээ:Q")],
+                 alt.Tooltip(f"{overview.COUNT}:Q")],
     ).properties(height=26 * len(frame) + 40)
     st.altair_chart(chart, width="stretch")
-    if (frame["Үүнээс алдаатай байж болзошгүй"] > 0).any():
-        st.caption("Графикт алдаатай байж болзошгүй дүнг хассан; хүснэгтэд Шилэн дансанд нийтэлснээр нь байна.")
+    if (frame[overview.DOUBTFUL] > 0).any():
+        st.caption("Графикт ⚠ бичилтийн алдаа бололтой дүнг хассан. Хүснэгтэд Шилэн дансанд бичигдсэнээр нь байна.")
 
 
 def _budget_chart(table: overview.Table) -> None:
@@ -223,8 +240,10 @@ def overview_tab() -> None:
         return
     year = st.selectbox("Он сонгох", years, index=min(1, len(years) - 1))  # the last full year by default
     by_payer = _table("payments_by_payer", year, path, stamp)
-    st.subheader(f"{year} онд хэн хэдийг төлсөн бэ")
-    _bar_chart(by_payer, "Төлсөн байгууллага", f"{year}: хамгийн их төлбөр хийсэн 15 байгууллага")
+    # "зарцуулсан", not "төлсөн": the owner read "who paid" as paying the Ministry of Finance (2026-12-11)
+    st.subheader(f"{year} онд аль байгууллага хэдийг зарцуулсан бэ")
+    _bar_chart(by_payer, "Төлсөн байгууллага",
+               f"{year}: хамгийн их зарцуулсан 15 байгууллага (Шилэн дансанд тайлагнасан 5 саяас дээш төлбөр)")
     with st.expander(f"Бүх {len(by_payer.rows)} байгууллагын хүснэгт"):
         _show_table(by_payer, link_column="Шилэн данс")
 
@@ -274,10 +293,10 @@ def review_tab() -> None:
         years = overview.years(connection)
     choice = st.selectbox("Он", ["Бүх он", *years], key="review_year")
     gaps = _review("reporting_gaps", None if choice == "Бүх он" else int(choice), path, stamp)
-    st.caption(f"{len(gaps)} байгууллага-жил; хамгийн их мөнгөтэй нь эхэнд.")
+    st.caption(f"{len(gaps)} байгууллага-жил. Хамгийн их мөнгөтэй нь эхэнд.")
     _show_items(gaps[:30])
     if len(gaps) > 30:
-        st.caption("Эхний 30-ыг харуулав; бүгдийг `python -m budget_rag completeness` командаар харна.")
+        st.caption("Эхний 30-ыг харуулав. Бүгдийг `python -m budget_rag completeness` командаар харна.")
 
     st.subheader("Дүн нь алдаатай байж болзошгүй гүйлгээ")
     st.caption("Шилэн дансанд нийтэлснээр нь тоолдог боловч бүхэл салбарын, эсвэл төлсөн байгууллагын жилийн бүх "
@@ -301,17 +320,14 @@ def sidebar(settings: Settings) -> None:
         st.markdown(
             "- Яамны багцын (соёл, спорт, аялал жуулчлал, залуучууд, харьяа байгууллагууд) төсөв, Шилэн дансны "
             "төлбөрийн талаар асуултад эх сурвалжтай хариулна.\n"
-            "- Тоог эх сурвалжаас нь шууд тооцдог; хиймэл оюун тоо зохиохгүй.\n"
+            "- Тоог эх сурвалжаас нь шууд тооцдог, хиймэл оюун тоо зохиохгүй.\n"
             "- Мэдээлэл байхгүй бол «Энэ талаарх мэдээлэл одоогийн санд алга» гэж хэлнэ."
         )
         st.markdown("### Анхааруулга")
-        st.caption("Туршилтын хувилбар. Тоо, нэрийг эх сурвалжтай нь тулгана уу. Шилэн дансанд 5 сая төгрөгөөс "
-                   "дээш төлбөрийг л заавал тайлагнадаг, цалин ордоггүй.")
-        if settings.llm_provider == "gemini":
-            st.caption(f"Баримтаас хариулах үед асуулт тань Google-ийн {settings.llm_model} загвар руу илгээгдэнэ "
-                       "(үнэгүй хувилбарт Google өгөгдлийг ашиглаж болзошгүй). Хувийн мэдээлэл бүү бичнэ үү.")
-        st.caption("Асуултын текстийг хадгалдаггүй; зөвхөн өдөр бүр хэдэн асуулт ирж, ямар төрлийнх (төсөв, "
-                   "төлбөр, нэр томьёо …), аль оных байж, хэд нь хариулагдсаныг тоолдог.")
+        # Two lines only (owner, 2026-12-11): the Google and question-count notes were cut as too long.
+        st.caption("Тоо, нэрийг эх сурвалжтай нь тулгана уу. Шилэн дансанд 5 сая төгрөгөөс дээш төлбөрийг л "
+                   "заавал тайлагнадаг, цалин ордоггүй.")
+        st.caption("Хувийн мэдээллээ бүү бичнэ үү.")
         if st.query_params.get("usage"):  # the owner's view: ?usage=1 (counts only, nothing personal)
             with st.expander("Хэрэглээ (өдрөөр)", expanded=True):
                 counts = usage.daily(days=30)
@@ -334,6 +350,7 @@ def main() -> None:
     st.set_page_config(page_title="Яамны төсвийн туслах", page_icon="📊", layout="wide")
     st.title(TITLE)
     load_secrets()
+    follow_index_embedding(index_path())
     settings = Settings.load()
     sidebar(settings)
     if not index_path().is_file():

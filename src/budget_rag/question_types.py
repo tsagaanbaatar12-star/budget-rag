@@ -29,6 +29,7 @@ TOPICS = {
     "top_recipients": "Хамгийн их хүлээн авагчид",
     "balance_returns": "Буцаалт, данс хоорондын шилжүүлэг",
     "governor": "Төсвийн захирагч",
+    "budget_execution": "Төсвийн гүйцэтгэл",
     "coverage": "Санд юу байгаа",
     "definition": "Нэр томьёо",
     "documents": "Баримт бичиг",

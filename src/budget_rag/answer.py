@@ -10,7 +10,7 @@ from .generation import evidence_prompt, generate
 from .glossary import cached_glossary, entry_layers, find_terms, format_related, is_definition_question
 from . import question_types
 from .interpretation import asks_figure, interpret, unclear_reason
-from .retrieval import RetrievedChunk, retrieve
+from .retrieval import WORDS_ONLY_NOTE, RetrievedChunk, embed_question, rank
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql
 from .transliteration import index_vocabulary, is_latin, understand
@@ -215,8 +215,10 @@ def _with_kind(connection: sqlite3.Connection, layers: Answer, route: Route, ans
                   or (route.kind == "rag" and asks_figure(answered)))
     if not need and unanswered:
         need = "other"
-    return replace(layers, topic=question_types.topic(connection, route, answered), need=need,
-                   year=question_types.first_year(answered))
+    topic = question_types.topic(connection, route, answered)
+    if topic == "budget_execution" and need == "plan_vs_actual":
+        need = ""  # the template answers it (2026-12-11); the need stays for questions it cannot answer
+    return replace(layers, topic=topic, need=need, year=question_types.first_year(answered))
 
 
 def _read_and_answer(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool):
@@ -265,8 +267,8 @@ def _elsewhere(reading, question: str, route: Route) -> bool:
 
 
 def _reread_note(settings: Settings, canonical: str) -> str:
-    return (f"Таны асуултыг ингэж ойлголоо ({settings.llm_model} тайлбарлав): «{canonical}». "
-            "Буруу ойлгосон бол өөрөөр асууна уу.")
+    # No model name: citizens do not need it (owner, 2026-12-11); `Answer.reread_by` keeps it for the counts.
+    return f"Таны асуултыг ингэж ойлголоо: «{canonical}». Буруу ойлгосон бол өөрөөр асууна уу."
 
 
 def _layers(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> tuple[Answer, Route]:
@@ -312,22 +314,29 @@ def _answer_with_data(
         if unknown:
             words = ", ".join(f"«{word}»" for word in unknown)
             return Answer(f"{NO_INFO}. Санд байгаа баримтуудад {words} гэсэн үг огт гардаггүй."), route
-    embedder = create_embedder(settings)
+    try:
+        embedder = create_embedder(settings)
+        model_id, query_vector = embedder.model_id, embed_question(embedder, question)
+    except RuntimeError:  # no Gemini key, or the local model cannot load: search by words alone
+        model_id, query_vector = settings.embedding_model, None
     year_match = re.search(r"\b(20\d{2})\b", question)
     status_filter = None
     for words, code in STATUS_CODES.items():
         if words in question.casefold():
             status_filter = code
             break
-    chunks = retrieve(
+    chunks = rank(  # query_vector None: the embedding service failed, words only
         connection,
-        embedder,
+        model_id,
         question,
+        query_vector,
         top_k=settings.top_k,
         fiscal_year=year_match.group(1) if year_match else None,
         budget_status=status_filter,
     )
     rag = _rag_layers(question, chunks, settings, verbose)
+    if query_vector is None:
+        rag = replace(rag, short=f"{rag.short}\n\n{WORDS_ONLY_NOTE}")
     if sql_result is None:
         return rag, route
     if "одоогийн санд алга" in sql_result.text and rag.evidence:

@@ -75,6 +75,23 @@ _INVESTMENT = re.compile(r"хөрөнгө\s+оруулалт|төслийн\s+к
 _DOCUMENT_SCOPE = re.compile(r"аудит|тайлан|журам|хууль|баримт|нэр\s+томьёо|шилэн\s+данс", re.IGNORECASE)
 
 
+# Approved budget vs what was spent ("гүйцэтгэл", "хэмнэсэн үү, хэтрүүлсэн үү"): form 1590 (owner, 2026-12-11).
+# A budget word is needed too ("гүйцэтгэсэн ажил" in a payment is not one); "яагаад" / "шалтгаан" ask the
+# documents why (eval E05), "гэж юу" the glossary, "аудит" an audit's findings.
+_EXECUTION = re.compile(r"гүйцэтгэ|биелэлт|хэмнэс|хэмнэв|хэтрүүл|хэтэрс|зарцуулагдаагүй|дутуу\s+зарцуул"
+                        r"|бүрэн\s+зарцуул", re.IGNORECASE)
+_PLANNED = re.compile(r"төсөв|төсв|батлагдсан|төлөвлөгөө|төлөвлөс", re.IGNORECASE)
+_WHY = re.compile(r"яагаад|шалтгаан|гэж\s+(?:юу|юуг)|юу\s+гэсэн|аудит", re.IGNORECASE)
+
+
+def is_execution_question(question: str) -> bool:
+    if not (_EXECUTION.search(question) and _PLANNED.search(question)) or _WHY.search(question):
+        return False
+    if _NATIONAL.search(question) and not mentions_ministry(question):
+        return False  # the state budget's execution is not in the database
+    return not (_INVESTMENT.search(question) or _PROJECT.search(question))
+
+
 @dataclass(frozen=True)
 class Route:
     kind: RouteKind
@@ -105,6 +122,8 @@ def route_question(question: str) -> Route:
         return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
     if is_governor_question(question):
         return Route("sql", dataset="governor", reason="Хуулиар төсвийг хэн захиран зарцуулдгийг харуулна.")
+    if is_execution_question(question):
+        return Route("sql", dataset="execution", reason="Батлагдсан төсөв ба гүйцэтгэлийг маягт 1590-аас тооцно.")
     received_ranking = bool(_RANKING.search(question) and _RECEIVED_MONEY.search(question))
     ministry = mentions_ministry(question)
     tax_revenue = bool(_TAX_REVENUE.search(question)) and not ministry

@@ -22,8 +22,16 @@ from .ingestion import is_financing_received, is_repayable_loan
 from .sql_answers import MINISTER, NON_SPENDING_LABELS, ministry_law_by_year
 
 SHILENDANS = "[Шилэн данс, маягт 1116](https://shilendans.gov.mn)"
-FORM_1116_NOTE = ("Зөвхөн Шилэн дансанд маягт 1116-аар тайлагнасан төлбөр: цалин ороогүй, зөвхөн 5 сая төгрөгөөс "
-                  "дээш төлбөрийг заавал тайлагнадаг тул байгууллагын бүх зарлага биш.")
+FORM_1116_NOTE = ("Зөвхөн Шилэн дансанд тайлагнасан төлбөр: цалин болон 5 сая төгрөгөөс бага төлбөр ороогүй тул "
+                  "байгууллагуудын бүх зардал биш.")
+# Column names of the payment tables, in plain words (owner, 2026-12-11: "an ordinary person cannot read it")
+COUNT = "Төлбөрийн тоо"
+PUBLISHED = "Шилэн дансанд бичигдсэн дүн (сая ₮)"
+DOUBTFUL = "Үүнээс ⚠ бичилтийн алдаа бололтой"
+FINANCING = "Үүнээс хүлээн авсан санхүүжилт байж магадгүй"
+LOAN = "Үүнээс буцааж төлөгдөх зээл"
+WITHOUT = "Эдгээр гурвыг хассан дүн"
+INTERNAL = "Үүнээс яамны байгууллагууд хооронд шилжүүлсэн"
 # The budget's statuses in the order they happen (the ceiling comes before the law).
 STATUS_ORDER = ("төсвийн хязгаар", "анх баталсан хууль", "тодотголын төсөл", "тодотгосон хууль")
 STATUS_LABELS = {
@@ -131,7 +139,7 @@ def ministry_budget(connection: sqlite3.Connection, year: int) -> Table:
     if rows:
         notes.append("Төсвийн ерөнхийлөн захирагчийн (сайдын) нэгтгэсэн багц: яамны төв аппарат болон харьяа "
                      "байгууллагууд орно. Төлөв бүрийг тусад нь харуулав, нэгтгээгүй. Тэрбум төгрөгөөр, "
-                     "0.1 хүртэл тоймлов; сая төгрөгөөр нь эх сурвалжид.")
+                     "0.1 хүртэл тоймлов. Сая төгрөгөөр нь эх сурвалжид бий.")
     if shares:
         notes.append("Эзлэх хувь = яамны дүн (хуулийн 6.1-р зүйл) / улсын төсвийн нийт зарлага (7-р зүйл).")
     return Table(rows, notes, sources)
@@ -227,20 +235,21 @@ class _Sums:
 
     def columns(self) -> dict[str, object]:
         return {
-            "Гүйлгээ": self.rows,
-            "Нийтэлсэн дүн (сая ₮)": million(self.total),
-            "Үүнээс алдаатай байж болзошгүй": million(self.parts["doubtful"]),
-            "Үүнээс код 122005": million(self.parts["financing"]),
-            "Үүнээс эргэн төлөгдөх зээл": million(self.parts["loan"]),
-            "Эдгээрийг хассан дүн": million(self.total - sum(self.parts.values())),
+            COUNT: self.rows,
+            PUBLISHED: million(self.total),
+            DOUBTFUL: million(self.parts["doubtful"]),
+            FINANCING: million(self.parts["financing"]),
+            LOAN: million(self.parts["loan"]),
+            WITHOUT: million(self.total - sum(self.parts.values())),
         }
 
 
 _PART_NOTES = (
-    "«Алдаатай байж болзошгүй»: боломжгүй их дүн, эсвэл төлсөн байгууллагын тэр оны бүх төсвөөс их төлбөр — "
-    "Шилэн дансанд нийтэлснээр нь нийлбэрт орсон.",
-    "«Код 122005» (төсвөөс санхүүжих): төлбөр биш, хүлээн авсан санхүүжилт байж болзошгүй.",
-    "«Эргэн төлөгдөх зээл»: зээлдэгч буцааж төлөх мөнгө тул зарлага биш байж болзошгүй.",
+    "⚠ Бичилтийн алдаа бололтой: дүн нь боломжгүй их (жишээ нь нэг тоог хоёр удаа залгаж бичсэн), эсвэл тухайн "
+    "байгууллагын жилийн бүх төсвөөс их. Шилэн дансанд бичигдсэнээр нь нийт дүнд орсон.",
+    "Хүлээн авсан санхүүжилт байж магадгүй (ангиллын код 122005): байгууллага бусдад төлсөн биш, Сангийн яамнаас "
+    "авсан мөнгөө тайлагнасан байж болзошгүй.",
+    "Буцааж төлөгдөх зээл: зээлдэгч эргүүлж төлөх мөнгө тул зардал биш байж болзошгүй.",
 )
 
 
@@ -271,31 +280,29 @@ def payments_by_year(connection: sqlite3.Connection) -> Table:
         rows.append({"Он": year,
                      "Хугацаа": f"1–{int(last[5:])} сар" + ("" if last.endswith("-12") else " (бүтэн биш)"),
                      "Тайлагнасан төлбөр (тэрбум ₮)": billion(sums[year].without_doubtful),
-                     "Гүйлгээ": sums[year].rows,
-                     "Төлсөн байгууллага": len(payers[year])})
-    notes = ["Шилэн дансанд маягт 1116-аар тайлагнасан төлбөр. Цалин болон 5 сая төгрөгөөс бага төлбөр "
-             "ороогүй тул байгууллагуудын бүх зардал биш."]
+                     COUNT: sums[year].rows,
+                     "Байгууллагын тоо": len(payers[year])})
+    notes = [FORM_1116_NOTE]
     doubtful = [f"{year} онд {billion_text(sums[year].parts['doubtful'])}" for year in ordered
                 if sums[year].parts["doubtful"]]
     if doubtful:
-        notes.append("Шилэн дансанд алдаатай байж болзошгүй дүн нийтлэгдсэн тул энд хассан: " + ", ".join(doubtful)
-                     + " (боломжгүй их дүн, эсвэл төлсөн байгууллагын жилийн төсвөөс их төлбөр). Нийтэлснээр нь "
-                     "«Дэлгэрэнгүй» хэсэгт.")
+        notes.append("⚠ Шилэн дансанд бичилтийн алдаа бололтой асар их дүн байгаа тул энд хассан: "
+                     + ", ".join(doubtful) + ". Бичигдсэнээр нь доорх «Дэлгэрэнгүй»-д.")
     if any(sums[year].parts["financing"] or sums[year].parts["loan"] for year in ordered):
-        notes.append("Дүнд хүлээн авсан санхүүжилт байж болзошгүй мөр (код 122005) болон эргэн төлөгдөх зээл "
-                     "нийтэлснээр нь орсон — хэмжээг нь «Дэлгэрэнгүй» хэсэгт.")
-    details = [{"Он": year, "Сүүлийн тайлан": last_month[year], "Төлсөн байгууллага": len(payers[year]),
-                **sums[year].columns(), "Үүнээс багц доторх шилжүүлэг": million(sums[year].internal)}
+        notes.append("Дүнд зардал биш байж магадгүй хоёр төрлийн мөр орсон (хүлээн авсан санхүүжилт, буцааж "
+                     "төлөгдөх зээл). Хэмжээг нь «Дэлгэрэнгүй»-д.")
+    # The period, payment and organization counts are in the table above; the details add only the amounts.
+    details = [{"Он": year, **{name: value for name, value in sums[year].columns().items() if name != COUNT},
+                INTERNAL: million(sums[year].internal)}
                for year in ordered]
-    detail_notes = [FORM_1116_NOTE,
-                    "Давхардсан байж болзошгүй мөрийг нэг удаа тоолсон; үлдэгдэл буцаалт, данс хоорондын "
-                    "шилжүүлэг, орлого төвлөрүүлэлтийг хассан (доорх «Зарлага биш гүйлгээ»).",
+    detail_notes = ["Ижил төлбөр хоёр удаа бичигдсэн бол нэг удаа тоолсон. Ашиглаагүй мөнгөө буцаасан, өөрийн "
+                    "данс хооронд шилжүүлсэн гүйлгээ зардал биш тул ороогүй (доорх «Зарлага биш гүйлгээ»).",
                     *_PART_NOTES,
-                    "«Багц доторх шилжүүлэг»: яамны багцын нэг байгууллага нөгөөдөө шилжүүлсэн мөнгө (алдаатай "
-                    "байж болзошгүй дүнгээс бусад); хүлээн авагч нь түүнийгээ дахин зарцуулбал давхар тоологдоно."]
+                    "Яамны байгууллагууд хооронд шилжүүлсэн: жишээ нь яам харьяа байгууллагадаа мөнгө шилжүүлж, "
+                    "тэр нь уг мөнгийг дахин зарцуулбал нэг мөнгө хоёр удаа тоологдоно."]
     return Table(rows, notes, [SHILENDANS],
-                 details=Table(details, detail_notes, title="Дэлгэрэнгүй: Шилэн дансанд нийтэлсэн дүн (сая ₮), "
-                               "алдаатай байж болзошгүй, код 122005, зээл"))
+                 details=Table(details, detail_notes,
+                               title="Дэлгэрэнгүй: Шилэн дансанд бичигдсэнээр нь, анхаарах дүнтэй нь (сая ₮)"))
 
 
 def key_figures(connection: sqlite3.Connection, budget_year: int = 2026) -> list[Figure]:
@@ -306,10 +313,10 @@ def key_figures(connection: sqlite3.Connection, budget_year: int = 2026) -> list
     in_force = _in_force(facts)
     if in_force:
         total = _total(facts[in_force])
-        others = [f"{status}: {billion_text(_total(facts[status])['amount_100th_mnt'])}"
+        others = [f"{status[:1].upper()}{status[1:]}: {billion_text(_total(facts[status])['amount_100th_mnt'])}"
                   for status in LAW_STATUSES if status != in_force and _total(facts.get(status, {}))]
         figures.append(Figure(f"Яамны {budget_year} оны төсөв", billion_text(total["amount_100th_mnt"]),
-                              "; ".join([f"{in_force}, {total['as_of']}", *others])))
+                              ". ".join([f"{in_force}, {total['as_of']}", *others])))
         if in_force in shares:
             ministry, state = shares[in_force]
             figures.append(Figure("Улсын төсөвт эзлэх хувь", f"{ministry / state * 100:.2f}%",
@@ -318,9 +325,9 @@ def key_figures(connection: sqlite3.Connection, budget_year: int = 2026) -> list
     full = [year for year in sorted(sums, reverse=True) if last_month[year].endswith("-12")]
     if full:
         year = full[0]
-        note = "Шилэн данс, маягт 1116: цалин болон 5 саяас бага төлбөр ороогүй"
+        note = "Шилэн данс: цалин болон 5 саяас бага төлбөр ороогүй"
         if sums[year].parts["doubtful"]:
-            note += "; алдаатай байж болзошгүй дүнг хассан"
+            note += ". ⚠ Бичилтийн алдаа бололтой дүнг хассан"
         figures.append(Figure(f"{year} онд тайлагнасан төлбөр", billion_text(sums[year].without_doubtful), note))
     return figures
 
@@ -436,7 +443,7 @@ def payments_by_category(connection: sqlite3.Connection, year: int, top: int = 1
              "байхгүй бол төлбөрт хамгийн олон бичигдсэн нэр."]
     if any("нэр данс зөрүү" in str(row["Зориулалт"]).lower() for row in rows):
         notes.append("«Нэр данс зөрүү»: хүлээн авагчийн нэр, данс зөрсөн гүйлгээ — илгээгчид буцаасан эсвэл зөв "
-                     "дансанд шилжүүлсэн мөнгө байж болзошгүй; Шилэн дансанд нийтэлснээр нь зарлагад тоолов.")
+                     "дансанд шилжүүлсэн мөнгө байж болзошгүй. Шилэн дансанд нийтэлснээр нь зарлагад тоолов.")
     if len(ordered) > top:
         notes.append(f"Эхний {top} ангиллыг харуулав (нийт {len(ordered)}).")
     return Table(rows, notes, [SHILENDANS])
@@ -465,10 +472,10 @@ def report_status(connection: sqlite3.Connection, year: int) -> Table:
     notes = ["Нэг байгууллагын нэг сарын тайлан = 1."]
     missing = [f"{name} ({', '.join(months['missing'])}-р сар)" for name, months in gaps.items() if months["missing"]]
     if missing:
-        notes.append(f"{REPORT_STATUS_LABELS['missing']}: " + "; ".join(missing))
+        notes.append(f"{REPORT_STATUS_LABELS['missing']}: " + ", ".join(missing) + ".")
     no_form = [name for name, months in gaps.items() if months["no_form"]]
     if no_form:
-        notes.append(f"{REPORT_STATUS_LABELS['no_form']}: " + "; ".join(no_form) + ".")
+        notes.append(f"{REPORT_STATUS_LABELS['no_form']}: " + ", ".join(no_form) + ".")
     return Table(rows, notes, [SHILENDANS])
 
 

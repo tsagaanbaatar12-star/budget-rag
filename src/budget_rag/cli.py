@@ -18,6 +18,10 @@ def _parser() -> argparse.ArgumentParser:
     ingest = sub.add_parser("ingest", help="бэлэн корпус ба бүтэцтэй хүснэгтүүдийг локал SQLite-д индексжүүлэх")
     ingest.add_argument("--limit", type=int, help="туршилтаар зөвхөн эхний N баримтын хэсгийг индексжүүлэх")
     ingest.add_argument("--index", type=Path, default=INDEX_PATH)
+    reembed = sub.add_parser("reembed", help="баримтын хэсгүүдийг EMBEDDING_MODEL-оор дахин embed хийх, багцаар "
+                                             "(Gemini-ийн өдрийн хязгаарт зогсож, дахин ажиллуулахад үргэлжилнэ)")
+    reembed.add_argument("--index", type=Path, required=True,
+                         help="индексийн ХУУЛБАР (жишээ нь data/index/budget_rag_gemini-embedding-001.sqlite3)")
     ask = sub.add_parser("ask", help="нэг асуулт тавих")
     ask.add_argument("question")
     ask.add_argument("--verbose", action="store_true", help="хайлтын оноо болон chunk ID харуулах")
@@ -38,6 +42,8 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--index", type=Path, default=INDEX_PATH)
     evaluate.add_argument("--pause", type=float, default=0.0,
                           help="секунд асуулт хооронд (Gemini-ийн минутын үнэгүй хязгаарт хүрэхгүйн тулд, жишээ нь 6)")
+    evaluate.add_argument("--retrieval", action="store_true",
+                          help="зөвхөн баримтын хайлт: зөв хэсгийн байр (Hit@1, Hit@5, MRR), хариу бичихгүй")
     evaluate.add_argument("--questions", type=Path, default=None,
                           help="асуултын өөр CSV (жишээ нь eval/hard_questions.csv); анхдагч нь eval/questions.csv")
     collect = sub.add_parser("collect", help="Шилэн данснаас 5 саяас дээш зарлагын гүйлгээ татах (кэштэй, 1 хүсэлт/сек)")
@@ -171,6 +177,22 @@ def _print_evaluation(connection: sqlite3.Connection, runs: int, *, with_ceiling
         print(f"\nХязгаарын 2 шинжийг загварт нэмбэл: Isolation Forest {mean:.1%} ± {std:.1%} (нэмээгүй: "
               f"{result['recall']['isolation_forest'][0]:.1%}). Төрлөөр: "
               + ", ".join(f"{kind} {share:.0%}" for kind, share in with_rules["by_type"]["isolation_forest"].items()))
+
+
+def _print_retrieval(connection: sqlite3.Connection, settings: Settings) -> int:
+    from .evaluation import retrieval_questions, retrieval_scores
+
+    questions = retrieval_questions()
+    scores = retrieval_scores(connection, settings, questions=questions)
+    print(f"Баримтын хайлт: {settings.embedding_model}, {len(questions)} асуулт (зөв хэсэг эхний 10-д)")
+    for name, label in (("hybrid", "Апп-ын холимог оноо"), ("dense", "Зөвхөн утгаар (embedding)")):
+        score = scores[name]
+        print(f"  {label:28} Hit@1 {score['hit1']:.0%}  Hit@5 {score['hit5']:.0%}  MRR {score['mrr']:.3f}")
+    print("  Асуулт бүрийн байр (холимог / утгаар):")
+    for question_id, _, _ in questions:
+        hybrid, dense = scores["hybrid"]["ranks"][question_id], scores["dense"]["ranks"][question_id]
+        print(f"    {question_id:4} {hybrid or '-':>3} / {dense or '-':>3}")
+    return 0
 
 
 def _print_eval(connection: sqlite3.Connection, settings: Settings, use_llm: bool, label: str,
@@ -319,12 +341,21 @@ def main(argv: list[str] | None = None) -> int:
             raise FileNotFoundError(f"Индекс олдсонгүй: {args.index}. Эхлээд `python -m budget_rag ingest` ажиллуулна уу.")
         connection = connect(args.index)
         try:
+            if args.command == "reembed":
+                from .ingestion import reembed
+
+                done, left = reembed(connection, settings)
+                print(f"{settings.embedding_model}: {done} хэсэг embed хийлээ, {left} үлдэв."
+                      + (" Дахин ажиллуулбал үргэлжилнэ (Gemini-ийн өдрийн хязгаар бол маргааш)." if left else " Бүгд бэлэн."))
+                return 0
             if args.command == "ask":
                 _ask(connection, settings, args.question, args.verbose)
                 return 0
             if args.command == "completeness":
                 _print_completeness(connection, args.year, args.top)
                 return 0
+            if args.command == "eval" and args.retrieval:
+                return _print_retrieval(connection, settings)
             if args.command == "eval":
                 _print_eval(connection, settings, args.llm, args.label, args.questions, args.pause)
                 return 0

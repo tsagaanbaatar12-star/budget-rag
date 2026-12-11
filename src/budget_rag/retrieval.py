@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -9,6 +10,8 @@ import numpy as np
 
 from .embeddings import Embedder
 
+LOGGER = logging.getLogger(__name__)
+WORDS_ONLY_NOTE = "(Утгаар хайх үйлчилгээ түр ажиллахгүй байсан тул баримтыг зөвхөн үгээр хайлаа. Үр дүн дутуу байж болно.)"
 
 _WORD = re.compile(r"[0-9A-Za-zА-Яа-яЁёӨөҮү_]+", re.UNICODE)
 
@@ -19,6 +22,7 @@ _WORD = re.compile(r"[0-9A-Za-zА-Яа-яЁёӨөҮү_]+", re.UNICODE)
 _LOCAL_AUDIT = re.compile(r"хамрагдсан\s+байгууллага\s*:?\s*[^\n]{0,40}аймгийн", re.IGNORECASE)
 _ASKS_LOCAL = re.compile(r"аймаг|аймг|орон\s+нутг|сумын|дүүрг|дорнод|сүхбаатар", re.IGNORECASE)
 LOCAL_PENALTY = 0.05
+LEXICAL_WEIGHT = 0.18  # the rest (0.82) is the meaning-based (dense) score
 
 # Citizens' words -> the documents' words, added to the meaning-based (dense) query only. The ministry's own
 # reports call its budget the budget of the "төсвийн ерөнхийлөн захирагч" (the minister), and an unspent
@@ -49,23 +53,48 @@ def _tokens(text: str) -> set[str]:
     return {token.casefold() for token in _WORD.findall(text) if len(token) > 1}
 
 
-def retrieve(
+def embed_question(embedder: Embedder, question: str) -> np.ndarray | None:
+    """The question's meaning vector, or None when the embedding service fails (Gemini down, out of quota,
+    slow): the search then ranks by shared words alone instead of failing the citizen's answer."""
+    try:
+        return embedder.query(expand_query(question))
+    except RuntimeError as error:
+        LOGGER.warning("Утгын хайлт ажилласангүй, зөвхөн үгээр хайв: %s", error)
+        return None
+
+
+def retrieve(connection: sqlite3.Connection, embedder: Embedder, question: str, **options) -> list[RetrievedChunk]:
+    """The best chunks for a question (options: see `rank`)."""
+    return rank(connection, embedder.model_id, question, embed_question(embedder, question), **options)
+
+
+def rank(
     connection: sqlite3.Connection,
-    embedder: Embedder,
+    model_id: str,
     question: str,
+    query_vector: np.ndarray | None,
     *,
     top_k: int = 5,
     min_score: float = 0.22,
     fiscal_year: str | None = None,
     budget_status: str | None = None,
+    lexical_weight: float = LEXICAL_WEIGHT,
 ) -> list[RetrievedChunk]:
-    query_vector = embedder.query(expand_query(question))
+    """The chunks embedded with `model_id`, best first; `lexical_weight=0` ranks by meaning alone (the embedding
+    comparison), `query_vector=None` by words alone (the embedding service failed)."""
+    if query_vector is None:
+        lexical_weight = 1.0
     query_tokens = _tokens(question)
     candidates = connection.execute(
         "SELECT chunk_id, body, search_text, metadata_json, embedding "
         "FROM evidence_chunks WHERE embedding_model = ?",
-        (embedder.model_id,),
+        (model_id,),
     ).fetchall()
+    if not candidates:
+        others = [row[0] for row in connection.execute("SELECT DISTINCT embedding_model FROM evidence_chunks")]
+        if others:  # a wrong setting would otherwise answer every document question "санд алга" without a word
+            raise RuntimeError(f"Индексийн баримтууд {', '.join(others)} загвараар embed хийгдсэн, тохиргоо нь "
+                               f"{model_id}. EMBEDDING_PROVIDER, EMBEDDING_MODEL-ийг индекстэй тааруулна уу.")
     local_sources = {
         json.loads(row["metadata_json"]).get("source_id") for row in candidates if _LOCAL_AUDIT.search(row["body"])
     } - {None}
@@ -80,14 +109,16 @@ def retrieve(
         status = str(metadata.get("budget_status") or "")
         if budget_status and status and budget_status.casefold() not in status.casefold():
             continue
-        vector = np.frombuffer(row["embedding"], dtype=np.float32)
-        if vector.size != query_vector.size:
-            continue
-        dense = float(np.dot(query_vector, vector))
+        dense = 0.0
+        if query_vector is not None:
+            vector = np.frombuffer(row["embedding"], dtype=np.float32)
+            if vector.size != query_vector.size:
+                continue
+            dense = float(np.dot(query_vector, vector))
         doc_tokens = _tokens(row["search_text"])
         lexical = len(query_tokens & doc_tokens) / max(1, len(query_tokens))
         local = metadata.get("source_id") in local_sources
-        combined = 0.82 * dense + 0.18 * min(1.0, lexical) - (penalty if local else 0.0)
+        combined = (1 - lexical_weight) * dense + lexical_weight * min(1.0, lexical) - (penalty if local else 0.0)
         scored.append(
             RetrievedChunk(
                 chunk_id=row["chunk_id"],

@@ -405,7 +405,7 @@ def coverage_sentence(item: OrgYear) -> str:
     if item.executed_100th_mnt is None:
         text = f"{item.year} оны төсвийн гүйцэтгэлийн тайлан (маягт 1590) санд алга"
         if item.no_form:
-            return text + ("; гүйлгээний тайлан (маягт 1116) ч алга. Шилэн дансны төсвийн байгууллагын "
+            return text + (". Гүйлгээний тайлан (маягт 1116) ч алга. Шилэн дансны төсвийн байгууллагын "
                            "бүлэгт маягтгүй — төрийн өмчит үйлдвэрийн газар зэрэг бол өөр бүлгээр тайлагнадаг байж болно.")
         return text + "."
     month = item.execution_month[-2:].lstrip("0")
@@ -413,16 +413,16 @@ def coverage_sentence(item: OrgYear) -> str:
         return (f"{item.year} оны гүйцэтгэлийн тайлан (маягт 1590, {month}-р сар хүртэл)-гийн мөрүүд өөрийнх нь "
                 "\"НИЙТ ЗАРЛАГА\"-тай таарахгүй байгаа тул тайлагнасан гүйлгээтэй харьцуулаагүй.")
     text = (f"{item.year} оны цалингаас бусад гүйцэтгэл (маягт 1590, {month}-р сар хүртэл) "
-            f"{_million(item.executed_100th_mnt)}; ")
+            f"{_million(item.executed_100th_mnt)}. ")
     if item.no_form:
-        return text + "гүйлгээний тайлан (маягт 1116) нийтлээгүй."
+        return text + "Гүйлгээний тайлан (маягт 1116) нийтлээгүй."
     share = item.share
-    text += (f"үүнээс ижил дансаар Шилэн дансны гүйлгээгээр {_million(item.reported_100th_mnt)}"
+    text += (f"Үүнээс ижил дансаар Шилэн дансны гүйлгээгээр {_million(item.reported_100th_mnt)}"
              + (f" ({share:.0%})" if share is not None else "") + " тайлагнасан")
     if item.payment_accounts_100th_mnt:
         text += (f" (үүнд төсвийн дансны …34410 төлбөрийн данснаас {_million(item.payment_accounts_100th_mnt)})")
     if item.other_accounts_100th_mnt:
-        text += f"; үүнээс гадна маягт 1590-д байхгүй данснаас {_million(item.other_accounts_100th_mnt)} төлсөн"
+        text += f". Үүнээс гадна маягт 1590-д байхгүй данснаас {_million(item.other_accounts_100th_mnt)} төлсөн"
     return text + "."
 
 
@@ -432,12 +432,12 @@ def excess_sentence(item: OrgYear) -> str:
               "зарлага биш гүйлгээ (зээл олгох, андуурч орсон мөнгийг буцаах) байж болно")
     if item.doubtful_100th_mnt >= item.excess_100th_mnt:
         causes = (f"үүний {_million(item.doubtful_100th_mnt)} нь дүн алдаатай бичигдсэн байж болзошгүй гүйлгээ "
-                  "(байгууллагын жилийн бүх төсвөөс их); Шилэн дансанд нийтэлснээр нь харуулав")
+                  "(байгууллагын жилийн бүх төсвөөс их), Шилэн дансанд нийтэлснээр нь харуулав")
     elif item.payment_accounts_100th_mnt >= item.excess_100th_mnt:
         # Without the payment account the org-year would not be over: that account probably also pays
         # money that is not in this budget account (e.g. event funding from elsewhere). Not verified.
-        causes = (f"үүний {_million(item.payment_accounts_100th_mnt)}-ийг …34410 төлбөрийн данснаас төлсөн; "
-                  "энэ данс төсвийн дансны мөнгөөс гадна өөр эх үүсвэрийн (жишээ нь тусгай арга хэмжээний "
+        causes = (f"үүний {_million(item.payment_accounts_100th_mnt)}-ийг …34410 төлбөрийн данснаас төлсөн. "
+                  "Энэ данс төсвийн дансны мөнгөөс гадна өөр эх үүсвэрийн (жишээ нь тусгай арга хэмжээний "
                   "санхүүжилт) мөнгийг төлдөг байж болно. Мөн " + causes)
     return f"Тайлагнасан гүйлгээ гүйцэтгэлээс {_million(item.excess_100th_mnt)}-өөр ИХ — {causes}."
 
@@ -446,7 +446,7 @@ def describe(item: OrgYear, display_name=lambda name, recipient_id="": name) -> 
     """Bullet lines for the review list. `display_name` hides private individuals."""
     lines = [coverage_sentence(item)]
     if item.code_gaps:
-        gaps = "; ".join(f"{g.econ_code} {g.econ_name} — {_million(g.executed_100th_mnt)}" for g in item.code_gaps[:5])
+        gaps = ", ".join(f"{g.econ_code} {g.econ_name} — {_million(g.executed_100th_mnt)}" for g in item.code_gaps[:5])
         more = f" … +{len(item.code_gaps) - 5}" if len(item.code_gaps) > 5 else ""
         lines.append("Сар бүр тэнцүү төлсөн ч төлбөр бүр 5 саяас давах хэмжээний зардалтай боловч нэг ч "
                      f"гүйлгээ тайлагнаагүй ангилал: {gaps}{more}")
@@ -458,8 +458,8 @@ def describe(item: OrgYear, display_name=lambda name, recipient_id="": name) -> 
     if item.missing_months:
         lines.append(f"Гүйлгээний тайлангүй сар: {', '.join(item.missing_months)}")
     if item.series_gaps:
-        gaps = "; ".join(
-            f"{g.month} ({'хоосон тайлан' if g.status == 'empty' else 'тайлангүй'}) — {display_name(g.recipient)}, "
+        gaps = ", ".join(
+            f"{g.month} ({'хоосон тайлан' if g.status == 'empty' else 'тайлангүй'}): {display_name(g.recipient)} "
             f"{_million(g.amount_100th_mnt)}" for g in item.series_gaps[:5])
         lines.append(f"Сар бүр төлдөг төлбөр алга болсон сар: {gaps}")
     for kind, amount in item.non_spending_100th_mnt.items():
@@ -473,4 +473,4 @@ def describe(item: OrgYear, display_name=lambda name, recipient_id="": name) -> 
 
 
 DISCLAIMER = ("Цалинг хуулиар, 5 саяас бага төлбөрийг заавал тайлагнадаггүй тул 100% байх албагүй. "
-              "Энэ жагсаалт тайлагналтыг нягтлах шаардлагатайг л харуулна; зөрчил гэсэн үг БИШ.")
+              "Энэ жагсаалт тайлагналтыг нягтлах шаардлагатайг л харуулна. Зөрчил гэсэн үг БИШ.")

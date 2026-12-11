@@ -116,7 +116,7 @@ def test_an_unclear_question_is_answered_from_the_template_gemini_picked(returns
     answer, route = answer_layers(returns, GEMINI, "2025 онд ашиглаагүй үлдсэн мөнгөө хэдийг буцаасан бэ?")
     assert calls and (route.kind, route.dataset) == ("sql", "transactions")
     assert "300.0 сая төгрөг" in answer.short
-    assert answer.note.startswith("Таны асуултыг ингэж ойлголоо (gemini-3.5-flash-lite тайлбарлав): "
+    assert answer.note.startswith("Таны асуултыг ингэж ойлголоо: "
                                   "«2025 онд хэдэн төгрөгийн үлдэгдэл төвлөрүүлсэн бэ?»")
     assert answer.reread_by == "gemini-3.5-flash-lite"
 

@@ -56,11 +56,12 @@ def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_
 
 
 def execution_row(org_id: int, year: int, line_no: int, code: str, executed: str, *, account: str = "A1",
-                  record_id: str = "", parent_id: str = "", month: int = 12, name: str = "") -> dict:
-    """One form 1590 line (budget execution, cumulative to `month`)."""
+                  record_id: str = "", parent_id: str = "", month: int = 12, name: str = "", approved: str = "") -> dict:
+    """One form 1590 line (budget execution, cumulative to `month`); the approved budget equals `executed`
+    unless `approved` is given."""
     return {"org_id": org_id, "year": year, "report_month": f"{year}-{month:02d}", "line_no": line_no,
             "account": account, "econ_code": code, "econ_name": name or code, "record_id": record_id,
-            "parent_id": parent_id, "approved_year": executed, "approved_to_date": executed,
+            "parent_id": parent_id, "approved_year": approved or executed, "approved_to_date": approved or executed,
             "executed_to_date": executed, "source_url": f"https://shilendans.gov.mn/test?rf=1590&org={org_id}",
             "data_id": 1}
 

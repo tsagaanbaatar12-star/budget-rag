@@ -25,6 +25,8 @@ from .config import PROJECT_ROOT, Settings
 from .routing import Route
 
 QUESTIONS_PATH = PROJECT_ROOT / "eval" / "questions.csv"
+HARD_QUESTIONS_PATH = PROJECT_ROOT / "eval" / "hard_questions.csv"
+RETRIEVAL_PATH = PROJECT_ROOT / "eval" / "retrieval_questions.csv"
 RESULTS_DIR = PROJECT_ROOT / "eval" / "results"
 CATEGORIES = {"numeric": "Тоон", "explanation": "Тайлбар", "not_in_db": "Санд байхгүй"}
 NOT_THERE = "одоогийн санд алга"
@@ -130,6 +132,53 @@ def run(connection: sqlite3.Connection, settings: Settings, *, use_llm: bool = F
         answer, route = answer_layers(connection, settings, question.question)
         results.append(judge(question, answer, route))
     return results
+
+
+def retrieval_questions() -> list[tuple[str, str, tuple[str, ...]]]:
+    """(id, question, gold sources): eval/retrieval_questions.csv plus every evaluation question with a gold
+    document (questions.csv, hard_questions.csv)."""
+    found = []
+    for path in (RETRIEVAL_PATH, QUESTIONS_PATH, HARD_QUESTIONS_PATH):
+        if path.is_file():
+            with path.open(encoding="utf-8", newline="") as handle:
+                found += [(row["id"], row["question"], _split(row["gold_sources"]))
+                          for row in csv.DictReader(handle) if row.get("gold_sources", "").strip()]
+    return found
+
+
+class _CachedQueries:
+    """One query embedding per question, although both rankings ask for it (Gemini: one request)."""
+
+    def __init__(self, embedder) -> None:
+        self._embedder, self.model_id, self._seen = embedder, embedder.model_id, {}
+
+    def query(self, text: str):
+        if text not in self._seen:
+            self._seen[text] = self._embedder.query(text)
+        return self._seen[text]
+
+
+def retrieval_scores(connection: sqlite3.Connection, settings: Settings, depth: int = 10,
+                     questions: list[tuple[str, str, tuple[str, ...]]] | None = None) -> dict[str, dict]:
+    """Search alone, no answer: the gold chunk's rank among the first `depth` for each question, by the app's
+    mixed score and by meaning alone. -> {"hybrid" | "dense": {"ranks": {id: rank or None}, "hit1", "hit5", "mrr"}}."""
+    from .embeddings import create_embedder
+    from .retrieval import retrieve
+
+    embedder = _CachedQueries(create_embedder(settings))
+    questions = questions if questions is not None else retrieval_questions()
+    out = {}
+    for name, weight in (("hybrid", None), ("dense", 0.0)):
+        ranks = {}
+        for question_id, question, gold in questions:
+            extra = {} if weight is None else {"lexical_weight": weight}
+            found = retrieve(connection, embedder, question, top_k=depth, min_score=-1.0, **extra)
+            ranks[question_id] = gold_rank(tuple(chunk.chunk_id for chunk in found[:depth]), gold)
+        total = max(1, len(ranks))
+        out[name] = {"ranks": ranks, "hit1": sum(rank == 1 for rank in ranks.values()) / total,
+                     "hit5": sum(rank is not None and rank <= 5 for rank in ranks.values()) / total,
+                     "mrr": sum(1 / rank for rank in ranks.values() if rank) / total}
+    return out
 
 
 def summary(results: list[EvalResult]) -> dict[str, tuple[int, int]]:

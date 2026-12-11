@@ -250,7 +250,7 @@ def test_payment_larger_than_the_whole_yearly_budget_is_named_and_kept_out_of_th
     # The short answer (web app): the same two figures, rounded, in two lines (owner, 2026-12-10).
     assert result.summary.splitlines()[:2] == [
         "2023 оны Шилэн дансны 2 гүйлгээний нийлбэр нь 96.2 тэрбум төгрөг байна.",
-        "⚠ Үүнд дүн нь алдаатай байж болзошгүй 1 гүйлгээ Шилэн дансанд нийтэлснээр нь орсон; тэдгээрийг хасвал "
+        "⚠ Үүнд дүн нь алдаатай байж болзошгүй 1 гүйлгээ Шилэн дансанд нийтэлснээр нь орсон. Тэдгээрийг хасвал "
         "нийт дүн 20.0 сая төгрөг."]
 
 

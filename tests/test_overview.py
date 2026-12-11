@@ -38,20 +38,20 @@ def test_yearly_totals_lead_without_doubtful_amounts_and_keep_the_published_sum_
     rows = {row["Он"]: row for row in table.rows}
     assert list(rows) == ["2025", "2024"]
     assert rows["2025"]["Тайлагнасан төлбөр (тэрбум ₮)"] == 1.2  # 1,210M: 122005 and the loan stay counted
-    assert rows["2025"]["Гүйлгээ"] == 7 and rows["2025"]["Төлсөн байгууллага"] == 3  # a balance return is not spending
+    assert rows["2025"][overview.COUNT] == 7 and rows["2025"]["Байгууллагын тоо"] == 3  # a balance return is not spending
     notes = " ".join(table.notes)
     assert "2025 онд 6,000,000.0 тэрбум ₮" in notes and "«Дэлгэрэнгүй»" in notes  # named, not hidden
-    assert "код 122005" in notes and "эргэн төлөгдөх зээл" in notes
+    assert "хүлээн авсан санхүүжилт" in notes and "буцааж төлөгдөх зээл" in notes
 
     details = {row["Он"]: row for row in table.details.rows}
     year = details["2025"]
-    assert year["Нийтэлсэн дүн (сая ₮)"] == 6_000_000_000 + 1_210.0  # every published amount is summed
-    assert year["Үүнээс алдаатай байж болзошгүй"] == 6_000_000_000
-    assert year["Үүнээс код 122005"] == 30.0
-    assert year["Үүнээс эргэн төлөгдөх зээл"] == 1_000.0
-    assert year["Эдгээрийг хассан дүн"] == 180.0
-    assert year["Үүнээс багц доторх шилжүүлэг"] == 100.0
-    assert details["2024"]["Сүүлийн тайлан"] == "2024-02"
+    assert year[overview.PUBLISHED] == 6_000_000_000 + 1_210.0  # every published amount is summed
+    assert year[overview.DOUBTFUL] == 6_000_000_000
+    assert year[overview.FINANCING] == 30.0
+    assert year[overview.LOAN] == 1_000.0
+    assert year[overview.WITHOUT] == 180.0
+    assert year[overview.INTERNAL] == 100.0
+    assert overview.COUNT not in year  # counts and the period are in the table above, not repeated
 
 
 def test_partial_years_and_the_scope_of_form_1116_are_stated(index):
@@ -59,8 +59,9 @@ def test_partial_years_and_the_scope_of_form_1116_are_stated(index):
     periods = {row["Он"]: row["Хугацаа"] for row in table.rows}
     assert periods == {"2025": "1–12 сар", "2024": "1–2 сар (бүтэн биш)"}  # December 2025: a balance return only
     notes = " ".join(table.notes)
-    assert "5 сая төгрөгөөс бага" in notes and "Цалин" in notes
-    assert overview.FORM_1116_NOTE in table.details.notes
+    assert "5 сая төгрөгөөс бага" in notes and "цалин" in notes
+    assert overview.FORM_1116_NOTE in table.notes
+    assert not any("1116" in note or "122005" in note.split("(")[0] for note in table.notes)  # no form numbers up front
 
 
 def test_headline_figures_name_the_law_in_force_and_the_newest_full_year(index):
@@ -68,24 +69,24 @@ def test_headline_figures_name_the_law_in_force_and_the_newest_full_year(index):
     figures = {figure.label: figure for figure in overview.key_figures(index)}
     budget = figures["Яамны 2026 оны төсөв"]
     assert budget.value == "457.5 тэрбум ₮"
-    assert budget.note == "тодотгосон хууль, 2026-10-16; анх баталсан хууль: 511.0 тэрбум ₮"  # both laws shown
+    assert budget.note == "тодотгосон хууль, 2026-10-16. Анх баталсан хууль: 511.0 тэрбум ₮"  # both laws shown
     assert figures["Улсын төсөвт эзлэх хувь"].value == "1.91%"
     payments = figures["2025 онд тайлагнасан төлбөр"]  # 2024 ends in February: not a full year
-    assert payments.value == "1.2 тэрбум ₮" and "алдаатай байж болзошгүй дүнг хассан" in payments.note
+    assert payments.value == "1.2 тэрбум ₮" and "Бичилтийн алдаа бололтой дүнг хассан" in payments.note
 
 
 def test_payers_are_sorted_by_the_published_amount_and_linked_to_shilendans(index):
     rows = overview.payments_by_payer(index, 2025).rows
     assert [row["Төлсөн байгууллага"] for row in rows] == [PHIL["org_name"], MINISTRY["org_name"], SPORT["org_name"]]
-    assert rows[0]["Үүнээс алдаатай байж болзошгүй"] == 6_000_000_000
+    assert rows[0][overview.DOUBTFUL] == 6_000_000_000
     assert rows[0]["Шилэн данс"].startswith("https://shilendans.gov.mn/")
 
 
 def test_categories_group_by_economic_code(index):
     rows = overview.payments_by_category(index, 2025).rows
     codes = {row["Ангиллын код"]: row for row in rows}
-    assert codes["122005"]["Нийтэлсэн дүн (сая ₮)"] == 30.0
-    assert codes["(бичээгүй)"]["Нийтэлсэн дүн (сая ₮)"] == 6_000_000_000 + 1_180.0
+    assert codes["122005"][overview.PUBLISHED] == 30.0
+    assert codes["(бичээгүй)"][overview.PUBLISHED] == 6_000_000_000 + 1_180.0
     assert codes["(бичээгүй)"]["Зориулалт"] == "(код бичээгүй)"
 
 
@@ -105,7 +106,7 @@ def test_economic_codes_written_in_the_name_column_are_merged_and_named_from_for
                               execution=[execution_row(4076, 2025, 1, "210801", "60000000", name=official)])
     table = overview.payments_by_category(index, 2025)
     by_code = {row["Ангиллын код"]: row for row in table.rows}
-    assert by_code["210801"]["Нийтэлсэн дүн (сая ₮)"] == 60.0 and by_code["210801"]["Зориулалт"] == official
+    assert by_code["210801"][overview.PUBLISHED] == 60.0 and by_code["210801"]["Зориулалт"] == official
     assert by_code["(бичээгүй)"]["Зориулалт"] == "(код бичээгүй)"  # not the name of one of its rows
     assert by_code["300015"]["Зориулалт"] == "Нэр данс зөрүү"
     assert any(note.startswith("«Нэр данс зөрүү»") for note in table.notes)

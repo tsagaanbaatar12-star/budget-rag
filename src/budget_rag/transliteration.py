@@ -256,9 +256,8 @@ def understand(question: str, settings: Settings, vocabulary: Vocabulary) -> Und
         except LlmError:
             candidate = ""
         if acceptable(question, candidate):
-            return Understood(candidate, f"Таны асуултыг ингэж ойлголоо ({settings.llm_model} кирилл рүү "
-                                         f"хөрвүүлэв): «{candidate}»")
-    note = f"Таны асуултыг ингэж ойлголоо (латинаас кирилл рүү хөрвүүлэв): «{conversion.text}»"
+            return Understood(candidate, f"Таны асуултыг ингэж ойлголоо: «{candidate}»")
+    note = f"Таны асуултыг ингэж ойлголоо: «{conversion.text}»"  # no model or method: not for citizens (2026-12-11)
     if conversion.unknown:
         note += f". Танигдаагүй үг: {', '.join(conversion.unknown)} — буруу ойлгосон бол кириллээр бичнэ үү"
     return Understood(conversion.text, note + ".", unsure=bool(conversion.unknown) or not conversion.confident)

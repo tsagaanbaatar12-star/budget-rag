@@ -71,7 +71,7 @@ def test_rag_answer_says_the_llm_wrote_it(monkeypatch):
     # the answer asks to check the sources; the model is named under the answer, not inside it (owner, 2026-12-10)
     assert layers.short == "Тайлбар [E1].\n\nТа доорх эх сурвалжаас нягтална уу."
     assert layers.written_by == "gemini-3.5-flash-lite"
-    assert webapp._how("rag", layers.written_by) == "Баримт бичгээс хайв; тайлбарыг gemini-3.5-flash-lite хиймэл оюун бичив"
+    assert webapp._how("rag", layers.written_by) == "Баримт бичгээс хайв, тайлбарыг хиймэл оюун бичив"
     assert layers.sources[0].startswith("[E1] Танилцуулга")
     assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in layers.details  # the excerpt, folded
 

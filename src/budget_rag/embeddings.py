@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
-from typing import Protocol
+from typing import Callable, Protocol, TypeVar
 
 import numpy as np
 
@@ -18,6 +19,26 @@ class Embedder(Protocol):
     def query(self, text: str) -> np.ndarray: ...
 
 
+class RateLimited(RuntimeError):
+    """HTTP 429: the free tier's per-minute limit; waiting helps."""
+
+
+T = TypeVar("T")
+RETRY_WAITS = (30, 60, 60, 120, 120)  # seconds; the free tier counts tokens per minute
+QUERY_TIMEOUT = 15  # seconds: a citizen waits for a question's vector, so no minutes of retrying either
+
+
+def _with_retry(call: Callable[[], T], waits: tuple[int, ...] = RETRY_WAITS) -> T:
+    for wait in (*waits, None):
+        try:
+            return call()
+        except RateLimited:
+            if wait is None:
+                raise
+            time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
 def _post_json(url: str, payload: dict, headers: dict[str, str], timeout: int) -> dict:
     request = urllib.request.Request(
         url,
@@ -29,13 +50,18 @@ def _post_json(url: str, payload: dict, headers: dict[str, str], timeout: int) -
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        detail = ""
+        detail, raw = "", ""
         try:
-            body = json.loads(exc.read().decode("utf-8"))
-            detail = str(body.get("error", {}).get("message", ""))[:300]
+            raw = exc.read().decode("utf-8")
+            detail = str(json.loads(raw).get("error", {}).get("message", ""))[:300]
         except Exception:
             pass
-        raise RuntimeError(f"Embedding API HTTP {exc.code}: {detail or 'provider error'}") from None
+        if exc.code == 429 and "PerDay" in raw:  # waiting minutes does not help: the day's quota is spent
+            raise RuntimeError("Gemini embedding-ийн өдрийн үнэгүй хязгаар дууслаа (1,000 текст, багц доторх текст "
+                               "бүр тоологдоно); Номхон далайн цагаар шөнө дунд (Улаанбаатарын 16:00 орчим) "
+                               "шинэчлэгдэнэ.") from None
+        error = RateLimited if exc.code == 429 else RuntimeError
+        raise error(f"Embedding API HTTP {exc.code}: {detail or 'provider error'}") from None
     except (urllib.error.URLError, TimeoutError) as exc:
         raise RuntimeError(f"Embedding API-д холбогдож чадсангүй: {exc.reason if hasattr(exc, 'reason') else exc}") from None
 
@@ -108,13 +134,15 @@ class GeminiEmbedder:
             vector /= norm
         return vector
 
-    def _one(self, text: str, *, query: bool) -> np.ndarray:
+    def _one(self, text: str, *, query: bool, waits: tuple[int, ...] = RETRY_WAITS,
+             timeout: int | None = None) -> np.ndarray:
         content, task_type = self._formatted_text(text, query=query)
         request: dict = {"content": {"parts": [{"text": content}]}}
         if task_type:
             request["taskType"] = task_type
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model_id}:embedContent"
-        result = _post_json(url, request, {"x-goog-api-key": self.api_key}, self.timeout)
+        result = _with_retry(
+            lambda: _post_json(url, request, {"x-goog-api-key": self.api_key}, timeout or self.timeout), waits)
         vector = result.get("embedding", {}).get("values")
         if not vector:
             raise RuntimeError("Gemini embedding API хоосон embedding буцаалаа.")
@@ -135,7 +163,8 @@ class GeminiEmbedder:
                     item["taskType"] = task_type
                 requests.append(item)
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model_id}:batchEmbedContents"
-            result = _post_json(url, {"requests": requests}, {"x-goog-api-key": self.api_key}, self.timeout)
+            payload = {"requests": requests}
+            result = _with_retry(lambda: _post_json(url, payload, {"x-goog-api-key": self.api_key}, self.timeout))
             embeddings = result.get("embeddings", [])
             if len(embeddings) != len(batch):
                 raise RuntimeError("Gemini embedding API-аас хүссэн тооны vector ирсэнгүй.")
@@ -145,7 +174,8 @@ class GeminiEmbedder:
         return vectors
 
     def query(self, text: str) -> np.ndarray:
-        return self._one(text, query=True)
+        # One try with a short timeout: on any failure the search ranks by words alone (retrieval.embed_question).
+        return self._one(text, query=True, waits=(), timeout=min(self.timeout, QUERY_TIMEOUT))
 
 
 _LOCAL_MODELS: dict[str, LocalE5Embedder] = {}

@@ -59,7 +59,7 @@ def test_ranking_labels_portfolio_recipients(load_transactions):
 def test_ranking_by_one_payer_names_the_payer_in_its_heading(load_transactions):
     result = ask(load_transactions, "2025 онд яамнаас хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?")
     lines = result.text.splitlines()
-    assert "төлөгч: Соёл, спорт, аялал жуулчлал, залуучуудын яам;" in lines[0]
+    assert "төлөгч нь Соёл, спорт, аялал жуулчлал, залуучуудын яам (" in lines[0]
     assert lines[1].startswith("1. Биеийн тамир, спортын улсын хороо")
     assert "Шүтээн уул" not in result.text  # paid by the committee and the philharmonic, not the ministry
 

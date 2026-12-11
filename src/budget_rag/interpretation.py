@@ -35,6 +35,8 @@ INTENTS = {
     "top_recipients": "хамгийн их мөнгө хүлээн авсан байгууллагууд",
     "balance_returns": "ашиглаагүй үлдэгдэл мөнгийг буцаасан (төвлөрүүлсэн) дүн",
     "governor": "яамны төсвийг хуулиар хэн захиран зарцуулдаг, хэн хариуцдаг",
+    "budget_execution": "батлагдсан төсөв ба бодит зарцуулалт (гүйцэтгэл): зөрүү, хэдэн хувь, хэмнэсэн эсвэл "
+                        "хэтрүүлсэн; name-д нэг байгууллага; гүйцэтгэл хамгийн бага/их байгууллага бол rank",
     "coverage": "санд (туслахад) ямар он, ямар мэдээлэл байгаа",
     "definition": "нэр томьёоны тайлбар (term-д нэр томьёо)",
     "documents": "аудит, тайлан, шалтгаан, тайлбар зэрэг баримт бичгээс хайх асуулт",
@@ -65,10 +67,11 @@ def instructions(today: date) -> str:
 {intents}
 JSON: {{"intent": "<дээрх нэр>", "year": <он эсвэл null>, "version": "анх" | "тодотгосон" | null,
 "measure": "нийт" | "урсгал" | "хөрөнгө оруулалт" | null, "name": "<байгууллагын нэр кириллээр>" | null,
-"term": "<нэр томьёо>" | null, "need": "<доорх нэр>" | null}}
+"term": "<нэр томьёо>" | null, "rank": "бага" | "их" | null, "need": "<доорх нэр>" | null}}
 Асуултад байхгүй утгыг null болго; оныг асуултаас эсвэл "энэ жил" гэх мэт үгээс л ав.
 Асуултын гол сэдэв зорилгод яг таарахгүй бол (жишээ нь цалин, метро, нэг төсөл, хүний нэр, өөр яам) "other"
-эсвэл "documents" сонго: "Сайдын цалин хэд вэ?" -> other; "Яагаад төсөв дутуу зарцуулагдсан бэ?" -> documents.
+эсвэл "documents" сонго: "Сайдын цалин хэд вэ?" -> other; "Яагаад төсөв дутуу зарцуулагдсан бэ?" -> documents;
+"Төсөв хэмнэсэн үү, хэтрүүлсэн үү?" -> budget_execution.
 Асуулт дээрх зорилгоор бүрэн хариулагдахгүй тусгай тооцоо хүсвэл (жишээ нь дундаж, сараар, бүх музей нийлээд)
 need-ийг доорхоос сонго, эс бөгөөс null:
 {needs}"""
@@ -95,17 +98,19 @@ def parse_reading(reply: str, glossary: tuple[GlossaryEntry, ...] | list[Glossar
     measure = MEASURES.get(str(data.get("measure") or ""), "")
     name = str(data.get("name") or "").strip()
     name = name if _NAME.match(name) else ""
+    rank = str(data.get("rank") or "")
+    rank = rank if rank in {"бага", "их"} else ""
     term = ""
     if intent == "definition":
         found = find_terms(str(data.get("term") or ""), glossary)
         if not found:
             return None
         term = found[0].term
-    canonical = _capitalized(_canonical(intent, year, version, measure, name, term))
+    canonical = _capitalized(_canonical(intent, year, version, measure, name, term, rank))
     return Reading(intent, canonical, need) if canonical else None
 
 
-def _canonical(intent: str, year: int | None, version: str, measure: str, name: str, term: str) -> str:
+def _canonical(intent: str, year: int | None, version: str, measure: str, name: str, term: str, rank: str = "") -> str:
     """A plain question the regex router sends to the intent's fixed template (tests check each one)."""
     of_year = f"{year} оны " if year else ""
     in_year = f"{year} онд " if year else ""
@@ -132,6 +137,12 @@ def _canonical(intent: str, year: int | None, version: str, measure: str, name: 
         return f"{in_year}хэдэн төгрөгийн үлдэгдэл төвлөрүүлсэн бэ?"
     if intent == "governor":
         return f"Яамны {of_year}төсвийг хэн захиран зарцуулдаг вэ?"
+    if intent == "budget_execution":
+        if rank:
+            return f"{in_year}төсвийн гүйцэтгэл хамгийн {rank} хувьтай байгууллага аль вэ?"
+        if name:
+            return f"{in_year}{name} төсвөө хэдэн хувь гүйцэтгэсэн бэ?"
+        return f"Яамны багцын {of_year}төсвийн гүйцэтгэл хэд вэ?"
     if intent == "coverage":
         return "Санд ямар онуудын мэдээлэл байгаа вэ?"
     if intent == "definition":

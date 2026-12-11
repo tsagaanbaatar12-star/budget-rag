@@ -60,7 +60,7 @@ def test_cyrillic_questions_are_left_alone():
 
 def test_the_note_names_words_it_did_not_know():
     understood = understand("Shinjilgeenii zuvlumj hed ve?", NONE, VOCABULARY)
-    assert understood.note.startswith("Таны асуултыг ингэж ойлголоо (латинаас кирилл рүү хөрвүүлэв): «Шинжилгээний")
+    assert understood.note.startswith("Таны асуултыг ингэж ойлголоо: «Шинжилгээний")
     assert "Танигдаагүй үг: Shinjilgeenii, zuvlumj" in understood.note
 
 
@@ -76,7 +76,7 @@ def test_gemini_is_asked_only_when_the_vocabulary_is_unsure(monkeypatch):
     assert asked == []  # every word was known
     understood = understand("Shinjilgeenii zuvlumj hed ve?", GEMINI, VOCABULARY)
     assert understood.question == "Шинжилгээний зөвлөмж хэд вэ?"
-    assert "gemini-3.5-flash-lite кирилл рүү хөрвүүлэв" in understood.note
+    assert understood.note.startswith("Таны асуултыг ингэж ойлголоо: «") and "gemini" not in understood.note
 
 
 @pytest.mark.parametrize("reply", ["Шинжилгээний 2027 оны зөвлөмж", "Shinjilgeenii", "Шинжилгээ\nХариулт: 5"])
@@ -100,7 +100,7 @@ def test_the_answer_starts_with_how_the_question_was_understood(monkeypatch):
     monkeypatch.setattr(answer, "_answer_with_data",
                         lambda connection, settings, question, route, verbose, defined: (answer.Answer(f"ХАРИУ: {question}"), route))
     text, route = answer.answer_question(None, NONE, "Yamnii 2026 onii tusuv hed ve?")
-    assert text == ("Таны асуултыг ингэж ойлголоо (латинаас кирилл рүү хөрвүүлэв): «Яамны 2026 оны төсөв хэд вэ?»."
+    assert text == ("Таны асуултыг ингэж ойлголоо: «Яамны 2026 оны төсөв хэд вэ?»."
                     "\n\nХАРИУ: Яамны 2026 оны төсөв хэд вэ?")
     assert (route.kind, route.dataset) == ("sql", "budget")
 

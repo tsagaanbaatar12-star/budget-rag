@@ -159,13 +159,23 @@ def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int 
             if limit is not None and source_count >= limit:
                 break
 
-    embedder = create_embedder(settings)
-    vectors = embedder.documents([entry["_search_text"] for entry in entries])
-    if len(vectors) != len(entries):
-        raise RuntimeError("Embedding болон баримтын хэсгийн тоо таарахгүй байна.")
+    # A chunk whose text is unchanged keeps its vector: Gemini's free tier embeds 1,000 texts a day and the corpus
+    # has more, so a new document must not re-embed all the others (2026-12-11).
+    known = {
+        search_text: embedding
+        for search_text, embedding in connection.execute(
+            f"SELECT search_text, embedding FROM evidence_chunks WHERE embedding_model = ? "
+            f"AND chunk_id NOT LIKE '{GLOSSARY_PREFIX}%'", (model,))
+    }
+    new_texts = list(dict.fromkeys(entry["_search_text"] for entry in entries if entry["_search_text"] not in known))
+    if new_texts:
+        fresh = create_embedder(settings).documents(new_texts)
+        if len(fresh) != len(new_texts):
+            raise RuntimeError("Embedding болон баримтын хэсгийн тоо таарахгүй байна.")
+        known.update((text, vector.astype("float32").tobytes()) for text, vector in zip(new_texts, fresh, strict=True))
     connection.execute(f"DELETE FROM evidence_chunks WHERE chunk_id NOT LIKE '{GLOSSARY_PREFIX}%'")
     rows = []
-    for entry, vector in zip(entries, vectors, strict=True):
+    for entry in entries:
         metadata = {key: value for key, value in entry.items() if not key.startswith("_") and key not in {"original_text", "normalized_text"}}
         rows.append(
             (
@@ -173,7 +183,7 @@ def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int 
                 entry["_body"],
                 entry["_search_text"],
                 json.dumps(metadata, ensure_ascii=False),
-                vector.astype("float32").tobytes(),
+                known[entry["_search_text"]],
                 model,
             )
         )
@@ -683,6 +693,38 @@ def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:
     )
     _mark_sync(connection, "investments", digest)
     return len(rows), True
+
+
+def reembed(connection: sqlite3.Connection, settings: Settings, batch: int = 16, report=print) -> tuple[int, int]:
+    """Embed again, with the configured model, every chunk whose vector comes from another model, batch by
+    batch, each batch saved at once. Gemini's free tier embeds 1,000 texts a day and the corpus has more, so
+    `ingest` (all or nothing) cannot switch models in one go; this stops at the daily limit without losing
+    work and goes on when run again. The texts are the ones `ingest` embeds. -> (embedded now, still to do)."""
+    model = settings.embedding_model
+    rows = connection.execute(
+        f"SELECT chunk_id, CASE WHEN chunk_id LIKE '{GLOSSARY_PREFIX}%' THEN body ELSE search_text END "
+        "FROM evidence_chunks WHERE embedding_model != ? ORDER BY rowid", (model,)).fetchall()
+    embedder = create_embedder(settings)
+    done = 0
+    for start in range(0, len(rows), batch):
+        part = rows[start:start + batch]
+        try:
+            vectors = embedder.documents([text for _, text in part])
+        except RuntimeError as error:
+            report(f"Зогслоо ({done} хийгдэж, {len(rows) - done} үлдэв): {error}")
+            break
+        with connection:
+            connection.executemany(
+                "UPDATE evidence_chunks SET embedding = ?, embedding_model = ? WHERE chunk_id = ?",
+                [(vector.astype("float32").tobytes(), model, chunk_id) for (chunk_id, _), vector in zip(part, vectors, strict=True)])
+        done += len(part)
+        if done % (batch * 10) == 0:
+            report(f"  {done}/{len(rows)}")
+    if done == len(rows):
+        with connection:  # every chunk is in the new model: a later `ingest` sees nothing to redo
+            connection.execute("UPDATE sync_state SET embedding_model = ? WHERE dataset LIKE 'corpus%' "
+                               "OR dataset = 'glossary'", (model,))
+    return done, len(rows) - done
 
 
 def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -> dict[str, tuple[int, bool]]:
