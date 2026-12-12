@@ -47,16 +47,16 @@ def _http_json(url: str, headers: dict[str, str], timeout: int, payload: dict | 
             detail = ""
         raise LlmError(_http_message(exc.code, detail)) from None
     except (urllib.error.URLError, TimeoutError) as exc:
-        raise LlmError(f"API-д холбогдож чадсангүй ({getattr(exc, 'reason', exc)}); интернэт холболтоо шалгана уу.") from None
+        raise LlmError(f"API-д холбогдож чадсангүй ({getattr(exc, 'reason', exc)}), интернэт холболтоо шалгана уу.") from None
 
 
 def _http_message(code: int, detail: str) -> str:
     known = {
-        400: "хүсэлт буруу эсвэл API түлхүүр хүчингүй байна; .env дахь түлхүүрээ шалгана уу",
-        401: "API түлхүүр хүчингүй байна; .env дахь түлхүүрээ шалгана уу",
+        400: "хүсэлт буруу эсвэл API түлхүүр хүчингүй байна, .env дахь түлхүүрээ шалгана уу",
+        401: "API түлхүүр хүчингүй байна, .env дахь түлхүүрээ шалгана уу",
         403: "энэ түлхүүрээр энэ загварыг ашиглах эрхгүй байна",
-        404: "загвар олдсонгүй; `python -m budget_rag llm-check` ажиллуулж боломжтой загварыг харна уу",
-        429: "үнэгүй хэрэглээний хязгаар (минут эсвэл өдрийн) хэтэрлээ; түр хүлээгээд дахин оролдоно уу",
+        404: "загвар олдсонгүй, `python -m budget_rag llm-check` ажиллуулж боломжтой загварыг харна уу",
+        429: "үнэгүй хэрэглээний хязгаар (минут эсвэл өдрийн) хэтэрлээ, түр хүлээгээд дахин оролдоно уу",
     }
     reason = known.get(code, "үйлчилгээ түр ажиллахгүй байна" if code >= 500 else "алдаа гарлаа")
     return f"HTTP {code}: {reason}" + (f" ({detail})" if detail else "")
@@ -64,7 +64,7 @@ def _http_message(code: int, detail: str) -> str:
 
 def _openai_generate(settings: Settings, prompt: str) -> str:
     if not settings.openai_api_key:
-        raise LlmError("OPENAI_API_KEY байхгүй байна; .env файлд хадгалах эсвэл LLM_PROVIDER=none хэрэглэнэ үү.")
+        raise LlmError("OPENAI_API_KEY байхгүй байна, .env файлд хадгалах эсвэл LLM_PROVIDER=none хэрэглэнэ үү.")
     payload = {
         "model": settings.llm_model,
         "instructions": SYSTEM_INSTRUCTIONS,
@@ -84,7 +84,7 @@ def _openai_generate(settings: Settings, prompt: str) -> str:
 
 def _gemini_generate(settings: Settings, prompt: str) -> str:
     if not settings.gemini_api_key:
-        raise LlmError("GEMINI_API_KEY байхгүй байна; .env файлд хадгалах эсвэл LLM_PROVIDER=none хэрэглэнэ үү.")
+        raise LlmError("GEMINI_API_KEY байхгүй байна, .env файлд хадгалах эсвэл LLM_PROVIDER=none хэрэглэнэ үү.")
     payload = {
         "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTIONS}]},
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],

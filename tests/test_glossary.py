@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from budget_rag.glossary import GlossaryEntry, entry_layers, find_terms, is_definition_question
@@ -66,3 +68,9 @@ def test_layers_keep_example_label_and_source_link():
     assert short == "**үлдэгдэл** — үлдэгдэл тайлбар"
     assert "Жишээ (хийсвэр)" in details  # examples must never look like real figures
     assert "https://legalinfo.mn/mn/detail/12254" in sources[0] and "мөр 4" in sources[0]
+
+
+def test_two_sources_of_a_term_are_not_parted_by_a_semicolon():
+    """Owner, 2026-12-11: citizens read ";" as an error; the CSV keeps it, the answer says "ба"."""
+    two = replace(entry("үлдэгдэл", 4), source="Төсвийн тухай хууль, 4.1 (https://a); Шилэн данс (https://b)")
+    assert entry_layers([two])[2][0].startswith("Төсвийн тухай хууль, 4.1 (https://a) ба Шилэн данс (https://b) [")
