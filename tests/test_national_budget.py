@@ -277,6 +277,23 @@ def test_a_version_the_page_does_not_have_is_not_guessed(two_years):
     assert "одоогийн санд алга" in result.summary and "40,000.0 сая төгрөг" in result.text
 
 
+@pytest.mark.parametrize("question", [
+    "2025 онд анх баталсан улсын төсөв хэд вэ?",
+    "2025 онд анх баталсан улсын төсвийн орлогыг хэн бүрдүүлдэг вэ?",
+    "2025 онд анх баталсан улсын төсөвт яам хэдэн хувь эзэлдэг вэ?",
+])
+def test_the_state_budget_also_says_the_first_enacted_text_is_missing(two_years, question):
+    """2026-12-12: these raised IndexError, so the citizen got no answer at all."""
+    result = ask(two_years, question)
+    for text in (result.summary, result.text):
+        assert text.startswith("2025 оны анх баталсан хуулийн текст legalinfo.mn дээр нийтлэгдээгүй")
+        assert "одоогийн санд алга" in text.splitlines()[0]
+    assert "960.0 тэрбум төгрөг" in result.summary and AMENDED in result.summary  # the law in force, named
+    assert ORIGINAL not in result.source_lines[0]
+    published = ask(two_years, question.replace("2025", "2026"))  # 2026 has both texts: no note
+    assert "одоогийн санд алга" not in published.summary.splitlines()[0] and ORIGINAL in published.summary
+
+
 def test_every_year_is_compared_in_the_law_in_force_with_the_other_version_beside(two_years):
     result = answer_sql(two_years, "budget", "Яамны төсөв жил бүр хэд байсан бэ?")
     lines = result.summary.splitlines()
@@ -344,3 +361,12 @@ def test_the_ranking_comes_before_the_totals(national, tmp_path):
     assert ";" not in short
     lowest = answer_sql(connection, "national", "Хамгийн бага төсөвтэй яам аль вэ?").summary
     assert "хамгийн бага мөнгө хуваарилсан нь:\n1. " + MINISTER in lowest
+
+
+def test_the_ranking_of_an_unpublished_first_law_says_so_first(national):
+    connection = national(law_page(amended=True))
+    with connection:  # 2023-2025: legalinfo has the amended text only
+        connection.execute("DELETE FROM national_budget WHERE status = ?", (ORIGINAL,))
+    short = answer_sql(connection, "national", "Анх баталсан хуулиар аль салбарт хамгийн их мөнгө хуваарилсан бэ?").summary
+    assert short.startswith("2026 оны анх баталсан хуулийн текст legalinfo.mn дээр нийтлэгдээгүй")
+    assert short.index("одоогийн санд алга") < short.index("1. Боловсролын сайд") and AMENDED in short

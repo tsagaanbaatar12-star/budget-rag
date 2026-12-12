@@ -130,7 +130,8 @@ def entry_layers(entries: list[GlossaryEntry]) -> tuple[str, str, tuple[str, ...
     """(the definitions, the examples for the details, the sources) of glossary entries."""
     short = "\n\n".join(f"**{entry.term}** — {entry.explanation}" for entry in entries)
     details = "\n\n".join(f"**{entry.term}** — {entry.example}" for entry in entries if entry.example)
-    sources = tuple(f"{entry.source} [Нэр томьёоны толь, мөр {entry.row}]"
+    # two sources in one cell of the CSV are parted by ";", which citizens read as an error (owner, 2026-12-11)
+    sources = tuple(f"{entry.source.replace('; ', ' ба ')} [Нэр томьёоны толь, мөр {entry.row}]"
                     + (f" ({entry.source_url})" if entry.source_url and entry.source_url not in entry.source else "")
                     for entry in entries)
     return short, details, sources

@@ -158,3 +158,14 @@ def test_rereading_can_be_turned_off(returns, monkeypatch):
     calls = stub(monkeypatch, {"intent": "balance_returns", "year": 2025})
     answer_layers(returns, replace(GEMINI, reread="off"), "Яамны 2027 оны төсөв хэд вэ?")
     assert not calls
+
+
+def test_a_reading_that_drops_the_first_enacted_version_is_not_used(load_transactions, monkeypatch):
+    connection = load_transactions([tx("2025-03", "50000000", "Дэлгүүр ХХК")])
+    with connection:  # 2024: the amended text only
+        for article, amount in (("4", 80), ("7", 100), ("8", 10), ("6.1", 100)):
+            connection.execute("INSERT INTO national_budget VALUES (2024, 'тодотгосон хууль', '2024-08-30', ?, 1, "
+                               "'Сангийн сайд', '', 0, ?, 'https://legalinfo.mn/law')", (article, amount * 100_000_000))
+    stub(monkeypatch, {"intent": "national_budget", "year": 2024})
+    answer, _ = answer_layers(connection, GEMINI, "2024 оны анх баталсан улсын төсөв хэд вэ?")
+    assert answer.short.startswith("2024 оны анх баталсан хуулийн текст") and not answer.reread_by

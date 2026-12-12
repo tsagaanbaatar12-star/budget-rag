@@ -335,7 +335,7 @@ def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
     if row.get("split_over_ceiling", 0):
         found.append(f"Ижил хүлээн авагчид {SPLIT_WINDOW_DAYS} хоногийн дотор {int(row['split_count'])} төлбөр — тус бүр "
                      f"{row['split_ceiling_mnt'] / 1_000_000:.0f} сая ₮-өөс бага ч нийлээд "
-                     f"{row['split_total_mnt'] / 1_000_000:,.1f} сая ₮; нэг худалдан авалт эсэхийг гэрээтэй нь тулгана уу")
+                     f"{row['split_total_mnt'] / 1_000_000:,.1f} сая ₮. Нэг худалдан авалт эсэхийг гэрээтэй нь тулгана уу")
     if row["recipient_history"] == 0 and percentile >= 75:
         found.append("Энэ хүлээн авагчид өөр гүйлгээ байхгүй (харьцуулах түүх алга)")
     return found or ["Хэд хэдэн шинжийн хослол бусдаас ялгаатай (нэг тод шалтгаангүй)"]

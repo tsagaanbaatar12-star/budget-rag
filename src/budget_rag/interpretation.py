@@ -177,7 +177,8 @@ def asks_figure(question: str) -> bool:
 # Words that name the one thing a question is about. No template but the salary one knows them, so a reading
 # without the word answers another question: "Yam … tsalind heden tugrug zartsuuldag we" was read as "Яамны нийт
 # төсөв хэд вэ?" and got the whole budget, although the instructions say that a salary is not a budget (2026-12-12).
-_SUBJECTS = re.compile(r"цалин|томилолт|шатахуун|түрээс|цахилгаан|урамшуулал|шагнал|тэтгэмж", re.IGNORECASE)
+# "анх" (the first-enacted law): the law in force is not an answer to it without saying so.
+_SUBJECTS = re.compile(r"цалин|томилолт|шатахуун|түрээс|цахилгаан|урамшуулал|шагнал|тэтгэмж|(?<!\w)анх", re.IGNORECASE)
 
 
 def keeps_subject(question: str, canonical: str) -> bool:

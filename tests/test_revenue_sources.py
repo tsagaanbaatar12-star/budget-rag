@@ -10,7 +10,7 @@ from budget_rag.db import connect
 from budget_rag.national_revenue import LOCAL_LABELS, LOCAL_TABLE_ID, parse_local_text
 from budget_rag.routing import mentions_ministry, route_question
 from budget_rag.sql_answers import MINISTER, _state_tax_estimate, answer_sql
-from test_national_budget import URL, law_page
+from test_national_budget import AMENDMENT_NOTE, URL, _only_in_force, _version, law_page
 from test_national_revenue import TABLE, nso_json
 
 # year -> local code -> million MNT. 2025: income tax 200 of the consolidated 380 went to local budgets.
@@ -154,16 +154,19 @@ def test_the_ministry_question_starts_with_the_ministry_and_labels_every_figure(
     # 6.1: 50,000; its own revenue (article 3) 1,000 = 2.00%; the rest 98.00% from the common pool
     assert short[1].startswith("Яамны багцын төсөв **50.0 тэрбум төгрөг** (6.1-р зүйл). Харьяа байгууллагууд нь "
                                "өөрийн орлогоор 1.0 тэрбум төгрөг (2.00%)")
-    assert "бусад **98.00%** нь улсын төсвийн нийтлэг сангаас" in short[1]
+    assert "Бусад **98.00%** нь улсын төсвийн нийтлэг сангаас" in short[1]
     assert "орлогын 99.33% нь төсвөөс санхүүжилт" in short[1]  # (99 + 50) / (100 + 50), form 1590
     # 7: 970,000; 4: 900,000 -> 92.78% from revenue, 70,000 = 7.22% not covered
     assert "92.78% нь тэнцвэржүүлсэн орлогоор" in short[2] and "7.22% (70.0 тэрбум төгрөг)" in short[2]
-    assert short[3].startswith("Орлогыг хэн төвлөрүүлдэг (3-р зүйл, төлөвлөгөө): Татварын ерөнхий газар 59.94%; "
-                               "Гаалийн ерөнхий газар 39.96%")
-    assert short[4] == ("Улсын төсөвт орсон татвар төрлөөр (2025 оны гүйцэтгэл, тооцоолсон, ойролцоо; 2026 оных "
-                        "жилээр гараагүй): нэмэгдсэн өртгийн албан татвар 60.38%; орлогын албан татвар 33.96%; "
-                        "ашигт малтмалын нөөц ашигласны төлбөр 5.66%.")
-    assert short[5].endswith(f"Сангийн сайд 30.93%; {MINISTER} 5.15% (яамны багц).")  # 3rd: named once
+    # names with commas of their own are a list, and a blank line ends it (Markdown)
+    assert short[3:6] == ["Орлогыг хамгийн их төвлөрүүлдэг (3-р зүйл, төлөвлөгөө):", "- Татварын ерөнхий газар: 59.94%",
+                          "- Гаалийн ерөнхий газар: 39.96%"]
+    taxes = next(i for i, line in enumerate(short) if line.startswith("Улсын төсөвт орсон татвар"))
+    assert short[taxes - 1] == ""
+    assert short[taxes] == ("Улсын төсөвт орсон татвар төрлөөр (2025 оны гүйцэтгэл, тооцоолсон, ойролцоо): нэмэгдсэн "
+                            "өртгийн албан татвар 60.38%, орлогын албан татвар 33.96%, ашигт малтмалын нөөц ашигласны "
+                            "төлбөр 5.66%. 2026 оных жилээр гараагүй.")
+    assert short[-2:] == ["- Сангийн сайд: 30.93%", f"- {MINISTER} (яамны багц): 5.15%"]  # 3rd: named once
     assert "уул уурхайн компаниуд" in result.text  # who pays, from the fixed list
     assert any("нэг нийтлэг сан" in caveat for caveat in result.caveats)
     assert any("орлогын албан татвар 52.63%" in caveat for caveat in result.caveats)  # 200 / 380 went local
@@ -195,6 +198,34 @@ def test_financing_does_not_pick_the_first_enacted_law(load):
     assert "**60.0 тэрбум төгрөг**" in ask(connection, "Анх баталсан төсөв хаанаас бүрддэг вэ?").summary
 
 
+def test_a_first_enacted_law_that_is_not_published_is_said_to_be_missing(load):
+    """2023-2025: legalinfo has the amended text only; before, the amended figures came without a word."""
+    page = _only_in_force(_version(("40,000.0", "25,000.0", "15,000.0"), "960,000.0", AMENDMENT_NOTE))
+    connection = load({2023: page.replace(MINISTER, "Соёлын сайд"), 2025: page})
+    for question in ("2025 онд анх баталсан төсөв хаанаас бүрддэг вэ?", "2025 онд анх баталсан яамны төсөв юунаас бүрддэг вэ?"):
+        result = ask(connection, question)
+        assert result.summary.startswith("2025 оны анх баталсан хуулийн текст legalinfo.mn дээр нийтлэгдээгүй")
+        assert "**40.0 тэрбум төгрөг**" in result.summary and "(тодотгосон хууль, " in result.summary
+    before = answer_sql(connection, "budget", "2023 онд анх баталсан яамны төсөв хэд вэ?")
+    assert before.summary.startswith("2023 оны анх баталсан хуулийн текст") and "Соёлын сайд" in before.summary
+    plain = answer_sql(connection, "budget", "2023 онд яамны төсөв хэд вэ?")
+    assert "одоогийн санд алга" not in plain.summary
+
+
+def test_the_same_nso_table_and_month_is_cited_once(load):
+    question = "{} онд улсын төсвийн орлогыг хэн бүрдүүлдэг вэ?"
+
+    def cited(connection, year):
+        lines = answer_sql(connection, "national", question.format(year)).source_lines
+        return [line for line in lines if "DT_NSO_0800_002V1" in line]
+
+    connection = load({2025: law_page(), 2026: law_page()}, revenue=nso_json({**TABLE, "2024-12": TABLE["2025-12"]}))
+    assert len(cited(connection, 2025)) == 1  # the table by type and the estimate both use 2025-12
+    assert len(cited(connection, 2026)) == 2  # 2026 so far, and the estimate's 2025-12
+    connection.execute("DELETE FROM local_revenue WHERE year = 2025")  # the estimate falls back to 2024
+    assert len(cited(connection, 2025)) == 2  # another month: both stay
+
+
 def test_a_year_without_a_law_says_so(load):
     result = ask(load(), "2022 онд яамны төсөв хаанаас бүрдсэн бэ?")
     assert result.text.startswith("2022 оны улсын төсвийн хуулийн мэдээлэл одоогийн санд алга. Санд 2026 оных бий.")
@@ -214,10 +245,40 @@ def test_2023_names_the_predecessors_apart(load):
     assert "нэг дүн болгон нэмээгүй" in budget.summary
     by_year = answer_sql(connection, "budget", "Яамны төсөв жил бүр хэд байсан бэ?")
     lines = by_year.summary.splitlines()
-    assert any(line.startswith("- 2023: яам одоогийн бүтцээрээ байгаагүй — Соёлын сайд 50.0 тэрбум төгрөг") for line in lines)
+    first = next(i for i, line in enumerate(lines) if line.startswith("- 2023: яам одоогийн бүтцээрээ байгаагүй."))
+    assert lines[first + 1] == "  - Соёлын сайд: 50.0 тэрбум төгрөг"
     assert not any("өмнөх оноос" in line for line in lines if line.startswith("- 2026"))  # never vs. a predecessor
     sources = ask(connection, "2023 онд яамны төсөв хаанаас санхүүждэг байсан бэ?")
-    assert "2023 онд яам одоогийн бүтцээрээ байгаагүй: Соёлын сайд 50.0 тэрбум төгрөг (тусдаа)" in sources.summary
+    assert ("2023 онд яам одоогийн бүтцээрээ байгаагүй. Соёл, спортын төсөв тусдаа байсан, хоёулаа улсын төсвөөс "
+            "санхүүждэг:\n- Соёлын сайд: 50.0 тэрбум төгрөг\n") in sources.summary
+
+
+# --- no semicolons in what citizens read (owner, 2026-12-11: they look like an error) ---
+
+@pytest.mark.parametrize(("dataset", "question"), [
+    ("revenue_sources", "Яамны төсөв хаанаас бүрддэг вэ?"),
+    ("revenue_sources", "Улсын төсөв юунаас бүрддэг вэ?"),
+    ("revenue_sources", "Анх баталсан төсөв хаанаас бүрддэг вэ?"),
+    ("revenue_sources", "2023 онд яамны төсөв хаанаас бүрддэг вэ?"),
+    ("national", "Улсын төсвийн орлогыг хэн бүрдүүлдэг вэ?"),
+    ("national", "2023 онд улсын төсөв хэд вэ?"),
+    ("budget", "Яамны 2023 оны төсөв хэд вэ?"),
+    ("budget", "Яамны төсөв жил бүр хэд байсан бэ?"),
+    ("coverage", "Таны санд ямар мэдээлэл байна?"),
+])
+@pytest.mark.parametrize("with_local_taxes", [True, False])  # False: the consolidated taxes are shown instead
+def test_the_answers_have_no_semicolons(load, dataset, question, with_local_taxes):
+    execution = FORM_1590 + [(org, 2023, "2023-12", *rest) for org, _, _, *rest in FORM_1590]
+    connection = load({2023: predecessor_page(), 2026: law_page()}, execution=execution)
+    if not with_local_taxes:
+        connection.execute("DELETE FROM local_revenue")
+    connection.execute("INSERT INTO evidence_chunks VALUES ('EXT-01', '', '', ?, x'', '')", (json.dumps(
+        {"source_id": "EXT-01", "document_title": "Тайлан", "fiscal_period": "2025 projects; a note"}),))
+    assert route_question(question).dataset == dataset
+    result = answer_sql(connection, dataset, question)
+    assert "одоогийн санд алга" not in result.text.splitlines()[0]
+    for text in (result.summary, result.text, *result.caveats, *result.source_lines):
+        assert ";" not in text
 
 
 # --- the index upgrade: version 13 only lacks the new table ---

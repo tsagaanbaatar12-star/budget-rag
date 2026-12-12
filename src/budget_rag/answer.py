@@ -41,7 +41,7 @@ STATUS_CODES = {
 def _source_label(chunk: RetrievedChunk, number: int) -> str:
     metadata = chunk.metadata
     title = metadata.get("document_title") or metadata.get("source_id") or chunk.chunk_id
-    location = metadata.get("page_or_section") or "байршил тэмдэглэгдээгүй"
+    location = (metadata.get("page_or_section") or "байршил тэмдэглэгдээгүй").replace("; ", ", ")  # "sheet=sheet1; row=1"
     url = metadata.get("source_url")
     local = metadata.get("local_file_path")
     target = f"[эх сурвалж]({url})" if url else str(local or "линк байхгүй")
