@@ -40,8 +40,10 @@ _NATIONAL = re.compile(r"(?:улсын|монголын)\s+(?:\d{4}\s+оны\s+)
 _PROJECT = re.compile(r"төсл|УТ\s*\d", re.IGNORECASE)  # investment projects stay with the investment table
 # The ministry, its sectors or its organizations. The assistant is the ministry's: such a question is
 # answered about the ministry first ("Яам НӨАТ хэд төлсөн бэ?" asks for its payments, not Mongolia's VAT).
-# "Сангийн яам" (Ministry of Finance) is not ours.
-_MINISTRY = re.compile(r"соёл|спорт|аялал\s+жуулчлал|залуучу|(?<!сангийн )яам(?!д)|музей|театр", re.IGNORECASE)
+# "Сангийн яам" (Ministry of Finance) is not ours, "аль яам", "ямар яам" ask about all of them.
+_MINISTRY = re.compile(r"соёл|спорт|аялал\s+жуулчлал|залуучу|(?<!сангийн )(?<!аль )(?<!ямар )яам(?!д|\s+аль\s+(?:вэ|бэ|нь))"
+                       r"|музей|театр",
+                       re.IGNORECASE)
 # "яамд", "яамдад", "яамдын" = ministries in general (plural), not ours.
 
 # "Яамны төсөв хаанаас бүрддэг вэ?", "хэний халааснаас", "юунаас бүрддэг": where the money comes from
@@ -51,7 +53,26 @@ _SOURCES = re.compile(r"хаанаас|халааснаас|хэний\s+(?:\w+\
 _MONEY_WORDS = re.compile(r"төсөв|төсв|орлог|мөнг|санхүүж", re.IGNORECASE)
 _PAYMENT_WORDS = re.compile(r"гүйлгээ|төлсөн|шилжүүлсэн|хүлээн\s+ав", re.IGNORECASE)
 # "Улсын төсөв яамдад хэрхэн хуваарилагддаг вэ?": the law's article 6.1, even when asked with "хэрхэн".
-_DISTRIBUTION = re.compile(r"хуваарил", re.IGNORECASE)
+_DISTRIBUTION = re.compile(r"хуваарил|хувиарл", re.IGNORECASE)  # "хувиарл": a common misspelling
+
+# "Монгол улс ямар салбарт хамгийн их мөнгө хуваарилж байна вэ?" (owner, 2026-12-12): the state budget by
+# governor, although the question never says "улсын төсөв". Answered from the budget law's article 6.1.
+_WHICH_SECTOR = re.compile(r"(?:ямар|аль)\s+(?:(?:ямар|аль|нэг)\s+)?(?:салбар|яам|сайд)|салбар(?:ууд|\s+бүр)"
+                           r"|(?:салбар|яам|сайд)\s+аль\s+(?:вэ|бэ|нь)"
+                           r"|(?<!\w)яамд(?!аа)", re.IGNORECASE)
+_STATE = re.compile(r"монгол\s+улс|(?<!\w)монгол(?!\w)|(?<!\w)улс(?:аас|ын|ад)?(?!\w)|(?<!\w)төр(?:өөс|ийн)?(?!\w)"
+                    r"|засгийн\s+газ", re.IGNORECASE)
+_WHERE_TO = re.compile(r"юунд|хаана(?!ас)|хаашаа|хуваарил|хувиарл", re.IGNORECASE)
+_SPENT_MONEY = re.compile(r"мөнг|төсөв|төсв|зардал|зарлага|зарцуул|хуваарил|хувиарл|санхүүж", re.IGNORECASE)
+_OTHER_SUBJECT = re.compile(r"яагаад|шалтгаан|гэж\s+юу|аудит|орлог|татвар|цалин|ажилтан|компан|гүйлгээ", re.IGNORECASE)
+
+
+def is_spending_by_sector_question(question: str) -> bool:
+    """Which sectors or ministries the state gives its money to; not our ministry's own sectors."""
+    if mentions_ministry(question) or _OTHER_SUBJECT.search(question) or _PROJECT.search(question):
+        return False
+    return bool(_SPENT_MONEY.search(question) and (
+        _WHICH_SECTOR.search(question) or (_STATE.search(question) and _WHERE_TO.search(question))))
 
 
 def is_revenue_sources_question(question: str) -> bool:
@@ -107,6 +128,34 @@ def is_execution_question(question: str) -> bool:
     return not (_INVESTMENT.search(question) or _PROJECT.search(question))
 
 
+# Salaries ("Яам ажилчдынхаа цалинд хэдэн төгрөг зарцуулдаг вэ?"): form 1590 (salary.py; owner, 2026-12-12).
+# The payment table has none by law, so "цалинд … зарцуулсан" must never reach it. "Цалингаас бусад" is not one.
+_SALARY = re.compile(r"(?<!\w)цалин(?!гаас\s+(?:бусад|гадна)|гүй)", re.IGNORECASE)
+_SPENDING = re.compile(r"зарцуул|зардал|зарлага|төсөв|төсв|мөнг", re.IGNORECASE)
+_AUDIT = re.compile(r"аудит|зөрчил", re.IGNORECASE)
+_BY_YEAR = re.compile(r"(?<!\w)оноор|жил\s+бүр|жилээр|өссөн|өөрчлөгд", re.IGNORECASE)
+# One person's or position's salary, or an average: form 1590 has organizations' totals only. "Сайдын багц" is
+# the ministry with its organizations, not the minister.
+_INDIVIDUAL = re.compile(
+    r"(?<!\w)(?:сайд(?!\w*\s+багц)|дарг(?:а|ын|ад)|захир(?:ал|л)(?!\w*га)|нарийн\s+бичг|жүжигч|дууч|бүжигч|хөгжимч"
+    r"|уран\s+бүтээлч|тамирч|дасгалжуулагч|багш|мэргэжилт|нягтлан|жолооч|зөвлөх|номын\s+санч|хүн(?:ий|д)?(?!\w)"
+    r"|нэг\s+(?:ажил|албан)|цалинтай|дундаж|дунджаар)", re.IGNORECASE)
+
+
+def is_individual_salary_question(question: str) -> bool:
+    return bool(_SALARY.search(question) and _INDIVIDUAL.search(question))
+
+
+def is_salary_question(question: str) -> bool:
+    if not _SALARY.search(question) or _WHY.search(question) or _AUDIT.search(question):
+        return False
+    if _BY_YEAR.search(question):  # "оноор хэрхэн өөрчлөгдсөн бэ?" asks for figures, not an explanation
+        return True
+    return not _EXPLANATION.search(question) and bool(
+        _NUMBER_REQUEST.search(question) or _SPENDING.search(question) or _RANKING.search(question)
+        or _INDIVIDUAL.search(question))
+
+
 @dataclass(frozen=True)
 class Route:
     kind: RouteKind
@@ -137,11 +186,16 @@ def route_question(question: str) -> Route:
         return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
     if is_governor_question(question):
         return Route("sql", dataset="governor", reason="Хуулиар төсвийг хэн захиран зарцуулдгийг харуулна.")
+    if is_salary_question(question):
+        return Route("sql", dataset="salary", reason="Цалингийн зардлыг төсвийн гүйцэтгэлийн тайлангаас (маягт 1590) "
+                     "тооцно.")
     if is_execution_question(question):
         return Route("sql", dataset="execution", reason="Батлагдсан төсөв ба гүйцэтгэлийг маягт 1590-аас тооцно.")
     if is_revenue_sources_question(question):
         return Route("sql", dataset="revenue_sources", reason="Төсвийн мөнгө хаанаас бүрддэгийг хууль, ҮСХ-ны "
                      "хүснэгтээр харуулна.")
+    if is_spending_by_sector_question(question):
+        return Route("sql", dataset="national", reason="Улсын төсвийн хуваарилалтыг хуулийн 6.1-р зүйлээр харуулна.")
     received_ranking = bool(_RANKING.search(question) and _RECEIVED_MONEY.search(question))
     ministry = mentions_ministry(question)
     tax_revenue = bool(_TAX_REVENUE.search(question)) and not ministry

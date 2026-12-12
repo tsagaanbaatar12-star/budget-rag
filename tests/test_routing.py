@@ -17,7 +17,7 @@ from conftest import tx
         ("2026 оны тодотгосон төсвийн нийт зардал хэд вэ?", "sql", "budget"),
         ("2026 онд төсөв хэд вэ?", "sql", "budget"),
         # Ranking with no table that supports it -> refuse instead of guessing
-        ("Хамгийн их цалинтай ажилтан хэн бэ?", "unsupported_sql", None),
+        ("Хамгийн их ажилтантай байгууллага аль вэ?", "unsupported_sql", None),
         # "Who received the most money?" with the verb, not the noun "хүлээн авагч" -> payment ranking.
         # Regression: "байгууллага аль вэ" was refused as unsupported.
         ("2024 онд хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?", "sql", "transactions"),

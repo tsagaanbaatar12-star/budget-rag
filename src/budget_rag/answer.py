@@ -9,7 +9,7 @@ from .embeddings import create_embedder
 from .generation import evidence_prompt, generate
 from .glossary import cached_glossary, entry_layers, find_terms, format_related, is_definition_question
 from . import question_types
-from .interpretation import asks_figure, interpret, unclear_reason
+from .interpretation import asks_figure, interpret, keeps_subject, unclear_reason
 from .retrieval import WORDS_ONLY_NOTE, RetrievedChunk, embed_question, rank
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql
@@ -236,7 +236,7 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     unknown = unknown_words(question, vocabulary) if route.kind == "rag" else []
     reason = unclear_reason(question, route, unknown, bool(understood and understood.unsure))
     asked = settings.reread == "always" or (settings.reread == "unclear" and bool(reason))
-    reading = interpret(settings, original, cached_glossary(GLOSSARY_PATH)) if asked else None
+    reading = _checked_reading(settings, original, question) if asked else None
     # A table answer is replaced only by another template; a document search or a missing template by any reading.
     replaces = route.kind in {"rag", "unsupported_sql"} and bool(reason)
     if reading and reading.canonical and reading.canonical != question and (replaces or _elsewhere(reading, question, route)):
@@ -247,7 +247,7 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     # A table that found nothing may have been the wrong one: re-read once, and use the reading only if it finds data.
     if (reading is None and route.kind in {"sql", "mixed"} and "одоогийн санд алга" in layers.short
             and settings.llm_provider == "gemini" and settings.reread != "off"):
-        reading = interpret(settings, original, cached_glossary(GLOSSARY_PATH))
+        reading = _checked_reading(settings, original, question)
         if reading and reading.canonical and reading.canonical != question:
             other, other_route = _layers(connection, settings, reading.canonical, verbose)
             if "одоогийн санд алга" not in other.short:
@@ -256,6 +256,15 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     if understood:
         layers = replace(layers, note=understood.note)
     return layers, route, question, reading
+
+
+def _checked_reading(settings: Settings, original: str, question: str):
+    """Gemini's reading of the question as typed; one that lost the question's subject is not used (its `need`
+    still counts). `question` is the Cyrillic form, so a Latin "tsalind" is checked too."""
+    reading = interpret(settings, original, cached_glossary(GLOSSARY_PATH))
+    if reading and reading.canonical and not keeps_subject(question, reading.canonical):
+        return replace(reading, canonical="")
+    return reading
 
 
 def _elsewhere(reading, question: str, route: Route) -> bool:

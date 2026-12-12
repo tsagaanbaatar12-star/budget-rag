@@ -12,7 +12,7 @@
 create table if not exists public.question_counts (
     day date not null,                      -- Mongolian time
     route text not null check (route in ('sql', 'rag', 'mixed', 'glossary', 'unsupported_sql', 'none')),
-    topic text not null check (topic in ('', 'ministry_budget', 'ministry_budget_by_year', 'ministry_share', 'national_budget', 'national_revenue', 'payments_total', 'payments_to', 'top_recipients', 'balance_returns', 'governor', 'budget_execution', 'revenue_sources', 'coverage', 'definition', 'documents', 'none')),
+    topic text not null check (topic in ('', 'ministry_budget', 'ministry_budget_by_year', 'ministry_share', 'national_budget', 'national_revenue', 'payments_total', 'payments_to', 'top_recipients', 'balance_returns', 'governor', 'budget_execution', 'revenue_sources', 'salary', 'coverage', 'definition', 'documents', 'none')),
     outcome text not null check (outcome in ('answered', 'no_info', 'error')),
     need text not null check (need in ('', 'other_years', 'salary_staff', 'other_body', 'average', 'by_month', 'compare', 'plan_vs_actual', 'group_total', 'by_category', 'project', 'other')),
     year smallint not null check (year = 0 or year between 2000 and 2100),
@@ -68,12 +68,12 @@ grant execute on function public.record_question(date, text, text, text, text, i
 -- Names of topic / need: src/budget_rag/question_types.py (TOPICS, NEEDS).
 --
 -- ---------------------------------------------------------------------------------------------------
--- Upgrade: a project that ran this file before 2026-12-11 lacks the topics 'budget_execution' (budget vs
--- execution answers) and 'revenue_sources' (where the money comes from), so their counts are refused.
+-- Upgrade: a project that ran this file before 2026-12-12 lacks the topics 'budget_execution' (budget vs
+-- execution answers), 'revenue_sources' (where the money comes from) or 'salary', so their counts are refused.
 -- Run once in the SQL Editor:
 --
 --   alter table public.question_counts drop constraint if exists question_counts_topic_check;
 --   alter table public.question_counts add constraint question_counts_topic_check check (topic in ('',
 --     'ministry_budget', 'ministry_budget_by_year', 'ministry_share', 'national_budget', 'national_revenue',
 --     'revenue_sources', 'payments_total', 'payments_to', 'top_recipients', 'balance_returns', 'governor',
---     'budget_execution', 'coverage', 'definition', 'documents', 'none'));
+--     'budget_execution', 'salary', 'coverage', 'definition', 'documents', 'none'));

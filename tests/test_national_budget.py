@@ -308,3 +308,39 @@ def test_what_the_database_holds_is_counted_from_the_tables(two_years):
     assert not any("Шилэн данс" in line for line in lines)   # no payments in this index: not claimed
     assert lines[-1].endswith("одоогийн санд алга.")
     assert result.source_lines[0].startswith("[Монгол Улсын 2026 оны төсвийн тухай хууль")  # the newest law first
+
+
+# --- which sectors get the most money (owner's screenshot, 2026-12-12: "санд алга" although the law has it) ---
+
+@pytest.mark.parametrize("question", [
+    "Монгол улс ямар ямар салбарт хамгийн их мөнгө хуваарилж байна вэ?",
+    "Монгол улс ямар салбарт хамгийн их мөнгө хувиарлаж байна вэ?",  # a common misspelling
+    "Төрөөс ямар салбарт их мөнгө зарцуулдаг вэ?", "Засгийн газар юунд хамгийн их мөнгө зарцуулдаг вэ?",
+    "Аль яам хамгийн их төсөвтэй вэ?", "Хамгийн бага төсөвтэй яам аль вэ?", "Ямар салбар хамгийн их мөнгө авсан бэ?",
+    "Улсын төсвийг яамдад хэрхэн хуваарилдаг вэ?",
+])
+def test_sector_questions_go_to_the_state_budget_without_naming_it(question):
+    route = route_question(question)
+    assert (route.kind, route.dataset) == ("sql", "national"), route
+
+
+@pytest.mark.parametrize("question", [
+    "Яам аль салбарт хамгийн их мөнгө хуваарилдаг вэ?", "Яамны аль байгууллага хамгийн их төсөвтэй вэ?",
+    "Ямар салбар хамгийн их татвар төлдөг вэ?", "2024 онд хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?",
+    "Улсын драмын театр юунд хамгийн их мөнгө зарцуулсан бэ?", "Яагаад улс ийм салбарт мөнгө зарцуулдаг вэ?",
+])
+def test_our_own_and_other_rankings_keep_their_route(question):
+    assert route_question(question).dataset != "national"
+
+
+def test_the_ranking_comes_before_the_totals(national, tmp_path):
+    connection = national(law_page())
+    short = answer_sql(connection, "national", "Монгол улс ямар салбарт хамгийн их мөнгө хуваарилж байна вэ?").summary
+    assert short.startswith("2026 оны улсын төсвөөс (тодотгосон хууль, 2026-10-16) хамгийн их мөнгө хуваарилсан нь:\n"
+                            "1. Боловсролын сайд: **700.0 тэрбум төгрөг** (72.16%)\n2. Сангийн сайд: ")
+    assert "Сангийн сайдын дүнд зээлийн хүүгийн төлбөр 100.0 тэрбум төгрөг орсон." in short
+    assert "төлөвлөсөн дүн, бодитоор зарцуулсан дүн биш" in short  # the law is a plan
+    assert short.index("Боловсролын сайд") < short.index("Улсын төсвийн зарлага") < short.index("Яамны багц")
+    assert ";" not in short
+    lowest = answer_sql(connection, "national", "Хамгийн бага төсөвтэй яам аль вэ?").summary
+    assert "хамгийн бага мөнгө хуваарилсан нь:\n1. " + MINISTER in lowest

@@ -32,6 +32,7 @@ def reading(**fields) -> Reading | None:
     ({"intent": "ministry_budget_by_year"}, "budget"),
     ({"intent": "ministry_share", "year": 2026}, "national"),
     ({"intent": "national_budget", "year": 2026}, "national"),
+    ({"intent": "national_budget", "year": 2024, "rank": "их"}, "national"),
     ({"intent": "national_revenue"}, "national"),
     ({"intent": "revenue_sources", "year": 2025}, "revenue_sources"),
     ({"intent": "payments_total", "year": 2025}, "transactions"),
@@ -40,6 +41,8 @@ def reading(**fields) -> Reading | None:
     ({"intent": "top_recipients", "year": 2024}, "transactions"),
     ({"intent": "balance_returns", "year": 2024}, "transactions"),
     ({"intent": "governor", "year": 2025}, "governor"),
+    ({"intent": "salary", "year": 2025}, "salary"),
+    ({"intent": "salary", "name": "Чингис хаан музей"}, "salary"),
     ({"intent": "coverage"}, "coverage"),
 ])
 def test_every_template_intent_becomes_a_question_the_router_sends_to_its_template(fields, dataset):

@@ -32,15 +32,22 @@ QUESTION_WORDS = (
     "бүрдүүлдэг орсон харуул жагсаа эрэмбэл яам яамны яаманд яамнаас манай улсын оны онд "
     "захиран захирагч захирагчид захирдаг зарцуулагч зарцуулдаг зарцуулах ерөнхийлөн төвлөрүүлэн шууд "
     "хариуцдаг удирддаг "
+    # salaries (2026-12-12: "ajilchidiinhaa" was unknown)
+    "цалин цалинд цалингийн ажилтан ажилтны ажилчид ажилчдын ажилчдынхаа ажилчиддаа "
     # where the money comes from (2026-12-11: "henii halaasnaas" was read as "хэн", unknown)
     "хэний халаас халааснаас бүрддэг бүрдсэн юунаас санхүүждэг санхүүжилт эх үүсвэр татвараас хуваарилагддаг "
+    # how the state budget is divided
+    "хуваарилж хуваарилдаг хуваарилсан салбар салбарт салбарууд "
     # talking to the assistant (2026-12-10: "chinii" was read as "цайны", the nearest index word)
     "чи та би бид чиний таны танай миний манайх чамд танд надад санд сан сангаас мэдээлэл мэдээллийг өгөгдөл "
     "жил жилийн жилүүд жилүүдийн он онууд онуудын асуулт хариулт тайлбар тайлбарла нийтэд байна байдаг"
 ).split()
 # Chat shorthand, whole words only ("bga" is "байгаа", not "бага")
 CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна", "bna": "байна",
-              "bsan": "байсан", "bsn": "байсан", "bdag": "байдаг", "bdg": "байдаг", "bol": "бол"}
+              "bsan": "байсан", "bsn": "байсан", "bdag": "байдаг", "bdg": "байдаг", "bol": "бол",
+              # "хувиарлах", a common misspelling of "хуваарилах" (2026-12-12: "huwiarlaj" was unknown)
+              "huwiarlaj": "хуваарилж", "huviarlaj": "хуваарилж", "huwiarladag": "хуваарилдаг",
+              "huviarladag": "хуваарилдаг", "huwiarlasan": "хуваарилсан", "huviarlasan": "хуваарилсан"}
 KNOWN_PREFIX = 5  # Vocabulary.knows: "метроны" is unknown, "төсвийн" known
 MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
 

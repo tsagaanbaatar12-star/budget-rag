@@ -129,3 +129,8 @@ def test_words_spoken_to_the_assistant_are_not_snapped_to_a_document_word():
     assert route_question(conversion.text).dataset == "coverage"
     assert to_cyrillic("minii asuult", vocabulary).text == "миний асуулт"
     assert to_cyrillic("hed jiliin medeelel bga ve", vocabulary).text == "хэд жилийн мэдээлэл байгаа вэ"
+
+
+def test_a_common_misspelling_of_allocating_is_understood():
+    found = to_cyrillic("Mongol uls ymar salbart hamgiin ih mungu huwiarlaj baina we?", Vocabulary(["монгол", "улс"]))
+    assert found.text == "Монгол улс ямар салбарт хамгийн их мөнгө хуваарилж байна вэ?" and not found.unknown

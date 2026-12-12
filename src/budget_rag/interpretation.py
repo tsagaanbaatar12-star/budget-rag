@@ -21,14 +21,15 @@ from datetime import date
 from .config import Settings
 from .glossary import GlossaryEntry, find_terms
 from .question_types import NEEDS
-from .routing import Route, route_question
+from .routing import Route, is_individual_salary_question, route_question
 
 # intent -> what it means (shown to the model)
 INTENTS = {
     "ministry_budget": "яамны (багцын) нэг жилийн батлагдсан төсөв: нийт, урсгал эсвэл хөрөнгө оруулалтын зардал",
     "ministry_budget_by_year": "яамны төсөв оноор, жил бүр, өссөн/буурсан эсэх",
     "ministry_share": "яамны төсөв улсын төсвийн хэдэн хувь",
-    "national_budget": "Монгол Улсын (улсын) нийт төсөв, зарлага",
+    "national_budget": "Монгол Улсын (улсын) нийт төсөв, зарлага; аль салбар, яам, сайдад хамгийн их/бага мөнгө "
+                       "хуваарилдаг бол rank",
     "national_revenue": "улсын төсвийн орлого, түүнийг хэн бүрдүүлдэг, татварын төрлүүд",
     "revenue_sources": "яамны (эсвэл улсын) төсөв хаанаас, хэний халааснаас, ямар татвараас бүрддэг",
     "payments_total": "Шилэн дансаар төлсөн нийт мөнгө: яамны бүх байгууллага, эсвэл name-д нэрлэсэн нэг төлөгч байгууллага",
@@ -38,6 +39,8 @@ INTENTS = {
     "governor": "яамны төсвийг хуулиар хэн захиран зарцуулдаг, хэн хариуцдаг",
     "budget_execution": "батлагдсан төсөв ба бодит зарцуулалт (гүйцэтгэл): зөрүү, хэдэн хувь, хэмнэсэн эсвэл "
                         "хэтрүүлсэн; name-д нэг байгууллага; гүйцэтгэл хамгийн бага/их байгууллага бол rank",
+    "salary": "яам эсвэл name-д нэрлэсэн байгууллага ажилчдынхаа цалинд зарцуулсан нийт мөнгө (нэг хүний, албан "
+              "тушаалын цалин биш)",
     "coverage": "санд (туслахад) ямар он, ямар мэдээлэл байгаа",
     "definition": "нэр томьёоны тайлбар (term-д нэр томьёо)",
     "documents": "аудит, тайлан, шалтгаан, тайлбар зэрэг баримт бичгээс хайх асуулт",
@@ -70,9 +73,9 @@ JSON: {{"intent": "<дээрх нэр>", "year": <он эсвэл null>, "versio
 "measure": "нийт" | "урсгал" | "хөрөнгө оруулалт" | null, "name": "<байгууллагын нэр кириллээр>" | null,
 "term": "<нэр томьёо>" | null, "rank": "бага" | "их" | null, "need": "<доорх нэр>" | null}}
 Асуултад байхгүй утгыг null болго; оныг асуултаас эсвэл "энэ жил" гэх мэт үгээс л ав.
-Асуултын гол сэдэв зорилгод яг таарахгүй бол (жишээ нь цалин, метро, нэг төсөл, хүний нэр, өөр яам) "other"
+Асуултын гол сэдэв зорилгод яг таарахгүй бол (жишээ нь нэг хүний цалин, метро, нэг төсөл, хүний нэр, өөр яам) "other"
 эсвэл "documents" сонго: "Сайдын цалин хэд вэ?" -> other; "Яагаад төсөв дутуу зарцуулагдсан бэ?" -> documents;
-"Төсөв хэмнэсэн үү, хэтрүүлсэн үү?" -> budget_execution.
+"Төсөв хэмнэсэн үү, хэтрүүлсэн үү?" -> budget_execution; "Яам ажилчиддаа хэдэн төгрөгийн цалин өгдөг вэ?" -> salary.
 Асуулт дээрх зорилгоор бүрэн хариулагдахгүй тусгай тооцоо хүсвэл (жишээ нь дундаж, сараар, бүх музей нийлээд)
 need-ийг доорхоос сонго, эс бөгөөс null:
 {needs}"""
@@ -122,6 +125,8 @@ def _canonical(intent: str, year: int | None, version: str, measure: str, name: 
         return f"Яамны {measure or 'төсөв'} жил бүр хэд байсан бэ?"
     if intent == "ministry_share":
         return f"Яамны {of_year}төсөв улсын төсвийн хэдэн хувь вэ?"
+    if intent == "national_budget" and rank:
+        return f"{in_year}улсын төсвөөс аль салбарт хамгийн {rank} мөнгө хуваарилсан бэ?"
     if intent == "national_budget":
         return f"Монгол Улсын {of_year}нийт төсөв хэд вэ?"
     if intent == "national_revenue":
@@ -140,6 +145,8 @@ def _canonical(intent: str, year: int | None, version: str, measure: str, name: 
         return f"{in_year}хэдэн төгрөгийн үлдэгдэл төвлөрүүлсэн бэ?"
     if intent == "governor":
         return f"Яамны {of_year}төсвийг хэн захиран зарцуулдаг вэ?"
+    if intent == "salary":
+        return f"{in_year}{name or 'яам'} ажилчдынхаа цалинд хэдэн төгрөг зарцуулсан бэ?"
     if intent == "budget_execution":
         if rank:
             return f"{in_year}төсвийн гүйцэтгэл хамгийн {rank} хувьтай байгууллага аль вэ?"
@@ -165,6 +172,20 @@ _ASKS_FIGURE = re.compile(r"(?<!\w)(?:хэд|хэдэн|хэдий|хэдээр|
 
 def asks_figure(question: str) -> bool:
     return bool(_ASKS_FIGURE.search(question))
+
+
+# Words that name the one thing a question is about. No template but the salary one knows them, so a reading
+# without the word answers another question: "Yam … tsalind heden tugrug zartsuuldag we" was read as "Яамны нийт
+# төсөв хэд вэ?" and got the whole budget, although the instructions say that a salary is not a budget (2026-12-12).
+_SUBJECTS = re.compile(r"цалин|томилолт|шатахуун|түрээс|цахилгаан|урамшуулал|шагнал|тэтгэмж", re.IGNORECASE)
+
+
+def keeps_subject(question: str, canonical: str) -> bool:
+    """False when the reading lost a word the question is about, or turned one person's salary into a total."""
+    if is_individual_salary_question(question) and not is_individual_salary_question(canonical):
+        return False
+    asked = {word.lower() for word in _SUBJECTS.findall(question)}
+    return asked <= {word.lower() for word in _SUBJECTS.findall(canonical)}
 
 
 def unclear_reason(question: str, route: Route, unknown: list[str], latin_unsure: bool) -> str:

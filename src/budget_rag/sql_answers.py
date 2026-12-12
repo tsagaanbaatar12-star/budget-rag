@@ -830,7 +830,7 @@ MINISTER = "Соёл, спорт, аялал жуулчлал, залуучуу�
 # "НӨАТ-аас хэд орсон" names a tax without the word "татвар"
 _REVENUE_QUESTION = re.compile(r"орлог|бүрдүүл|татвар|төвлөрүүл|НӨАТ|ААНОАТ|ХХОАТ|роялти|нөөц\s+ашигласны",
                                re.IGNORECASE)
-_SPENDING_QUESTION = re.compile(r"хувь|эзл|хуваари|яам|сайд|хамгийн|эрэмб|\bаль\b|зарцуул|соёл|спорт|аялал|залуучу",
+_SPENDING_QUESTION = re.compile(r"хувь|эзл|хуваари|хувиар|салбар|юунд|хаашаа|яам|сайд|хамгийн|эрэмб|\bаль\b|зарцуул|соёл|спорт|аялал|залуучу",
                                 re.IGNORECASE)
 
 
@@ -1202,6 +1202,24 @@ def _ministry_revenue_lines(collected: list[sqlite3.Row], before: list[sqlite3.R
     ]
 
 
+def _spending_ranking(spending: list[sqlite3.Row], parts: list[sqlite3.Row], expenditure: int, question: str,
+                      whose: str) -> list[str]:
+    """The short answer's first lines: the 5 governors with the most (or least) money in article 6.1."""
+    lowest = bool(_LOWEST.search(question)) and not _HIGHEST.search(question)
+    listed = (list(reversed(spending)) if lowest else spending)[:5]
+    lines = [f"{whose} хамгийн {'бага' if lowest else 'их'} мөнгө хуваарилсан нь:"]
+    lines += [f"{i}. {row['governor']}: **{_readable(row['amount_100th_mnt'])}** "
+              f"({_percent(row['amount_100th_mnt'], expenditure)})" for i, row in enumerate(listed, 1)]
+    lines += ["", "ℹ Хууль мөнгийг салбараар биш, салбарыг хариуцсан сайд, дарга нарт хуваарилдаг. Энэ нь төлөвлөсөн "
+                  "дүн, бодитоор зарцуулсан дүн биш."]
+    interest = next((row for row in parts if "хүүгийн төлбөр" in row["item"]
+                     and row["governor"] in {shown["governor"] for shown in listed}), None)
+    if interest:
+        lines.append(f"{interest['governor']}ын дүнд зээлийн хүүгийн төлбөр "
+                     f"{_readable(interest['amount_100th_mnt'])} орсон.")
+    return lines
+
+
 def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     """Mongolia's state budget from the budget law: totals, every ТЕЗ's spending, who collects revenue.
 
@@ -1286,6 +1304,7 @@ def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult
                 f"{row['governor']} {_readable(row['amount_100th_mnt'])}" for row in before_rows) + " (тусдаа).")
     cited = {"4", "7", "8", "6.1"}
     cited_other = {"4", "7", "8", "6.1"}
+    ranking: list[str] = []  # "ямар салбарт хамгийн их": the list itself is the answer, so it comes first
     lines: list[str] = []  # the lists below the totals
     short_lists: list[str] = []  # their first rows, for the short answer
     revenue_source, state_sources = "", ()
@@ -1351,8 +1370,12 @@ def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult
             f"({_percent(row['amount_100th_mnt'], expenditure)})" + (" ← яамны багц" if row is ministry else "")
             for i, row in enumerate(spending, 1)
         )
-        short_lists.append("Хамгийн их зарлагатай (6.1-р зүйл): " + ", ".join(
-            f"{row['governor']} {_readable(row['amount_100th_mnt'])}" for row in spending[:3]) + ".")
+        if ministry_focus:
+            short_lists.append("Хамгийн их зарлагатай (6.1-р зүйл): " + ", ".join(
+                f"{row['governor']} {_readable(row['amount_100th_mnt'])}" for row in spending[:3]) + ".")
+        else:
+            ranking = _spending_ranking(spending, rows("6.1", level=2), expenditure, question,
+                                        f"{year} оны улсын төсвөөс ({status}, {versions[status]})")
         caveats.append(f"ТЕЗ-үүдийн дүнд өрийн үндсэн төлбөр (5-р зүйл, {_format_million(principal)}) орсон, эргэн "
                        f"төлөгдөх санхүүжилт (6.2, {_format_million(lending)}) ороогүй тул хувиудын нийлбэр "
                        f"{_percent(listed, expenditure)} байна.")
@@ -1370,6 +1393,7 @@ def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult
                       f"орлого {_readable(revenue)}."]
     summary = ([f"{law} ({status}, {versions[status]}):", *short_ministry, *short_national, *short_lists]
                if ministry_focus else
+               [*ranking, *short_national, *short_ministry, *short_lists] if ranking else
                [f"{law} ({status}, {versions[status]}):", *short_national, *short_ministry, *short_lists])
     if ministry_focus:  # the ministry first, the national totals after it as context
         lines = [header, *ministry_lines, "Улсын төсвийн нийт дүн (харьцуулахад):", *national_totals, *lines]
@@ -1742,7 +1766,7 @@ def _org_execution(payer: tuple[int, str], every: list[OrgExecution], ranked: li
 def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> str:
     """Which template `answer_sql` uses for the question, by the names of question_types.TOPICS (for the
     anonymous counts in usage.py; the same tests as the templates themselves)."""
-    if dataset in {"coverage", "governor", "revenue_sources"}:
+    if dataset in {"coverage", "governor", "revenue_sources", "salary"}:
         return dataset
     if dataset == "execution":
         return "budget_execution"
@@ -1774,6 +1798,10 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
         return _governor_answer(connection, question)
     if dataset == "execution":
         return _execution_answer(connection, question)
+    if dataset == "salary":
+        from .salary import salary_answer  # salary.py uses this module's helpers
+
+        return salary_answer(connection, question)
     if dataset == "transactions":
         return _transaction_answer(connection, question)
     if dataset == "national":
