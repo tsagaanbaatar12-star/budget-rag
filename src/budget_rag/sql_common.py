@@ -1,0 +1,95 @@
+"""Shared SQL result, amount formatting and question matching."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+from decimal import Decimal
+
+from .recipients import ALIASES, find_mention, is_receiver, loose_key, recipient_keys
+from .shilendans import MINISTRY_ID, MINISTRY_NAME
+
+SHILENDANS_URL = "https://shilendans.gov.mn"
+_YEAR = re.compile(r"\b(20\d{2})\b")
+_LOWEST = re.compile(r"хамгийн\s+бага", re.IGNORECASE)
+_HIGHEST = re.compile(r"хамгийн\s+их", re.IGNORECASE)
+# "яамны салбарын байгууллагууд", "яамны харьяа", "яамны багц": the whole portfolio, not the ministry as payer
+# (evaluation N06 answered 6.4bn, the ministry alone, instead of 79.2bn).
+_PORTFOLIO = re.compile(r"(?<!сангийн )яам(?:ны|ын)\s+(?:бүх\s+)?(?:салбар|харьяа|багц)"
+                        r"|(?:салбар|багц)\w*\s+(?:бүх\s+)?байгууллагууд(?!\w)"
+                        r"|(?:салбар|багц)\w*\s+бүх\s+байгууллага", re.IGNORECASE)  # "салбарын бүх байгууллага нийлээд"
+
+
+@dataclass(frozen=True)
+class SqlResult:
+    text: str  # the whole answer with exact amounts
+    source_lines: tuple[str, ...]
+    caveats: tuple[str, ...] = ()
+    # The short answer a citizen reads first, in rounded amounts (answer.Answer.short); "" when `text`
+    # is short already. `text` then goes to the folded details.
+    summary: str = ""
+
+
+def _format_mnt(value_100th_mnt: int | Decimal) -> str:
+    amount = Decimal(value_100th_mnt) / 100
+    return f"{amount:,.2f} төгрөг"
+
+
+def _readable(value_100th_mnt: int | Decimal) -> str:
+    """A rounded amount for the short answer: "72.3 тэрбум төгрөг", "721.5 сая төгрөг", "450,000 төгрөг"."""
+    amount = Decimal(value_100th_mnt) / 100
+    if abs(amount) >= 1_000_000_000:
+        return f"{amount / 1_000_000_000:,.1f} тэрбум төгрөг"
+    if abs(amount) >= 1_000_000:
+        return f"{amount / 1_000_000:,.1f} сая төгрөг"
+    return f"{amount:,.0f} төгрөг"
+
+
+def _format_million(value_100th_mnt: int) -> str:
+    amount = Decimal(value_100th_mnt) / 100_000_000
+    return f"{amount:,.1f} сая төгрөг"
+
+
+def _percent(part: int, whole: int) -> str:
+    return f"{Decimal(part) * 100 / Decimal(whole):.2f}%"
+
+
+def _as_list(head: str, items: list[str]) -> str:
+    """A line and its items as a list. Names such as "Гэр бүл, хөдөлмөр, нийгмийн хамгааллын сайд" have commas
+    of their own, so one line cannot keep them apart (and citizens read ";" as an error: owner, 2026-12-11).
+    The blank line after the list ends it in Markdown; else the next line would join its last item."""
+    return "\n".join([head, *(f"- {item}" for item in items)]) + "\n"
+
+
+def _match_parties(connection: sqlite3.Connection, question: str) -> tuple[str | None, tuple[int, str] | None]:
+    """Who received (recipient) and who paid (payer org) according to the question.
+
+    Mongolian case endings decide when the same name could be either: "музейд" (dative)
+    = received; "музей зарцуулсан", "музейн зарлага", "яамнаас" = paid.
+    """
+    names = [row[0] for row in connection.execute("SELECT DISTINCT recipient_canonical FROM transactions")]
+    received = find_mention(question, recipient_keys(names))
+    orgs = {int(row[0]): row[1] for row in connection.execute("SELECT org_id, org_name FROM organizations")}
+    payer_keys = {loose_key(name): str(org_id) for org_id, name in orgs.items()}
+    if MINISTRY_ID in orgs:  # citizens just say "яам"; also the ministry's verified abbreviations
+        payer_keys["яам"] = str(MINISTRY_ID)
+        payer_keys.update({loose_key(s): str(MINISTRY_ID) for s, c in ALIASES.items() if c == MINISTRY_NAME})
+    paid = find_mention(question, payer_keys)
+    if paid and int(paid.name) == MINISTRY_ID and _PORTFOLIO.search(question):
+        paid = None
+    if paid and is_receiver(question, paid) and not (received and received.overlaps(paid)):
+        paid = None  # "театрт" names a receiver that is not in the data: not a payer
+    if received and paid and received.overlaps(paid):
+        same = loose_key(received.name) == loose_key(orgs[int(paid.name)])
+        if same:
+            if is_receiver(question, received):
+                paid = None
+            else:
+                received = None
+        elif (received.end - received.start) >= (paid.end - paid.start):
+            paid = None  # "Сангийн яам" (a recipient) beats the bare word "яам"
+        else:
+            received = None
+    payer = (int(paid.name), orgs[int(paid.name)]) if paid else None
+    return (received.name if received else None), payer

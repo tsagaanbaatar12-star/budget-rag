@@ -102,3 +102,32 @@ def test_what_the_database_holds_is_asked(question):
 ])
 def test_other_questions_about_years_are_not_about_the_database(question):
     assert route_question(question).dataset != "coverage"
+
+
+@pytest.mark.parametrize("question", [
+    "Төсвийн үр дүн ямар байна вэ?",
+    "Төсвийг тооцох арга юу вэ?",
+    "Өртөг өссөн тохиолдолд ямар асуудлыг шалгах шаардлагатай вэ?",
+    "Шинээр музей барихад хөрөнгө оруулалтаас гадна ямар зардлыг тооцох вэ?",
+    "Төсвийн гүйцэтгэлийг тайлагнахад аль үзүүлэлтүүдийг хамтад нь авч үзэх вэ?",
+    "Соёлын үйлчилгээний хүртээмжийг хүн амын тоотой уялдуулах ямар аргачлал хэрэгтэй вэ?",
+    "Соёлын салбарын төсвийн үр ашгийг үнэлэхдээ зарцуулсан мөнгөн дүнг харах нь яагаад хангалтгүй вэ?",
+    "Соёлын байгууллагын өөрийн орлого, хувийн хэвшлийн санхүүжилтийг холбох ямар механизм байна вэ?",
+])
+def test_analysis_does_not_request_a_budget_total(question):
+    assert route_question(question).kind == "rag"
+
+
+@pytest.mark.parametrize("question", [
+    "2027 онд соёлын салбарын хөрөнгө оруулалтын нийт дүн хэд вэ?",
+    "Байгалийн түүхийн музейн барилгад 2027 онд хэдэн төгрөгийн санхүүжилт төлөвлөсөн бэ?",
+    "Соёлын салбарын хөрөнгө оруулалтын хэдэн хувийг музейн найман төсөл эзлэх вэ?",
+])
+def test_project_figures_cannot_be_reinterpreted_as_the_portfolio_total(question):
+    route = route_question(question)
+    assert (route.kind, route.dataset) == ("sql", "project_metrics") and not route.allow_reread
+
+
+def test_missing_impact_cannot_be_reinterpreted_as_the_portfolio_total():
+    route = route_question("Соёлын үйлчилгээ авах боломж хэр хэмжээгээр нэмэгдсэн бэ?")
+    assert route.kind == "unsupported_sql" and not route.allow_reread

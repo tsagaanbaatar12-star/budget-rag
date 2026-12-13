@@ -5,6 +5,19 @@ from contextlib import closing
 from pathlib import Path
 
 
+# Also used by the v14 migration. Existing rows all come from the 2026 sample.
+INVESTMENT_COLUMNS = (
+    "fiscal_year INTEGER NOT NULL DEFAULT 2026",
+    "budget_status TEXT NOT NULL DEFAULT 'тодотголын хавсралтын түүвэр'",
+    "category TEXT NOT NULL DEFAULT ''",
+    "kind TEXT NOT NULL DEFAULT ''",
+    "start_year INTEGER",
+    "end_year INTEGER",
+    "initial_cost_100th_mnt INTEGER",
+    "latest_cost_100th_mnt INTEGER",
+    "source_page INTEGER",
+)
+
 SCHEMA = """
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS evidence_chunks (
@@ -129,9 +142,10 @@ CREATE TABLE IF NOT EXISTS investments (
     province_or_city TEXT NOT NULL,
     soum_or_district TEXT NOT NULL,
     total_cost_100th_mnt INTEGER,
-    funding_2026_100th_mnt INTEGER,
+    annual_funding_100th_mnt INTEGER,
     source_url TEXT NOT NULL,
-    source_status TEXT NOT NULL
+    source_status TEXT NOT NULL,
+    """ + ",\n    ".join(INVESTMENT_COLUMNS) + """
 );
 CREATE TABLE IF NOT EXISTS sync_state (
     dataset TEXT PRIMARY KEY,
@@ -148,11 +162,9 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 14
-# Older versions whose tables are all unchanged in SCHEMA_VERSION (only new tables were added since): connect()
-# creates the new tables instead of rebuilding the index. 13 -> 14 added local_revenue; a rebuild would embed
-# every chunk again — with Gemini more than the free tier's 1,000 texts a day (2026-12-11).
-ADDITIVE_SINCE = {13}
+SCHEMA_VERSION = 15
+# v13 lacks local_revenue. v13 and v14 have the 2026 sample. Upgrade both without re-embedding.
+ADDITIVE_SINCE = {13, 14}
 
 
 def publish_index(source: Path, target: Path) -> dict[str, int]:
@@ -203,7 +215,18 @@ def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connect
         for table in tables:
             connection.execute(f'DROP TABLE IF EXISTS "{table}"')
     connection.executescript(SCHEMA)
-    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    if version in ADDITIVE_SINCE:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(investments)")}
+            if "funding_2026_100th_mnt" in columns:
+                connection.execute("ALTER TABLE investments RENAME COLUMN funding_2026_100th_mnt "
+                                   "TO annual_funding_100th_mnt")
+                for definition in INVESTMENT_COLUMNS:
+                    connection.execute(f"ALTER TABLE investments ADD COLUMN {definition}")
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    else:
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return connection
 
 

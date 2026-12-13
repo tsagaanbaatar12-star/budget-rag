@@ -4,15 +4,18 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+from .legal_corpus import source_hint as legal_source_hint
+from .calculator import is_calculation
+
 
 RouteKind = Literal["sql", "rag", "mixed", "unsupported_sql", "glossary"]
 
 _AGGREGATION = re.compile(
-    r"нийт|нийлбэр|дундаж|хамгийн\s+(их|бага)|эрэмб|top\s*\d*|average|sum|total|rank|ranking|сколько|средн",
+    r"нийт|нийлбэр|дундаж|дунджаар|хамгийн\s+(их|бага)|эрэмб|top\s*\d*|average|sum|total|rank|ranking|сколько|средн",
     re.IGNORECASE,
 )
 _NUMBER_REQUEST = re.compile(
-    r"хэд|хэдэн|дүн|төгрөг|сая|хувь|тоо|эрэмб|нийт|дундаж|average|sum|total|rank|\b20\d{2}\b",
+    r"хэд|(?<!үр )\bдүн|төгрөг|сая|хувь|\bтоо(?:г|ны|гоор)?\b|эрэмб|нийт|дундаж|дунджаар|average|sum|total|rank|\b20\d{2}\b",
     re.IGNORECASE,
 )
 _EXPLANATION = re.compile(
@@ -161,6 +164,11 @@ class Route:
     kind: RouteKind
     dataset: str | None = None
     reason: str = ""
+    analysis: bool = False  # look for explanatory evidence, not a numeric template
+
+    @property
+    def allow_reread(self) -> bool:
+        return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -180,10 +188,48 @@ def is_coverage_question(question: str) -> bool:
     return bool(_COVERAGE.search(question))
 
 
+# A request for criteria or advice can mention amounts, execution or income as context.
+_ANALYSIS = re.compile(
+    r"ач\s+холбогдол|ямар\s+(?:ашиг|ач|зард|үр\s+дүн|асууд|арга|шалгуур|харьцаа|механизм)"
+    r"|(?:ямар|аль)\s+үзүүлэлт|юуг\s+(?:шалгах|илэрхийл)|хамгийн\s+чухал|оновчтой"
+    r"|зүйтэй|аргачлал|механизм|гол\s+зорилго|яагаад.+хангалтгүй|нэн\s+түрүүнд"
+    r"|юунд\s+зарцуулагддаг",
+    re.IGNORECASE,
+)
+_IMPACT = re.compile(r"хүртээмж|үйлчилгээ\s+авах\s+боломж", re.IGNORECASE)
+_PROJECT_FIGURE = re.compile(
+    r"хэдэн\s+(?:хөрөнгө\s+оруулалтын\s+)?төсөл|төсл\w*.*хэдэн\s+хув|хэдэн\s+хув\w*.*төсө?л"
+    r"|(?:барилг|төслийн\s+өртөг).*(?:санхүүжилт|хэд|төгрөг)"
+    r"|(?:соёл|спорт|аялал\s+жуулчлал)ын\s+салбарын\s+(?:20\d{2}\s+оны\s+)?"
+    r"(?:(?:анх\s+баталсан|батлагдсан|тодотголын|тодотгосон|төсвийн\s+төслийн)\s+)?"
+    r"(?:нийт\s+)?хөрөнгө\s+оруулалт"
+    r"|музей\w*\s+.*төсө?л\w*.*хэдэн\s+хув",
+    re.IGNORECASE,
+)
+
+
 def route_question(question: str) -> Route:
     """Route known numeric domains to fixed SQL templates; never accept SQL from the model."""
     if is_coverage_question(question):
         return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
+    if is_calculation(question):
+        return Route("sql", "calculation", "Асуултад өгсөн тоонуудаар бодно.")
+    if (legal_source_hint(question)
+            and not is_governor_question(question)
+            and not re.search(r"(?:хэдэн\s+(?:төгрөг|тэрбум|сая)|(?:нийт|баталсан)\s+төсөв\s+хэд)", question, re.I)):
+        return Route("rag", reason="Хууль, бодлогын заалтыг баримтаас хайна.")
+    if _ANALYSIS.search(question) and not re.search(r"\bхэд(?:эн|ийг|ээр)?\b", question, re.I):
+        return Route("rag", reason="Асуултын тайлбар, үндэслэлийг баримтаас хайна.", analysis=True)
+    if _IMPACT.search(question) and re.search(r"хэр\s+хэмжээ|хэд|хувиар", question, re.I):
+        return Route("unsupported_sql", "impact", "Үйлчилгээний өмнөх ба дараах хэмжилт шаардлагатай.")
+    # Isolate project funding from the minister's appropriation and the older sample.
+    if not _TRANSACTION.search(question) and (
+        (_PROJECT_FIGURE.search(question) and _NUMBER_REQUEST.search(question)
+         and not re.search(r"жагсаалт|ямар\s+төсл|аль\s+төсл", question, re.I))
+        or re.search(r"байгалийн\s+түүхийн\s+музей.*(?:санхүүжилт|хэдэн\s+төгрөг)", question, re.I)
+        or re.search(r"\b(?:УТ|OT|ОТ)\s*\d{9,10}\b", question, re.I)
+    ):
+        return Route("sql", "project_metrics", "Төслийн хавсралтаас тухайн жилийн санхүүжилтийг тооцно.")
     if is_governor_question(question):
         return Route("sql", dataset="governor", reason="Хуулиар төсвийг хэн захиран зарцуулдгийг харуулна.")
     if is_salary_question(question):
@@ -233,9 +279,9 @@ def route_question(question: str) -> Route:
         )
     if dataset is None:
         return Route("rag", reason="Нэг баримтад дурдсан тоог эх сурвалжаас хайна.")
-    no_template = r"дундаж|average|эрэмб|rank|хамгийн\s+(их|бага)"
+    no_template = r"дундаж|дунджаар|average|эрэмб|rank|хамгийн\s+(их|бага)"
     if dataset == "national":  # every ТЕЗ is listed sorted, so "хамгийн их / бага" is answered; an average is not
-        no_template = r"дундаж|average"
+        no_template = r"дундаж|дунджаар|average"
     if dataset != "transactions" and re.search(no_template, question, re.I):
         return Route("unsupported_sql", reason="Дундаж/эрэмбийн энэ асуултад тохирох бүрэн бүтэцтэй хүснэгт алга.")
     if explanation or (document_scope and not aggregate):

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .embeddings import Embedder
+from .legal_corpus import requested_clause, source_hint
 
 LOGGER = logging.getLogger(__name__)
 WORDS_ONLY_NOTE = "(Утгаар хайх үйлчилгээ түр ажиллахгүй байсан тул баримтыг зөвхөн үгээр хайлаа. Үр дүн дутуу байж болно.)"
@@ -49,8 +50,22 @@ def expand_query(question: str) -> str:
     return " ".join([question, *extra])
 
 
+# Match counts in prose to digits in a table. Keep the original text for embedding and quotations.
+_NUMBER_WORDS = {
+    "нэг": "1", "хоёр": "2", "гурав": "3", "гурван": "3", "дөрөв": "4", "дөрвөн": "4",
+    "тав": "5", "таван": "5", "зургаа": "6", "зургаан": "6", "долоо": "7", "долоон": "7",
+    "найм": "8", "найман": "8", "ес": "9", "есөн": "9", "арав": "10", "арван": "10",
+}
+_QUERY_MODIFIERS = {"чухал", "оновчтой", "зүйтэй", "хамгийн", "зохистой", "тохиромжтой", "шаардлагатай"}
+
+
+def is_query_modifier(word: str) -> bool:
+    return word in _QUERY_MODIFIERS or word in _NUMBER_WORDS
+
+
 def _tokens(text: str) -> set[str]:
-    return {token.casefold() for token in _WORD.findall(text) if len(token) > 1}
+    words = _WORD.findall(text.casefold())
+    return {_NUMBER_WORDS.get(word, word) for word in words if len(word) > 1 or word.isdigit()}
 
 
 def embed_question(embedder: Embedder, question: str) -> np.ndarray | None:
@@ -68,6 +83,38 @@ def retrieve(connection: sqlite3.Connection, embedder: Embedder, question: str, 
     return rank(connection, embedder.model_id, question, embed_question(embedder, question), **options)
 
 
+# For questions about policy, an amount in an investment list is often the closest
+# word match. Search for the relevant concept in the passage itself. The second
+# expression includes terms used by the glossary and audits for that concept.
+_ANALYSIS_TOPICS = (
+    (r"ил тод|хариуцлагатай", r"ил тод|шилэн данс:"),
+    (r"хүртээмж|хүн амын тоо", r"хүртээмж|хүн ам"),
+    (r"ивээн тэтгэ|хувийн хэвш", r"ивээн тэтгэ|хувийн хэвш|өөрийн орлого:"),
+    (r"үр аш[ги]", r"үр аш[ги]|хүрэх үр дүн"),
+    (r"төсвийн гүйцэтгэл", r"төсвийн гүйцэтгэл"),
+    (r"төсөвт өрт", r"төсөвт өрт(?:өг|г)\w*.{0,50}(?:нэмэг|өөрчл|өсс)|анхны гэрээний үнэ"),
+    (r"хөрөнгө оруулалтаас гадна|ашиглалтын зард", r"урсгал зардал|ашиглалтын (?:тогтмол )?зардал"),
+    (r"юунд зарцуулагддаг", r"эдийн засгийн ангилал|зардлын ангилал"),
+    (r"өв соёл|соёлын өв", r"өв соёл|соёлын өв"),
+    (r"соёлын төв", r"соёлын төв"),
+    (r"музей", r"музей"),
+)
+
+
+def _analysis_terms(question: str) -> list[re.Pattern]:
+    """Require both the subject and the requested aspect of a policy question."""
+    terms = []
+    for wording, evidence in _ANALYSIS_TOPICS:
+        if re.search(wording, question, re.I):
+            terms.append(re.compile(evidence, re.I))
+            break
+    if re.search(r"ач\s+холбогдол|ямар\s+ашиг|гол\s+зорилго", question, re.I):
+        terms.append(re.compile(r"зорил[гт]|иргэдэд|үйлчилгээ үзүүл|чиг үүрэг|хүртээмж", re.I))
+    if re.search(r"аргачлал|шалгуур|оновчтой.+хуваарил|ямар харьцаа", question, re.I):
+        terms.append(re.compile(r"аргачлал|шалгуур|хуваарил|харьцаа", re.I))
+    return terms
+
+
 def rank(
     connection: sqlite3.Connection,
     model_id: str,
@@ -79,12 +126,14 @@ def rank(
     fiscal_year: str | None = None,
     budget_status: str | None = None,
     lexical_weight: float = LEXICAL_WEIGHT,
+    analysis: bool = False,
 ) -> list[RetrievedChunk]:
     """The chunks embedded with `model_id`, best first; `lexical_weight=0` ranks by meaning alone (the embedding
     comparison), `query_vector=None` by words alone (the embedding service failed)."""
     if query_vector is None:
         lexical_weight = 1.0
-    query_tokens = _tokens(question)
+    query_tokens = _tokens(question) - _QUERY_MODIFIERS
+    terms = _analysis_terms(question) if analysis else []
     candidates = connection.execute(
         "SELECT chunk_id, body, search_text, metadata_json, embedding "
         "FROM evidence_chunks WHERE embedding_model = ?",
@@ -95,6 +144,13 @@ def rank(
         if others:  # a wrong setting would otherwise answer every document question "санд алга" without a word
             raise RuntimeError(f"Индексийн баримтууд {', '.join(others)} загвараар embed хийгдсэн, тохиргоо нь "
                                f"{model_id}. EMBEDDING_PROVIDER, EMBEDDING_MODEL-ийг индекстэй тааруулна уу.")
+    hint = source_hint(question)
+    clause = requested_clause(question) if hint else None
+    if hint:
+        named = [row for row in candidates if row["chunk_id"].startswith(hint + ":")]
+        if named:
+            candidates = named
+            terms = []
     local_sources = {
         json.loads(row["metadata_json"]).get("source_id") for row in candidates if _LOCAL_AUDIT.search(row["body"])
     } - {None}
@@ -104,8 +160,23 @@ def rank(
     for row in candidates:
         metadata = json.loads(row["metadata_json"])
         period = str(metadata.get("fiscal_period") or "")
-        if fiscal_year and period and fiscal_year not in period:
+        locator = str(metadata.get("page_or_section") or "").split(" · ", 1)[0]
+        named_clause = clause if metadata.get("source_id") == hint else None
+        if named_clause and locator != named_clause and not locator.startswith(named_clause + "."):
             continue
+        if fiscal_year and period and fiscal_year not in period:
+            span = re.fullmatch(r"(20\d{2})[–-](20\d{2})", period)
+            if metadata.get("content_type") != "policy" or not span or not span[1] <= fiscal_year <= span[2]:
+                continue
+        if terms:
+            body = " ".join(row["body"].split("Жишээ (хийсвэр)")[0].split())
+            if not all(term.search(body) for term in terms):
+                continue
+            if metadata.get("source_id") in local_sources and penalty:
+                continue
+            # A project row lists spending but cannot explain a service's purpose or benefits.
+            if row["chunk_id"].startswith("INV-"):
+                continue
         status = str(metadata.get("budget_status") or "")
         if budget_status and status and budget_status.casefold() not in status.casefold():
             continue
@@ -117,8 +188,13 @@ def rank(
             dense = float(np.dot(query_vector, vector))
         doc_tokens = _tokens(row["search_text"])
         lexical = len(query_tokens & doc_tokens) / max(1, len(query_tokens))
+        if terms and query_vector is None:
+            # Count an explicit subject phrase as two matched keywords, even when phrased differently.
+            lexical = (len(query_tokens & doc_tokens) + 2) / (len(query_tokens) + 2)
         local = metadata.get("source_id") in local_sources
         combined = (1 - lexical_weight) * dense + lexical_weight * min(1.0, lexical) - (penalty if local else 0.0)
+        if named_clause == locator:
+            combined += 1.0
         scored.append(
             RetrievedChunk(
                 chunk_id=row["chunk_id"],

@@ -262,3 +262,33 @@ def test_ingest_embeds_only_new_or_changed_chunks(tmp_path, monkeypatch):
     assert ingestion._load_corpus(connection, settings, None) == (3, True)
     assert [len(batch) for batch in embedded] == [2, 2]  # the unchanged chunk kept its vector
     assert ingestion._load_corpus(connection, settings, None) == (3, False)  # nothing changed: nothing embedded
+
+
+def test_question_modifiers_do_not_prevent_retrieval(tmp_path, monkeypatch):
+    from budget_rag import answer
+    from budget_rag.config import Settings
+
+    connection = index(tmp_path, [chunk("AUD-01", 0.8, "Төсвийн ил тод байдлыг хангах зөвлөмж")])
+    monkeypatch.setattr(answer, "create_embedder", lambda settings: BrokenEmbedder())
+    settings = Settings("local", "fake", "none", "", None, None, 5, 5)
+    question = "Төсвийн ил тод байдлыг хангахад ямар арга хэмжээ хамгийн чухал вэ?"
+    result, route = answer.answer_layers(connection, settings, question)
+    assert route.kind == "rag" and result.evidence == ("AUD-01",)
+    assert unknown_words("найман чухал оновчтой", Vocabulary([])) == []
+
+
+def test_number_words_match_digits_in_search(tmp_path):
+    connection = index(tmp_path, [chunk("A", 0.8, "8 музей"), chunk("B", 0.9, "9 музей")])
+    found = retrieve(connection, BrokenEmbedder(), "найман музей", top_k=1)
+    assert found[0].chunk_id == "A"
+
+
+def test_unrelated_project_hits_do_not_answer_a_missing_subject(tmp_path, monkeypatch):
+    from budget_rag import answer
+    from budget_rag.config import Settings
+
+    connection = index(tmp_path, [chunk("INV-01", 0.9, "Улаанбаатарын театрын төсөл")])
+    monkeypatch.setattr(answer, "create_embedder", lambda settings: FakeEmbedder())
+    settings = Settings("local", "fake", "none", "", None, None, 5, 5)
+    result, _ = answer.answer_layers(connection, settings, "Улаанбаатарын метроны төсөл хэзээ дуусах вэ?")
+    assert result.short == answer.NO_INFO and not result.sources

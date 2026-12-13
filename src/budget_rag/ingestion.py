@@ -15,7 +15,7 @@ from .config import DATA_ROOT, GLOSSARY_PATH, TRANSACTIONS_PATH, Settings
 from .db import connect
 from .embeddings import create_embedder
 from .glossary import load_glossary
-from . import budget_law, national_revenue, recipients
+from . import budget_law, investment_annex, legal_corpus, national_revenue, recipients
 from .recipients import base_key, canonical_recipient, loose_key, name_key
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .months import shift_month
@@ -129,7 +129,11 @@ def chunk_header(entry: dict) -> str:
 
 
 def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int | None) -> tuple[int, bool]:
-    digest = f"{_sha256(CORPUS)}:format{CHUNK_FORMAT}"  # a new format re-embeds the corpus
+    sources = [CORPUS]
+    supplemental = CORPUS.with_name(legal_corpus.CORPUS_NAME)
+    if limit is None and supplemental.is_file():
+        sources.append(supplemental)
+    digest = ":".join([*(_sha256(path) for path in sources), f"format{CHUNK_FORMAT}"])
     scope = f"corpus:{limit if limit is not None else 'all'}"
     model = settings.embedding_model
     if not _needs_sync(connection, scope, digest, model):
@@ -139,8 +143,10 @@ def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int 
 
     entries: list[dict] = []
     source_count = 0
-    with CORPUS.open("r", encoding="utf-8") as handle:
-        for raw_line in handle:
+    from fileinput import FileInput
+
+    with FileInput(sources, encoding="utf-8") as lines:
+        for raw_line in lines:
             if not raw_line.strip():
                 continue
             entry = json.loads(raw_line)
@@ -664,10 +670,57 @@ def _load_national_revenue(connection: sqlite3.Connection) -> tuple[int, bool]:
     return len(rows), True
 
 
+def _load_investment_bill(connection: sqlite3.Connection, *, amendment: bool = False) -> tuple[int, bool]:
+    """Load a complete version independently of the older sample and the embedding index."""
+    if amendment:
+        year, status, path = 2026, investment_annex.AMENDMENT_STATUS, investment_annex.AMENDMENT_CSV
+        url, expected = investment_annex.AMENDMENT_URL, investment_annex.AMENDMENT_COUNT
+        source_status = "4, 5 дахь хэлэлцүүлгийн эх"
+    else:
+        year, status, path = investment_annex.YEAR, investment_annex.STATUS, investment_annex.CSV
+        url, expected = investment_annex.URL, investment_annex.PROJECT_COUNT
+        source_status = f"{investment_annex.SUBMITTED}, {status}"
+    key = "investments_2026_amendment" if amendment else f"investments_{year}_bill"
+    version = (year, status)
+    where = "fiscal_year = ? AND budget_status = ?"
+    count = connection.execute(f"SELECT COUNT(*) FROM investments WHERE {where}", version).fetchone()[0]
+    if not path.is_file():
+        return count, False
+    digest = _sha256(path)
+    if count == expected and not _needs_sync(connection, key, digest):
+        return count, False
+
+    rows = []
+    for csv_row, row in _csv_rows(path):
+        initial, latest, total, funding = (
+            _amount_hundredths(row[field], million=True)
+            for field in ("initial_million", "latest_million", "total_million", "funding_million")
+        )
+        if not row["project_id"] or not row["project_name"] or total is None or funding is None:
+            raise ValueError(f"{path.name} мөр {csv_row} дутуу байна.")
+        name = row["project_name"]
+        category = "Музей" if "музей" in name.casefold() else ""
+        rows.append((csv_row, row["sector"], row["project_id"], name, row["province_or_city"],
+                     row["soum_or_district"], total, funding, url,
+                     source_status, year, status, category, row["kind"],
+                     int(row["start_year"]), int(row["end_year"]), initial, latest, int(row["page"])))
+    if len(rows) != expected or len({row[2] for row in rows}) != len(rows):
+        raise ValueError(f"{path.name} төслийн жагсаалт дутуу эсвэл давхардсан байна.")
+    connection.execute(f"DELETE FROM investments WHERE {where}", version)
+    connection.executemany(
+        "INSERT INTO investments(csv_row, record_type, sector, project_id, project_name, province_or_city, "
+        "soum_or_district, total_cost_100th_mnt, annual_funding_100th_mnt, source_url, source_status, "
+        "fiscal_year, budget_status, category, kind, start_year, end_year, initial_cost_100th_mnt, "
+        "latest_cost_100th_mnt, source_page) "
+        "VALUES (?, 'project', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    _mark_sync(connection, key, digest)
+    return len(rows), True
+
+
 def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:
     digest = _sha256(INVESTMENTS)
     if not _needs_sync(connection, "investments", digest):
-        return connection.execute("SELECT COUNT(*) FROM investments").fetchone()[0], False
+        return connection.execute("SELECT COUNT(*) FROM investments WHERE fiscal_year = 2026 AND source_page IS NULL").fetchone()[0], False
     rows = []
     for csv_row, row in _csv_rows(INVESTMENTS):
         rows.append(
@@ -685,9 +738,9 @@ def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:
                 row.get("source_status", ""),
             )
         )
-    connection.execute("DELETE FROM investments")
+    connection.execute("DELETE FROM investments WHERE fiscal_year = 2026 AND source_page IS NULL")
     connection.executemany(
-        "INSERT INTO investments(csv_row, record_type, sector, project_id, project_name, province_or_city, soum_or_district, total_cost_100th_mnt, funding_2026_100th_mnt, source_url, source_status) "
+        "INSERT INTO investments(csv_row, record_type, sector, project_id, project_name, province_or_city, soum_or_district, total_cost_100th_mnt, annual_funding_100th_mnt, source_url, source_status) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         rows,
     )
@@ -766,6 +819,8 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
                 "transactions": _load_transactions(connection),
                 "budget_execution": _load_execution(connection),
                 "investments": _load_investments(connection),
+                "investment_bill": _load_investment_bill(connection),
+                "investment_amendment": _load_investment_bill(connection, amendment=True),
             }
     finally:
         connection.close()

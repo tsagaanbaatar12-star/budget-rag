@@ -10,22 +10,33 @@ from .generation import evidence_prompt, generate
 from .glossary import cached_glossary, entry_layers, find_terms, format_related, is_definition_question
 from . import question_types
 from .interpretation import asks_figure, interpret, keeps_subject, unclear_reason
-from .retrieval import WORDS_ONLY_NOTE, RetrievedChunk, embed_question, rank
+from .retrieval import WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, rank
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql
 from .transliteration import index_vocabulary, is_latin, understand
 
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
-# A question word no document uses ("метроны") means the documents are about something else: say so instead
-# of showing the nearest excerpts (evaluation X02). Verb forms ("хийдэг", "дуусах") are skipped: the documents
-# are written in other tenses. Only for document search; tables answer their own questions.
+# Unknown words can signal a missing subject, but often just express how the user wants the answer.
 _VERB_ENDING = re.compile(r"(?:даг|дэг|дог|дөг|сан|сэн|сон|сөн|ах|эх|ох|өх|на|нэ|но|нө|ж|ч|аад|ээд|оод|өөд|вал|вэл|гүй)$")
 
 
 def unknown_words(question: str, vocabulary) -> list[str]:
     words = re.findall(r"[А-Яа-яЁёӨөҮү]+", question)
-    return [w for w in words if len(w) >= 5 and not _VERB_ENDING.search(w.casefold()) and not vocabulary.knows(w)]
+    return [w for w in words if len(w) >= 5 and not is_query_modifier(w.casefold())
+            and not _VERB_ENDING.search(w.casefold()) and not vocabulary.knows(w)]
+
+
+def _missing_subject(question: str, unknown: list[str], chunks: list[RetrievedChunk]) -> bool:
+    """An absent project name (e.g. 'метроны төсөл') cannot be supported by unrelated project hits."""
+    for word in unknown:
+        if re.search(rf"\b{re.escape(word)}\s+(?:төсөл|төсл|барилг|байгууламж|музей|театр)", question, re.I):
+            stem = word[:5].casefold()
+            if not any(stem in chunk.body.casefold() for chunk in chunks):
+                return True
+    return False
+
+
 CHECK_SOURCES = "Та доорх эх сурвалжаас нягтална уу."  # ends every explanation the model wrote (owner, 2026-12-10)
 
 # Words a citizen writes -> the budget_status code used in corpus.jsonl metadata.
@@ -216,6 +227,8 @@ def _with_kind(connection: sqlite3.Connection, layers: Answer, route: Route, ans
     if not need and unanswered:
         need = "other"
     topic = question_types.topic(connection, route, answered)
+    if topic in {"calculation", "project_metrics"} and not unanswered:
+        need = ""
     if topic == "budget_execution" and need == "plan_vs_actual":
         need = ""  # the template answers it (2026-12-11); the need stays for questions it cannot answer
     return replace(layers, topic=topic, need=need, year=question_types.first_year(answered))
@@ -236,7 +249,7 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     unknown = unknown_words(question, vocabulary) if route.kind == "rag" else []
     reason = unclear_reason(question, route, unknown, bool(understood and understood.unsure))
     asked = settings.reread == "always" or (settings.reread == "unclear" and bool(reason))
-    reading = _checked_reading(settings, original, question) if asked else None
+    reading = _checked_reading(settings, original, question) if asked and route.allow_reread else None
     # A table answer is replaced only by another template; a document search or a missing template by any reading.
     replaces = route.kind in {"rag", "unsupported_sql"} and bool(reason)
     if reading and reading.canonical and reading.canonical != question and (replaces or _elsewhere(reading, question, route)):
@@ -245,7 +258,7 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
                 reading.canonical, reading)
     layers, route = _layers(connection, settings, question, verbose)
     # A table that found nothing may have been the wrong one: re-read once, and use the reading only if it finds data.
-    if (reading is None and route.kind in {"sql", "mixed"} and "одоогийн санд алга" in layers.short
+    if (route.allow_reread and reading is None and route.kind in {"sql", "mixed"} and "одоогийн санд алга" in layers.short
             and settings.llm_provider == "gemini" and settings.reread != "off"):
         reading = _checked_reading(settings, original, question)
         if reading and reading.canonical and reading.canonical != question:
@@ -283,6 +296,8 @@ def _reread_note(settings: Settings, canonical: str) -> str:
 def _layers(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> tuple[Answer, Route]:
     """The answer to a Cyrillic question: glossary, tables and/or documents."""
     route = route_question(question)
+    if route.dataset in {"calculation", "project_metrics"}:
+        return _sql_layers(answer_sql(connection, route.dataset, question)), route
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
     definition = is_definition_question(question)
     # "X гэж юу вэ?" about a glossary term -> answer from the glossary, exactly.
@@ -312,17 +327,14 @@ def _answer_with_data(
     explanation go to the details only."""
     sql_result: SqlResult | None = None
     if route.kind == "unsupported_sql":
+        if route.dataset == "impact":
+            return Answer(NO_INFO), route
         return Answer(f"{NO_INFO}. Энэ нийлбэр/эрэмбийг бодоход шаардлагатай бүтэцтэй хүснэгт санд алга."), route
     if route.dataset and route.kind in {"sql", "mixed"}:
         sql_result = answer_sql(connection, route.dataset, question)
         if route.kind == "sql":
             return _sql_layers(sql_result), route
 
-    if route.kind == "rag":
-        unknown = unknown_words(question, index_vocabulary(connection))
-        if unknown:
-            words = ", ".join(f"«{word}»" for word in unknown)
-            return Answer(f"{NO_INFO}. Санд байгаа баримтуудад {words} гэсэн үг огт гардаггүй."), route
     try:
         embedder = create_embedder(settings)
         model_id, query_vector = embedder.model_id, embed_question(embedder, question)
@@ -342,9 +354,14 @@ def _answer_with_data(
         top_k=settings.top_k,
         fiscal_year=year_match.group(1) if year_match else None,
         budget_status=status_filter,
+        analysis=route.analysis,
     )
+    if route.kind == "rag":
+        unknown = unknown_words(question, index_vocabulary(connection))
+        if _missing_subject(question, unknown, chunks):
+            return Answer(NO_INFO), route
     rag = _rag_layers(question, chunks, settings, verbose)
-    if query_vector is None:
+    if query_vector is None and chunks and not rag.short.startswith(NO_INFO):
         rag = replace(rag, short=f"{rag.short}\n\n{WORDS_ONLY_NOTE}")
     if sql_result is None:
         return rag, route

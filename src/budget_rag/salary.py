@@ -17,8 +17,8 @@ from decimal import Decimal
 from .recipients import find_mention, loose_key
 from .routing import _NATIONAL, is_individual_salary_question, mentions_ministry
 from .shilendans import MINISTRY_ID
-from .sql_answers import (_HIGHEST, _LOWEST, _PORTFOLIO, _YEAR, EXECUTION_SOURCE, SqlResult, _execution_source,
-                          _format_million, _readable)
+from .sql_common import SqlResult, _HIGHEST, _LOWEST, _PORTFOLIO, _YEAR, _format_million, _readable
+from .sql_execution import EXECUTION_SOURCE, _execution_source
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
 WHAT_COUNTS = ("Үүнд үндсэн цалин, нэмэгдэл, унаа хоолны хөнгөлөлт, урамшуулал орсон. Ажил олгогчийн төлдөг нийгмийн "
