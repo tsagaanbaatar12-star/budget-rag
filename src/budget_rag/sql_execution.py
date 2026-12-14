@@ -319,3 +319,51 @@ def _org_execution(payer: tuple[int, str], every: list[OrgExecution], ranked: li
     text = (f"{period} {item.name}: батлагдсан төсөв {_format_million(item.approved)}, гүйцэтгэл "
             f"{_format_million(item.executed)} ({_percent_of(item)}), тайлан {item.report_month}.")
     return SqlResult(text, (_execution_source(item), EXECUTION_SOURCE), tuple(caveats), summary="\n".join(short))
+
+
+# "Өнгөрсөн онтой харьцуулахад … төсөв хэдэн хувиар өссөн … Ямар салбарт хамгийн их өөрчлөлт орсон бэ?" (owner's test
+# question, 2026-12-14): the law gives the ministry one total, so the change by sector comes from form 1590's
+# approved budgets. Only organizations with a usable report in both years are compared (otherwise a missing report
+# looks like a cut); the others are named. These are the organizations' own accounts, far below the law's total.
+def sector_budget_change(connection: sqlite3.Connection, year: int | None = None) -> SqlResult | None:
+    years = [row[0] for row in connection.execute("SELECT DISTINCT year FROM budget_execution ORDER BY year")]
+    if year is None and years:
+        year = years[-1]
+    if year is None or year - 1 not in years or year not in years:
+        return None
+    sectors = {row[0]: ("Яамны төв аппарат" if row[1] == "Яам" else f"{row[2]}ын салбар") for row in connection.execute(
+        "SELECT org_id, org_group, sector FROM organizations")}
+    before = {item.org_id: item for item in execution_by_org(connection, year - 1)}
+    after = {item.org_id: item for item in execution_by_org(connection, year)}
+
+    def usable(item: OrgExecution | None) -> bool:
+        return bool(item and item.approved > 0 and not item.skipped_accounts)
+
+    both = [org for org in before if usable(before[org]) and usable(after.get(org))]
+    left_out = sorted((after.get(org) or before[org]).name for org in set(before) | set(after) if org not in both)
+    totals: dict[str, list[int]] = {}
+    for org in both:
+        part = totals.setdefault(sectors.get(org, "Бусад"), [0, 0, 0])
+        part[0] += before[org].approved
+        part[1] += after[org].approved
+        part[2] += 1
+    if not totals:
+        return None
+    ranked = sorted(totals.items(), key=lambda item: -abs(item[1][1] - item[1][0]))
+    lines = []
+    for name, (old, new, count) in ranked:
+        change = f"{(Decimal(new - old) * 100 / old):+.1f}%" if old else "шинэ"
+        lines.append(f"- {name} ({count} байгууллага): {_readable(old)} → {_readable(new)}, "
+                     f"{'+' if new >= old else '−'}{_readable(abs(new - old))} ({change})")
+    biggest = ranked[0]
+    short = (f"Салбараар (байгууллагуудын батлагдсан төсөв, Шилэн данс, маягт 1590, {year - 1} ба {year} онд "
+             f"хоёуланд нь тайлагнасан {len(both)} байгууллага):\n" + "\n".join(lines)
+             + f"\nХамгийн их өөрчлөгдсөн нь {biggest[0].lower()}.")
+    notes = ["Энэ нь байгууллагуудын өөрийн дансны батлагдсан төсөв. Хуулийн нийт дүнгээс бага, хоёрыг нэмээгүй.",
+             "Аялал жуулчлал, залуучуудын чиглэлийн тусдаа байгууллага маягт 1590-д байхгүй."]
+    if left_out:
+        notes.append(f"Аль нэг жилд тайлангүй эсвэл тайлан нь нийлбэрээ таардаггүй {len(left_out)} байгууллагыг "
+                     "харьцуулаагүй: " + ", ".join(left_out) + ".")
+    text = short + "\n\n" + "\n".join(notes)
+    return SqlResult(text, (f"[Шилэн данс, маягт 1590 — төсвийн гүйцэтгэл, {year - 1}, {year}](https://shilendans.gov.mn)",),
+                     summary=short + "\n" + notes[0])

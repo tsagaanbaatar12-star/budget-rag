@@ -214,6 +214,8 @@ def _project_cost_change(connection: sqlite3.Connection, question: str) -> SqlRe
 
 def project_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     """Use one complete annex for project metrics."""
+    if is_heritage_projects_question(question):
+        return heritage_projects_answer(connection, question)
     years = set(_YEAR.findall(question))
     if len(years) > 1 or re.search(r"анх\s+баталсан\s+хууль|батлагдсан\s+хууль|гүйцэтгэл|бодитоор", question, re.I):
         return _MISSING
@@ -264,6 +266,8 @@ def project_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     projects = [row for row in rows if row["sector"] == sector]
     total = sum(row["annual_funding_100th_mnt"] for row in projects)
     label += f" — {sector.lower()}ын салбар"
+    if _BUILD_OR_REPAIR.search(question) and not re.search(r"хув|эзэл|эзл|дундаж", question, re.I):
+        return sector_works_answer(connection, sector, question)
     if re.search(r"музей", question, re.I):
         museums = [row for row in projects if row["category"] == "Музей"]
         if not museums or not total or not re.search(r"хув|эзэл|эзл", question, re.I):
@@ -460,3 +464,99 @@ def place_projects_answer(connection: sqlite3.Connection, question: str) -> SqlR
     sources = tuple(dict.fromkeys(source for year in dict.fromkeys(row["fiscal_year"] for row in rows)
                                   for source in _source([row for row in rows if row["fiscal_year"] == year])))
     return SqlResult("\n\n".join(lines) + "\n\n" + note, sources, summary="\n\n".join(short) + "\n\n" + note)
+
+
+# "Улсын хэмжээнд соёлын төв, театр, музей зэрэг шинэ барилга барих, засварлахад хэчнээн төгрөг төсөвлөсөн бэ?" and
+# "Түүх, соёлын дурсгалт газруудыг … сэргээн засварлах ажилд энэ жил хэдэн төгрөг …" (owner's test questions,
+# 2026-12-14): the first said "санд алга", the second listed a superseded draft beside the law. Each annex apart
+# (the 2026 amendment, the 2027 bill), never added; one year's funding, not the multi-year cost.
+_BUILD_OR_REPAIR = re.compile(r"барилг|барих|засвар", re.IGNORECASE)
+_KINDS = (("Барилга байгууламж", "барилга байгууламж"), ("Их засвар", "их засвар, сэргээн засварлалт"),
+          ("Тоног төхөөрөмж", "тоног төхөөрөмж"), ("ТЭЗҮ", "ТЭЗҮ, зураг төсөв"))
+_ANNEXES = ((2026, AMENDMENT_STATUS, "2026 оны тодотголын хавсралт (батлагдсан)"),
+            (2027, STATUS, "2027 оны төсвийн төсөл (УИХ-д өргөн мэдүүлсэн)"))
+_HERITAGE = re.compile(r"дурсгал|соёлын\s+өв|түүх(?:эн|ийн)?,?\s+соёлын|хийд|дуган|сүм", re.IGNORECASE)
+_HERITAGE_PROJECT = re.compile(r"сэргээн\s+засвар|соёлын\s+өв|хийд|дуган|ордон|дурсгал|хүрээ(?!лэн)", re.IGNORECASE)
+_WHOLE_SECTOR = re.compile(r"салбарын\s+төрийн\s+өмчийн", re.IGNORECASE)  # all the sector's buildings, not heritage
+_THIS_YEAR = re.compile(r"энэ\s+(?:он|жил)", re.IGNORECASE)
+
+
+def _annexes(question: str) -> list[tuple[int, str, str]]:
+    years = {int(year) for year in _YEAR.findall(question)}
+    if _THIS_YEAR.search(question):
+        years.add(2026)
+    chosen = [annex for annex in _ANNEXES if not years or annex[0] in years]
+    return chosen
+
+
+def _annex_rows(connection: sqlite3.Connection, year: int, status: str, sector: str | None) -> list[sqlite3.Row]:
+    return connection.execute(
+        "SELECT * FROM investments WHERE record_type = 'project' AND source_page IS NOT NULL AND fiscal_year = ? "
+        "AND budget_status = ? AND (? IS NULL OR sector = ?) ORDER BY csv_row", (year, status, sector, sector)).fetchall()
+
+
+def sector_works_answer(connection: sqlite3.Connection, sector: str, question: str) -> SqlResult:
+    """A sector's building, repair and equipment projects in each annex, by kind."""
+    short, details, sources = [], [], []
+    for year, status, name in _annexes(question):
+        rows = _annex_rows(connection, year, status, sector)
+        if not rows:
+            continue
+        total = sum(row["annual_funding_100th_mnt"] for row in rows)
+        short.append(f"**{name}**, {sector.lower()}ын салбарын {len(rows)} төсөл, {year} онд **{_readable(total)}**:")
+        for kind, label in _KINDS:
+            part = [row for row in rows if row["kind"] == kind]
+            if part:
+                museums = [row for row in part if row["category"] == "Музей"]
+                of_which = (f", үүнээс музейн {len(museums)} төсөл {_readable(sum(r['annual_funding_100th_mnt'] for r in museums))}"
+                            if museums else "")
+                short.append(f"- {label}: {len(part)} төсөл, {_readable(sum(r['annual_funding_100th_mnt'] for r in part))}"
+                             f"{of_which}")
+        other = [row for row in rows if row["kind"] not in {kind for kind, _ in _KINDS}]
+        if other:
+            short.append(f"- бусад: {len(other)} төсөл, {_readable(sum(r['annual_funding_100th_mnt'] for r in other))}")
+        short.append("")
+        details += [f"{name}:", *map(_detail, rows), ""]
+        sources += _source(rows)
+    if not short:
+        return _MISSING
+    short.append("Эдгээр нь тухайн жилд олгохоор төлөвлөсөн санхүүжилт, бодит зарцуулалт биш. Олон жилийн төслийн нийт "
+                 "өртөг нь илүү (дэлгэрэнгүйд). Хоёр хавсралтыг нэмээгүй. Улаанбаатар, бүх аймаг, улсын хэмжээний "
+                 "төслүүд орсон.")
+    return SqlResult("\n".join(details).strip(), tuple(sources), summary="\n".join(short))
+
+
+def is_heritage_projects_question(question: str) -> bool:
+    return bool(_HERITAGE.search(question) and re.search(r"сэргээн|засвар|хамгаал", question, re.I)
+                and re.search(r"\bхэд|хэчнээн|төгрөг|төсөв|төсв|зарцуул|санхүүж", question, re.I)
+                and not re.search(r"гэж\s+юу|яагаад|хууль|журам|хариуцлага", question, re.I))
+
+
+def heritage_projects_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """Restoration of historic and cultural sites: the annex projects whose names say so."""
+    short, details, sources = [], [], []
+    for year, status, name in _annexes(question):
+        found = [row for row in _annex_rows(connection, year, status, None)
+                 if _HERITAGE_PROJECT.search(row["project_name"]) and row["sector"] == "Соёл"]
+        rows = [row for row in found if not _WHOLE_SECTOR.search(row["project_name"])]
+        whole = [row for row in found if _WHOLE_SECTOR.search(row["project_name"])]
+        if not found:
+            continue
+        total = sum(row["annual_funding_100th_mnt"] for row in rows)
+        short.append(f"**{name}**: түүх, соёлын өв, дурсгалын {len(rows)} төсөлд {year} онд **{_readable(total)}**:")
+        short += [f"- {row['project_name']} ({row['province_or_city'].strip() or 'улсын хэмжээнд'}): "
+                  f"{_readable(row['annual_funding_100th_mnt'])}, нийт өртөг {_readable(row['total_cost_100th_mnt'])}"
+                  for row in sorted(rows, key=lambda row: -row["annual_funding_100th_mnt"])]
+        short += [f"Үүнээс гадна «{row['project_name']}» төсөлд {_readable(row['annual_funding_100th_mnt'])}. Салбарын "
+                  "бүх төрийн өмчийн барилгад зориулсан тул аль нь дурсгалт барилга болохыг хавсралт заагаагүй, "
+                  "дээрх дүнд нэмээгүй." for row in whole]
+        rows = found
+        short.append("")
+        details += [f"{name}:", *map(_detail, rows), ""]
+        sources += _source(rows)
+    if not short:
+        return _MISSING
+    short.append("Хөрөнгө оруулалтын хавсралтаас нэрэндээ сэргээн засвар, соёлын өв, хийд, ордон гэсэн төслүүдийг "
+                 "авсан. Дурсгалт газар хамгаалах байгууллагуудын урсгал зардал үүнд ороогүй. Тухайн жилд олгохоор "
+                 "төлөвлөсөн дүн, бодит зарцуулалт биш." + (" Хоёр хавсралтыг нэмээгүй." if len(sources) > 1 else ""))
+    return SqlResult("\n".join(details).strip(), tuple(sources), summary="\n".join(short))

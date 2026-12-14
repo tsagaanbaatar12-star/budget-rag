@@ -95,7 +95,13 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
     if dataset == "revenue_sources":
         return _revenue_sources_answer(connection, question)
     if dataset == "budget":
-        return _named_org_budget(connection, question) or _budget_answer(connection, question)
+        named = _named_org_budget(connection, question)
+        if named:
+            return named
+        result = _budget_answer(connection, question)
+        if _SECTOR_CHANGE.search(question):
+            return _with_sector_change(connection, result, question)
+        return result
     if dataset == "investment":
         return _investment_answer(connection, question)
     return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга.", ())
@@ -103,6 +109,23 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
 
 _LOCAL = re.compile(r"нийслэл|аймгийн|дүүргийн|сумын|хотын", re.IGNORECASE)
 _MANY_ORGS = re.compile(r"харьяа|байгууллагууд|бүх\s+байгууллага|сайдын\s+багц|яамны\s+багц", re.IGNORECASE)
+
+
+# "… Ямар салбарт хамгийн их өөрчлөлт орсон бэ?" (owner's test question, 2026-12-14): the law's totals by year,
+# then the change by sector from form 1590 (sql_execution.sector_budget_change), never added together.
+_SECTOR_CHANGE = re.compile(r"(?:ямар|аль|салбар\w*\s+бүр).{0,20}салбар|салбар\w*\s+(?:бүр|хооронд)", re.I)
+
+
+def _with_sector_change(connection: sqlite3.Connection, result: SqlResult, question: str) -> SqlResult:
+    from .sql_execution import sector_budget_change
+
+    years = [int(year) for year in _YEAR.findall(question)]
+    sectors = sector_budget_change(connection, max(years) if years else None)
+    if sectors is None:
+        return SqlResult(result.text + "\n\nСалбараар задалсан өөрчлөлт: " + "Энэ талаарх мэдээлэл одоогийн санд алга" + ".", result.source_lines,
+                         result.caveats, (result.summary or result.text) + "\n\nСалбараар: " + "Энэ талаарх мэдээлэл одоогийн санд алга" + ".")
+    return SqlResult(result.text + "\n\n" + sectors.text, result.source_lines + sectors.source_lines, result.caveats,
+                     (result.summary or result.text) + "\n\n" + sectors.summary)
 
 
 def _named_org_budget(connection: sqlite3.Connection, question: str) -> SqlResult | None:

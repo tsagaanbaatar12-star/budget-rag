@@ -10,7 +10,8 @@ from .calculator import is_calculation
 from .policy_analysis import direct_answer as direct_policy_answer
 from .sql_budget import asks_budget_breakdown, is_budget_version_comparison
 from .sql_investments import (
-    is_investment_by_place_question, is_local_center_question, is_place_projects_question, is_project_cost_change,
+    is_heritage_projects_question, is_investment_by_place_question, is_local_center_question, is_place_projects_question,
+    is_project_cost_change,
 )
 from .sql_reporting import is_monthly_report_status_question, is_reporting_gap_question
 from .sql_transactions import is_reported_balance_return_question, is_reported_rent_question, spending_category_limit
@@ -162,6 +163,24 @@ def is_programme_question(question: str) -> bool:
                 and not re.search(r"гэж\s+юу|яагаад|зорилго|хэрхэн|ямар\s+заалт|хуул", question, re.I))
 
 
+# Owner's test questions (2026-12-14): "…наадмуудын … төсвийн гүйцэтгэл хэдэн хувьтай гарсан бэ?" got the whole
+# portfolio's execution; no table has an event's plan, so its execution is "санд алга". "…уран бүтээлчдэд олгох
+# тэтгэлэг, санхүүжилтийн төсөв хэд вэ?" led with the ministry's whole budget; no table names grants, so the
+# documents answer what the law says and the figure is "санд алга".
+_EVENT = re.compile(r"наадам|наадм|арга\s+хэмжээ|фестивал|баяр\s+наадам", re.IGNORECASE)
+
+
+def is_event_execution_question(question: str) -> bool:
+    return bool(_EVENT.search(question) and re.search(r"гүйцэтгэл", question, re.I)
+                and not re.search(r"гэж\s+юу|хөрөнгө\s+оруулалт", question, re.I))
+
+
+def is_grant_question(question: str) -> bool:
+    return bool(re.search(r"тэтгэлэг|грант|бүтээлч\s+үйлдвэрлэл", question, re.I)
+                and re.search(r"\bхэд|төсөв|төсв|санхүүж|хамрагд|хэрхэн", question, re.I)
+                and not _PAYMENT_WORDS.search(question))
+
+
 def is_execution_question(question: str) -> bool:
     if is_budget_size_question(question):
         return True
@@ -237,7 +256,7 @@ class Route:
     @property
     def allow_reread(self) -> bool:
         return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center",
-                                                          "place_projects", "programme"}
+                                                          "place_projects", "programme", "event"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -340,6 +359,12 @@ def route_question(question: str) -> Route:
         return Route("sql", "place_projects", "Нэрлэсэн аймгийн төслүүдийг хөрөнгө оруулалтын хавсралтаас жагсаана.")
     if is_programme_question(question):
         return Route("unsupported_sql", "programme", "Хөтөлбөр, арга хэмжээгээр задалсан зардал санд алга.")
+    if is_event_execution_question(question):
+        return Route("unsupported_sql", "event", "Арга хэмжээ тус бүрийн төсөв, гүйцэтгэл санд алга.")
+    if is_heritage_projects_question(question):
+        return Route("sql", "project_metrics", "Түүх, соёлын өвийн сэргээн засварын төслүүдийг хавсралтаас жагсаана.")
+    if is_grant_question(question):
+        return Route("rag", reason="Тэтгэлэг, санхүүжилтийн дүн санд алга. Журмыг хуулиас хайна.")
     # Isolate project funding from the minister's appropriation and the older sample.
     if not _TRANSACTION.search(question) and (
         (_PROJECT_FIGURE.search(question) and _NUMBER_REQUEST.search(question)
