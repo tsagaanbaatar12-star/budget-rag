@@ -8,6 +8,7 @@ import sqlite3
 from decimal import Decimal
 
 from .config import DATA_ROOT
+from .population import COUNTRY
 from .sql_common import SqlResult, _YEAR
 
 FILE = DATA_ROOT / "culture_statistics" / "annual_visits.csv"
@@ -34,6 +35,7 @@ _PREVIOUS_YEAR = re.compile(r"өмнөх\s+(?:он|жил)|өнгөрсөн\s+о
 _ABROAD_INCLUDED = re.compile(r"гадаад\w*.*(?:үзэсгэлэн|нүүдл).*?(?:орсон|багтсан|тооцсон)", re.I)
 _ABROAD_SHARE = re.compile(r"хэд(?:эн)?\s+хув|хувь\s+хэмжээ|хувь\s+эз|эзлэх\s+хувь", re.I)
 _OPENED = r"шинээр\s+баригд|шинэ\s+барилга|ашиглалтад|ашиглалт\s+эхэл|нөлөөл|үр\s+нөлөө"
+_PER_THOUSAND = re.compile(r"(?<!\d)(?:1[ ,]?000|мянган)\s+(?:хүн|оршин\s+суугч)\w*\s+тутам", re.I)
 
 
 def is_statistics_question(question: str) -> bool:
@@ -144,6 +146,7 @@ def statistics_answer(connection: sqlite3.Connection, question: str) -> SqlResul
     if scope == UVS and targets != ["arts"]:
         return MISSING
     lines, sources = [], []
+    per_thousand = bool(_PER_THOUSAND.search(question))
     for metric in targets:
         selected_years = years
         if compare_previous and len(years) <= 1:
@@ -157,6 +160,21 @@ def statistics_answer(connection: sqlite3.Connection, question: str) -> SqlResul
             return MISSING
         lines.append(f"- **{METRICS[metric][0]}** — {_trend(rows)}")
         sources.extend(map(_source, rows))
+        if per_thousand:
+            for row in rows:
+                year = row["year"]
+                population = connection.execute(
+                    "SELECT people, source_url FROM population WHERE year = ? AND place = ? AND area = 'all'",
+                    (year, COUNTRY if scope == NATIONAL else scope),
+                ).fetchone()
+                if not population or not population["people"]:
+                    lines.append(f"  {year} оны тохирох хүн амын дүн. Энэ талаарх мэдээлэл одоогийн санд алга")
+                    continue
+                people = population["people"]
+                rate = Decimal(row["visits"]) * 1000 / people
+                lines.append(f"  {year} онд 1,000 оршин суугч тутамд **{rate:,.0f} бүртгэгдсэн үйлчлүүлэлт** "
+                             f"({row['visits']:,} ÷ {people:,} × 1,000).")
+                sources.append(f"[ҮСХ, {year} оны жилийн эцсийн хүн ам, {scope}]({population['source_url']})")
         if metric == "museum" and len(rows) >= 2:
             # "2025 онд музейн үзэгчдийн тоо өмнөх оноос хэд өссөн бэ?" (owner's test question, 2026-12-14): the
             # total grew 237% because 4.1 million visitors abroad were added; without them it fell. Both are shown.
@@ -185,6 +203,8 @@ def statistics_answer(connection: sqlite3.Connection, question: str) -> SqlResul
                     lines.append("  " + message)
                 sources.append(_source(row))
     short = f"**{scope}** · ССАЖЗЯ-ны жилийн эцсийн статистик\n\n" + "\n".join(lines)
+    if per_thousand:
+        short += "\n\nЭнэ нь хүн амд харьцуулсан үзүүлэлт. Нэг хүн давтан үйлчлүүлсэн байж болно."
     return SqlResult(_LIMIT, tuple(sources), summary=short)
 
 

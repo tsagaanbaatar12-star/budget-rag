@@ -148,7 +148,7 @@ def _law_citation(year: int, version: dict, status: str) -> str:
 
 
 def _budget_by_year(connection: sqlite3.Connection, item: str, label: str,
-                    years: set[int] | None = None) -> SqlResult | None:
+                    years: set[int] | None = None, *, show_amount_change: bool = False) -> SqlResult | None:
     """The ministry's budget in every year we have a budget law for: the law in force first, the first-enacted
     figure beside it where the page has it (rule 5), the change between years, the share of the state budget."""
     from .budget_law import AMENDED, ORIGINAL
@@ -175,14 +175,25 @@ def _budget_by_year(connection: sqlite3.Connection, item: str, label: str,
         other = versions.get(ORIGINAL) if status == AMENDED else None
         beside = f", анх баталсан хуулиар {_readable(other['items'][item])}" if other and item in other["items"] else ""
         change = ""
-        if previous:
-            change = f", өмнөх оноос {(Decimal(amount) / Decimal(previous) - 1) * 100:+.1f}%"
+        amount_change = ""
+        if previous is not None:
+            delta = amount - previous
+            if previous:
+                baseline = "өмнөх оноос" if year - previous_year == 1 else f"{previous_year} оноос"
+                change = f", {baseline} {(Decimal(delta) * 100 / previous):+.1f}%"
+            if show_amount_change:
+                difference = Decimal(abs(delta)) / 100_000_000_000
+                amount_change = (f"{previous_year} оноос **{difference:,.4f} тэрбум ₮**-өөр "
+                                 f"{'өссөн' if delta > 0 else 'буурсан'}.") if delta else f"{previous_year} оноос өөрчлөгдөөгүй."
         share = f" — улсын төсвийн зарлагын {_percent(amount, main['state'])}" if item == "" else ""
         short.append(f"- {year}: **{_readable(amount)}** ({status}, {main['as_of']}{beside}){change}")
         lines.append(f"{year} оны {label}: {_format_million(amount)} ({status}, {main['as_of']}){share}"
                      + (f". Анх баталсан хууль: {_format_million(other['items'][item])}" if beside else "") + ".")
+        if amount_change:
+            short.append("  " + amount_change)
+            lines.append(amount_change)
         sources.append(_law_citation(year, main, status))
-        previous = amount
+        previous, previous_year = amount, year
     if not short:
         return None
     without_original = [str(year) for year, versions in sorted(laws.items()) if ORIGINAL not in versions]
@@ -339,7 +350,9 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     many_years = len(years_named) >= 2 or (not years_named and _MANY_YEARS.search(question)
                                            and not re.search(r"тодотг|анх\s+батал", question, re.I))
     if item is not None and status_filter in (AMENDED, ORIGINAL) and many_years:
-        by_year = _budget_by_year(connection, item, label, years_named)
+        by_year = _budget_by_year(connection, item, label, years_named,
+                                  show_amount_change=bool(re.search(r"хэд(?:эн)?\s+(?:тэрбум|сая|төгрөг)\w*"
+                                                                    r"|мөнгөн\s+дүн\w*\s+зөрүү", question, re.I)))
         if by_year:
             return by_year
 

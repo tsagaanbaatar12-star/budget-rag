@@ -87,11 +87,14 @@ def _detail(row: sqlite3.Row) -> str:
             f"{_format_mnt(row['annual_funding_100th_mnt'])}, х. {row['source_page']}")
 
 
-def _one_project(rows: list[sqlite3.Row], question: str, label: str) -> SqlResult:
+def _one_project(rows: list[sqlite3.Row], question: str, label: str,
+                 named: list[sqlite3.Row] | None = None) -> SqlResult:
     code = _PROJECT_CODE.search(question)
     if code:
         requested = re.sub(r"\s+", "", code[0]).upper()
         matches = [r for r in rows if r["project_id"] == requested]
+    elif named is not None:
+        matches = named
     else:
         matches = [r for r in rows if _NATURAL_HISTORY.search(r["project_name"])]
         asks_equipment = bool(re.search(r"үзмэр|тоног|үзүүлэг", question, re.I))
@@ -119,11 +122,12 @@ def _one_project(rows: list[sqlite3.Row], question: str, label: str) -> SqlResul
         return _MISSING
     row = matches[0]
     amount = row["annual_funding_100th_mnt"]
-    short = f"{label} — {row['project_name']}. Тухайн жилд санхүүжүүлэх дүн **{_readable(amount)}**."
+    funding = _format_mnt(amount) if named is not None else _readable(amount)
+    short = f"{label} — {row['project_name']}. Тухайн жилд санхүүжүүлэх дүн **{funding}**."
     if _WHEN_OR_TOTAL.search(question):
         short += "\n\n" + _span_and_cost(row)
         others = [other for other in rows if other is not row and other["kind"] != row["kind"]
-                  and not code and _NATURAL_HISTORY.search(other["project_name"])]
+                  and not code and named is None and _NATURAL_HISTORY.search(other["project_name"])]
         for other in others:  # the exhibits' equipment is a project of its own, not in the building's cost
             short += (f"\n\nТусдаа төсөл: {other['project_name']}. " + _span_and_cost(other, opening=False)
                       + " Барилгын өртөгт ороогүй.")
@@ -242,8 +246,15 @@ def project_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
             return _investment_answer(connection, question)
         return _MISSING
     label = f"{year} оны төсвийн {status}"
-    if _PROJECT_CODE.search(question) or _NATURAL_HISTORY.search(question):
+    if code or _NATURAL_HISTORY.search(question):
         return _one_project(rows, question, label)
+    place = place_named(question)
+    named = [row for row in rows if row["source_page"] is not None
+             and (not place or row["province_or_city"].strip() == place)
+             and len(row["project_name"].split()) >= 3
+             and re.search(r"\b" + re.escape(row["project_name"].casefold()), question.casefold())]
+    if named:
+        return _one_project(rows, question, label, named=named)
 
     # 'Соёл, спорт цогцолбор' is classified by its section in the annex, not by words in its name.
     sectors = {row["sector"] for row in rows if row["sector"].casefold() in question.casefold()}

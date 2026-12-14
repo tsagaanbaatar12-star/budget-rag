@@ -13,10 +13,12 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import defaultdict
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .completeness import review_list
 from .months import shift_month
-from .sql_common import SqlResult, _YEAR
+from .sql_common import SqlResult, _YEAR, _match_parties
+from .sql_transactions import MONTH
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
 SOURCE = "[Шилэн данс, маягт 1116 — сар бүрийн төлбөрийн тайлан, байгууллага бүрээр](https://shilendans.gov.mn)"
@@ -35,6 +37,51 @@ def is_reporting_gap_question(question: str) -> bool:
                 and re.search(r"байгууллаг|аль|хэн|ямар|байна\s+уу|бий\s+юу|хэд", question, re.IGNORECASE))
 
 
+def is_monthly_report_status_question(question: str) -> bool:
+    return bool(_YEAR.search(question) and MONTH.search(question)
+                and re.search(r"шилэн\s+данс", question, re.I) and re.search(r"тайлан|тайлаг", question, re.I)
+                and re.search(r"нийтэлсэн|мэдэгдсэн|илгээсэн|оруулсан|ирүүлсэн|тайлагнасан|гүйлгээгүй", question, re.I)
+                and not re.search(r"\bхэд(?:эн)?\s+(?:төгрөг|сая|тэрбум|гүйлгээ)|гүйлгээний\s+тоо", question, re.I))
+
+
+def _monthly_report_status(connection: sqlite3.Connection, question: str) -> SqlResult:
+    years = {int(year) for year in _YEAR.findall(question)}
+    months = {int(month) for month in MONTH.findall(question)}
+    _, payer = _match_parties(connection, question)
+    if len(years) != 1 or len(months) != 1 or not payer:
+        return SqlResult("Аль байгууллагын, хэдэн оны хэддүгээр сарын тайланг шалгах вэ?", ())
+    year, month = years.pop(), months.pop()
+    if not 1 <= month <= 12:
+        return SqlResult("Тайлангийн сарыг 1–12 хүртэлх тоогоор бичнэ үү.", ())
+    org_id, org_name = payer
+    period = f"{year}-{month:02d}"
+    report = connection.execute("SELECT status FROM report_months WHERE org_id = ? AND report_month = ?",
+                                (org_id, period)).fetchone()
+    if not report:
+        return SqlResult(NO_INFO, (SOURCE,))
+    url = f"https://shilendans.gov.mn/organization/{org_id}"
+    same_form = connection.execute(
+        "SELECT source_url FROM transactions WHERE org_id = ? AND report_month LIKE ? "
+        "AND source_url LIKE 'https://shilendans.gov.mn/%' ORDER BY ABS(CAST(substr(report_month, 6) AS INTEGER) - ?) LIMIT 1",
+        (org_id, f"{year}-%", month),
+    ).fetchone()
+    if same_form:
+        parts = urlsplit(same_form[0])
+        params = dict(parse_qsl(parts.query))
+        if parts.hostname == "shilendans.gov.mn" and params.get("rf") == "1116":
+            params.update(ry=str(year), rm=str(month))
+            url = urlunsplit(parts._replace(query=urlencode(params)))
+    states = {
+        "empty": "Тайлангаа ирүүлж, 5 сая төгрөгөөс дээш тайлагнах гүйлгээгүй гэж мэдэгдсэн.",
+        "submitted": "Тайлангаа ирүүлсэн. Тайлагнасан гүйлгээний мөр бий.",
+        "missing": "Мэдээ цуглуулах үед тухайн сарын тайлан нийтлэгдээгүй байсан.",
+        "no_form": "Мэдээ цуглуулах үед энэ байгууллагын төлбөрийн тайлангийн маягт олдоогүй.",
+    }
+    text = f"**{org_name} · {year} оны {month}-р сар**\n\n{states.get(report[0], NO_INFO)}"
+    note = "Энэ нь мэдээлэл цуглуулсан үеийн төлөв. Ирүүлсэн огноо санд байхгүй."
+    return SqlResult(text, (f"[Шилэн данс, {period}, маягт 1116]({url})",), (note,))
+
+
 def _ranges(months: list[str]) -> str:
     """"2026-06 – 2026-11 (6 сар)", consecutive months joined."""
     parts, start, previous = [], None, None
@@ -49,6 +96,8 @@ def _ranges(months: list[str]) -> str:
 
 
 def reporting_gaps_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+    if is_monthly_report_status_question(question):
+        return _monthly_report_status(connection, question)
     span = connection.execute("SELECT MIN(report_month), MAX(report_month) FROM report_months").fetchone()
     if not span or not span[0]:
         return SqlResult(f"{NO_INFO}. Шилэн дансны тайлангийн байдал санд алга.", (SOURCE,))

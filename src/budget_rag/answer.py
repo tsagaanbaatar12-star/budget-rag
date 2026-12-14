@@ -335,6 +335,8 @@ def _layers(connection: sqlite3.Connection, settings: Settings, question: str, v
     route = route_question(question)
     if route.dataset in {"calculation", "project_metrics", "culture_statistics", "local_center", "place_projects"}:
         return _sql_layers(answer_sql(connection, route.dataset, question)), route
+    if route.dataset == "policy_analysis":
+        return _answer_with_data(connection, settings, question, route, verbose)
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
     definition = is_definition_question(question)
     # "X гэж юу вэ?" about a glossary term -> answer from the glossary, exactly.

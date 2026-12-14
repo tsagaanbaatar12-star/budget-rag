@@ -26,7 +26,9 @@ NON_SPENDING_LABELS = {
 _NON_SPENDING_NOUNS = {"balance_return": "үлдэгдэл буцаалтын", "own_transfer": "данс хоорондын шилжүүлгийн",
                        "revenue_transfer": "орлого төвлөрүүлэлтийн"}
 _NON_SPENDING_QUESTIONS = {
-    "balance_return": re.compile(r"үлдэгд\w*\s+(?:\S+\s+)?(?:буцаа|төвлөрүүл)|буцаасан\s+үлдэгд", re.IGNORECASE),
+    "balance_return": re.compile(
+        r"үлдэгд\w*\s+(?:\S+\s+)?(?:буцаа|төвлөрүүл)|буцаасан\s+үлдэгд"
+        r"|(?:ашиглаагүй|зарцуулаагүй)\s+мөнг\w*\s+(?:төсөвт\s+|төрийн\s+санд\s+)?буцаа", re.I),
     "own_transfer": re.compile(r"данс\w*\s+хооронд|өөрийн\s+данс", re.IGNORECASE),
     "revenue_transfer": re.compile(r"орлог\w*\s+(?:\S+\s+)?төвлөрүүл", re.IGNORECASE),
 }
@@ -66,6 +68,11 @@ def is_reported_rent_question(question: str) -> bool:
 
 # "12-р сард", "12 дугаар сарын", "3-р сар": a month by its number
 MONTH = re.compile(r"(?<!\d)(\d{1,2})\s*-?\s*(?:р|дугаар|дүгээр|дахь)\s+сар", re.IGNORECASE)
+
+
+def is_reported_balance_return_question(question: str) -> bool:
+    return bool(_NON_SPENDING_QUESTIONS["balance_return"].search(question)
+                and re.search(r"хэд|дүн|буцаасан\s+уу|төвлөрүүлсэн\s+үү", question, re.I))
 
 
 def _has_named_recipient(question: str) -> bool:
@@ -251,7 +258,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
 
     # The short answer (webapp): rounded amounts, one line for the rows that may not belong, no breakdowns.
     if asked:
-        short = [f"{period} {NON_SPENDING_LABELS[asked]}: {len(matched)} гүйлгээ, нийт {_readable(total)}."]
+        amount = _format_mnt(total) if asked == "balance_return" and payer else _readable(total)
+        short = [f"{period} {NON_SPENDING_LABELS[asked]}: {len(matched)} гүйлгээ, нийт {amount}."]
     elif count_question:
         short = [text.split("\n", 1)[0]]
     elif amount_question:

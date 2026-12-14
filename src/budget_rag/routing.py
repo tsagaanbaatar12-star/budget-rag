@@ -12,8 +12,8 @@ from .sql_budget import asks_budget_breakdown, is_budget_version_comparison
 from .sql_investments import (
     is_investment_by_place_question, is_local_center_question, is_place_projects_question, is_project_cost_change,
 )
-from .sql_reporting import is_reporting_gap_question
-from .sql_transactions import is_reported_rent_question, spending_category_limit
+from .sql_reporting import is_monthly_report_status_question, is_reporting_gap_question
+from .sql_transactions import is_reported_balance_return_question, is_reported_rent_question, spending_category_limit
 
 
 RouteKind = Literal["sql", "rag", "mixed", "unsupported_sql", "glossary"]
@@ -311,6 +311,10 @@ def route_question(question: str) -> Route:
             and re.search(r"(?:өмнөх|өнгөрсөн)\s+(?:жил|он)", question, re.I) \
             and re.search(r"өсс|өссөн|буурс|нэмэгдс|өөрчлөгдс|хэд|ялгаа", question, re.I):
         return Route("sql", "budget", "Яамны төсвийг өмнөх онтой нь харьцуулна.")
+    if is_monthly_report_status_question(question):
+        return Route("sql", "reporting_gaps", "Нэрлэсэн байгууллагын сарын тайлангийн төлөвийг шалгана.")
+    if is_reported_balance_return_question(question):
+        return Route("sql", "transactions", "Тайлагнасан үлдэгдэл буцаалтыг гүйлгээнээс тооцно.")
     if is_reported_rent_question(question):
         return Route("sql", "transactions", "Байрны түрээсийн гүйлгээг сар бүрийн тайлангаас шүүнэ.")
     if spending_category_limit(question) is not None:
