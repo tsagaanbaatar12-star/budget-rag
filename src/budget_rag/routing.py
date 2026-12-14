@@ -140,7 +140,31 @@ _PLANNED = re.compile(r"төсөв|төсв|батлагдсан|төлөвлө�
 _WHY = re.compile(r"яагаад|шалтгаан|гэж\s+(?:юу|юуг)|юу\s+гэсэн|аудит", re.IGNORECASE)
 
 
+# "Харьяа байгууллагуудаас хамгийн бага төсөвтэй нь аль вэ?" (owner's test question, 2026-12-14): the organizations'
+# approved budgets are in form 1590 only. Not "аль яам" (the state budget's governors).
+_BUDGET_SIZE = re.compile(r"хамгийн\s+(?:бага|их)\s+(?:\w+\s+)?төс(?:ө|в)", re.IGNORECASE)
+
+
+def is_budget_size_question(question: str) -> bool:
+    return bool(_BUDGET_SIZE.search(question) and re.search(r"байгууллаг|харьяа", question, re.I)
+                and not re.search(r"\bяамд|аль\s+яам|ямар\s+яам|сайд|улсын\s+төсөв|салбарт", question, re.I))
+
+
+# "Залуучуудын хөгжлийг дэмжих хөтөлбөрт хэдэн төгрөг зарцуулсан бэ?" (owner's test question, 2026-12-14) got the
+# total of all payments: neither the payments (by receiver) nor form 1590 (by economic code) says which programme
+# money was for. A figure for a programme is "санд алга"; what a programme says stays with the documents.
+_PROGRAMME = re.compile(r"хөтөлбөр", re.IGNORECASE)
+
+
+def is_programme_question(question: str) -> bool:
+    return bool(_PROGRAMME.search(question) and re.search(r"зарцуул|зардал|мөнг|төгрөг|санхүүж|төсөв|төсв", question, re.I)
+                and re.search(r"\bхэд|хэр\s+их|нийт|дүн", question, re.I)
+                and not re.search(r"гэж\s+юу|яагаад|зорилго|хэрхэн|ямар\s+заалт|хуул", question, re.I))
+
+
 def is_execution_question(question: str) -> bool:
+    if is_budget_size_question(question):
+        return True
     compares_return = (re.search(r"дутуу\s+зарцуул|зарцуулагдаагүй", question, re.I)
                        and re.search(r"буцаа|буцаан\s+төвлөрүүл", question, re.I)
                        and re.search(r"ялгаа|яагаад|өөр\s+бай", question, re.I))
@@ -213,7 +237,7 @@ class Route:
     @property
     def allow_reread(self) -> bool:
         return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center",
-                                                          "place_projects"}
+                                                          "place_projects", "programme"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -310,6 +334,8 @@ def route_question(question: str) -> Route:
         return Route("sql", "local_center", "Аймаг, сумаар хөрөнгө оруулалтын хавсралтыг шалгана.")
     if is_place_projects_question(question) and not _TRANSACTION.search(question):
         return Route("sql", "place_projects", "Нэрлэсэн аймгийн төслүүдийг хөрөнгө оруулалтын хавсралтаас жагсаана.")
+    if is_programme_question(question):
+        return Route("unsupported_sql", "programme", "Хөтөлбөр, арга хэмжээгээр задалсан зардал санд алга.")
     # Isolate project funding from the minister's appropriation and the older sample.
     if not _TRANSACTION.search(question) and (
         (_PROJECT_FIGURE.search(question) and _NUMBER_REQUEST.search(question)

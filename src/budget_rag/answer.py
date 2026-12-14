@@ -377,6 +377,10 @@ def _answer_with_data(
                 details = context.text + "\n\n**Статистикийн эх сурвалж**\n" + "\n".join(
                     f"- {source}" for source in context.source_lines)
             return Answer(NO_INFO, details), route
+        if route.dataset == "programme":
+            return Answer(f"{NO_INFO}. Санд хөтөлбөр, арга хэмжээгээр задалсан зардал байхгүй. Шилэн дансны төлбөр "
+                          "хүлээн авагчаар, төсвийн гүйцэтгэлийн тайлан эдийн засгийн ангиллаар (цалин, халаалт, үйлчилгээ "
+                          "гэх мэт) л бий, мөнгө аль хөтөлбөрт зориулагдсаныг заадаггүй."), route
         return Answer(f"{NO_INFO}. Энэ нийлбэр/эрэмбийг бодоход шаардлагатай бүтэцтэй хүснэгт санд алга."), route
     if route.dataset and route.kind in {"sql", "mixed"}:
         sql_result = answer_sql(connection, route.dataset, question)
@@ -436,6 +440,8 @@ def _answer_with_data(
         note = "**Хүснэгтээс:** " + sql_result.text
         return replace(rag, details="\n\n".join(p for p in (rag.details, note) if p)), route
     figure = _sql_layers(sql_result)
+    if rag.short.startswith(NO_INFO):  # the documents add nothing to a table's answer (owner's test question 3)
+        return figure, route
     if defined:
         details = "\n\n".join(p for p in (figure.details, "**Баримтын тайлбар**\n\n" + rag.short, rag.details) if p)
         return Answer(figure.short, details, figure.sources + rag.sources, evidence=rag.evidence), route

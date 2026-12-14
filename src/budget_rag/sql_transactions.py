@@ -64,6 +64,10 @@ def is_reported_rent_question(question: str) -> bool:
                 and re.search(r"хэд|дүн|нийлбэр|аль\s+сар", question, re.I))
 
 
+# "12-р сард", "12 дугаар сарын", "3-р сар": a month by its number
+MONTH = re.compile(r"(?<!\d)(\d{1,2})\s*-?\s*(?:р|дугаар|дүгээр|дахь)\s+сар", re.IGNORECASE)
+
+
 def _has_named_recipient(question: str) -> bool:
     return bool(re.search(r"компан|байгууллаг|газарт|театр|музей|номын\s+сан|хэнд|хүлээн\s+авагч", question, re.I))
 
@@ -80,6 +84,16 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             (TRANSACTION_SOURCE,),
         )
     period = f"{year} оны" if year else f"{available[0]} – {available[-1]} хугацааны"
+    # "Яам 2025 оны 12-р сард хэд төлсөн бэ?" (owner's test question, 2026-12-14) got the whole year: one month
+    # named -> that month's report (without a year: that month of every year).
+    month_asked = MONTH.search(question)
+    month = int(month_asked[1]) if month_asked and 1 <= int(month_asked[1]) <= 12 else None
+    if month:
+        period = f"{year} оны {month}-р сарын" if year else f"жил бүрийн {month}-р сарын"
+        wanted = f"{year}-{month:02d}" if year else None
+        if wanted and wanted not in available:
+            return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. {wanted} сарын гүйлгээ санд байхгүй. Санд "
+                             f"{available[0]} – {available[-1]} хугацааных бий.", (TRANSACTION_SOURCE,))
     recipient, payer = _match_parties(connection, question)
     category_limit = spending_category_limit(question)
     rent = is_reported_rent_question(question)
@@ -107,7 +121,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             (TRANSACTION_SOURCE,),
         )
     scope_where = "report_month LIKE ?"
-    params: list[object] = [f"{year}-%" if year else "%"]
+    params: list[object] = [(f"{year}-" if year else "%-") + (f"{month:02d}" if month else "%")]
     if recipient:
         scope_where += " AND recipient_canonical = ?"
         params.append(recipient)

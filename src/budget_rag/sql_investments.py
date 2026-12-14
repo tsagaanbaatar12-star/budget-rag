@@ -120,7 +120,34 @@ def _one_project(rows: list[sqlite3.Row], question: str, label: str) -> SqlResul
     row = matches[0]
     amount = row["annual_funding_100th_mnt"]
     short = f"{label} — {row['project_name']}. Тухайн жилд санхүүжүүлэх дүн **{_readable(amount)}**."
-    return SqlResult(_detail(row), _source(matches), summary=short)
+    if _WHEN_OR_TOTAL.search(question):
+        short += "\n\n" + _span_and_cost(row)
+        others = [other for other in rows if other is not row and other["kind"] != row["kind"]
+                  and not code and _NATURAL_HISTORY.search(other["project_name"])]
+        for other in others:  # the exhibits' equipment is a project of its own, not in the building's cost
+            short += (f"\n\nТусдаа төсөл: {other['project_name']}. " + _span_and_cost(other, opening=False)
+                      + " Барилгын өртөгт ороогүй.")
+            matches = [*matches, other]
+    return SqlResult("\n".join(map(_detail, matches)), _source(matches), summary=short)
+
+
+# "… хэзээ ашиглалтад орох вэ, нийт хэдэн төгрөг шаардлагатай вэ?" (owner's test question, 2026-12-14) got one
+# year's funding only. The annex has the planned years and the costs; no opening date.
+_WHEN_OR_TOTAL = re.compile(r"хэзээ|дуус|ашиглалт|нийт|өртөг|шаардлагатай|хугацаа|хэдэн\s+жил", re.IGNORECASE)
+
+
+def _span_and_cost(row: sqlite3.Row, opening: bool = True) -> str:
+    text = ""
+    if row["start_year"] and row["end_year"]:
+        text = f"Хэрэгжих хугацаа {row['start_year']}–{row['end_year']} он (хавсралтын төлөвлөгөөгөөр). "
+        if opening:
+            text += (f"Ашиглалтад орох өдрийг хавсралт заадаггүй, {row['end_year']} он нь төлөвлөсөн дуусах он. ")
+    if row["total_cost_100th_mnt"]:
+        text += f"Энэ хавсралтаар санал болгосон нийт төсөвт өртөг **{_readable(row['total_cost_100th_mnt'])}**"
+        if row["initial_cost_100th_mnt"]:
+            text += f", анхны төсөвт өртөг {_readable(row['initial_cost_100th_mnt'])}"
+        text += "."
+    return text.strip()
 
 
 def is_project_cost_change(question: str) -> bool:
@@ -188,7 +215,8 @@ def project_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
         return _MISSING
     if is_project_cost_change(question):
         return _project_cost_change(connection, question)
-    if re.search(r"батлагд|баталсан|өртөг", question, re.I):
+    if re.search(r"батлагд|баталсан", question, re.I) or (
+            re.search(r"өртөг", question, re.I) and not (_NATURAL_HISTORY.search(question) or _PROJECT_CODE.search(question))):
         return _MISSING
     code = _PROJECT_CODE.search(question)
     amendment = bool(re.search(r"тодотго|4,?\s*5\s+дахь\s+хэлэлц", question, re.I))

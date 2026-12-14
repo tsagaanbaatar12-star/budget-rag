@@ -212,15 +212,24 @@ def _execution_answer(connection: sqlite3.Connection, question: str) -> SqlResul
     highest = bool(_HIGHEST.search(question)) and not _LOWEST.search(question)
     by_share = list(reversed(ranked)) if highest else ranked
     listed = by_share[:_LISTED]
-    if asks_ranking:
+    # "хамгийн бага төсөвтэй нь аль вэ?" asks the size alone: no list by execution %
+    size_only = bool(_BY_SIZE.search(question)) and not re.search(r"гүйцэтгэ|хэмн|хэтр|зарцуул", question, re.I)
+    if asks_ranking and not size_only:
         short += ["", f"Гүйцэтгэл хамгийн {'их' if highest else 'бага'} хувьтай:"]
         short += [f"{i}. {item.name}: {_percent_of(item)}" for i, item in enumerate(listed, 1)]
     if _BY_SIZE.search(question):
         largest = bool(re.search(r"хамгийн\s+их\s+(?:\w+\s+)?төс(?:ө|в)", question, re.IGNORECASE))
         by_size = sorted(current, key=lambda item: item.approved, reverse=largest)[:_LISTED]
-        short += ["", f"Хамгийн {'их' if largest else 'бага'} төсөвтэй:"]
-        short += [f"{i}. {item.name}: {_readable(item.approved)}, гүйцэтгэл {_percent_of(item)}"
+        block = [f"Хамгийн {'их' if largest else 'бага'} төсөвтэй:"]
+        block += [f"{i}. {item.name}: {_readable(item.approved)}, гүйцэтгэл {_percent_of(item)}"
                   for i, item in enumerate(by_size, 1)]
+        if size_only:  # the asked list first, the portfolio's totals after it
+            listed = []
+            block[0] = f"{period} яамны багцын {len(items)} байгууллагаас хамгийн {'их' if largest else 'бага'} " \
+                       "батлагдсан төсөвтэй нь (Шилэн данс, маягт 1590):"
+            short = block + ["", "Харьцуулахад нийт багц:"] + short[1:]
+        else:
+            short += [""] + block
         listed += [item for item in by_size if item not in listed]
 
     sources = [EXECUTION_SOURCE]

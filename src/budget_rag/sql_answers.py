@@ -15,7 +15,8 @@ from .sql_budget import (
 )
 from .sql_common import SqlResult, _YEAR, _match_parties, _readable
 from .sql_coverage import _coverage_answer
-from .sql_execution import OrgExecution, _execution_answer, execution_by_org
+from .shilendans import MINISTRY_ID
+from .sql_execution import EXECUTION_SOURCE, OrgExecution, _execution_answer, execution_by_org
 from .sql_investments import investment_by_place_answer, local_center_answer, place_projects_answer, project_answer
 from .sql_national import _REVENUE_QUESTION, _national_answer
 from .sql_revenue import _revenue_sources_answer, _state_tax_estimate
@@ -94,7 +95,29 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
     if dataset == "revenue_sources":
         return _revenue_sources_answer(connection, question)
     if dataset == "budget":
-        return _budget_answer(connection, question)
+        return _named_org_budget(connection, question) or _budget_answer(connection, question)
     if dataset == "investment":
         return _investment_answer(connection, question)
     return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга.", ())
+
+
+_LOCAL = re.compile(r"нийслэл|аймгийн|дүүргийн|сумын|хотын", re.IGNORECASE)
+_MANY_ORGS = re.compile(r"харьяа|байгууллагууд|бүх\s+байгууллага|сайдын\s+багц|яамны\s+багц", re.IGNORECASE)
+
+
+def _named_org_budget(connection: sqlite3.Connection, question: str) -> SqlResult | None:
+    """"Нийслэлийн соёлын газрын 2025 оны төсөв хэд вэ?" (owner's test question, 2026-12-14) got the ministry's
+    budget. A portfolio organization's budget is its approved budget in form 1590; an organization outside the
+    portfolio (a city's or aimag governor's own body) is not in the database. None: the ministry's budget is asked."""
+    from .salary import _SOME_ORG, _named_org
+
+    org = _named_org(connection, question)
+    if org is not None and org != MINISTRY_ID:
+        return _execution_answer(connection, question)
+    if org is None and _SOME_ORG.search(question) and not _MANY_ORGS.search(question):
+        local = (" Нийслэл, аймаг, дүүрэг, сумын засаг даргын харьяа байгууллагууд орон нутгийн төсвөөр санхүүждэг "
+                 "тул тэдний төсөв санд байхгүй.") if _LOCAL.search(question) else ""
+        return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга. Асуултад нэрлэсэн байгууллагыг яамны багцын "
+                         f"байгууллагуудаас олсонгүй.{local} Яамны харьяа байгууллага бол бүтэн нэрээр нь асууна уу.",
+                         (EXECUTION_SOURCE,))
+    return None

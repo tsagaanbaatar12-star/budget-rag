@@ -185,15 +185,22 @@ def asks_figure(question: str) -> bool:
 # without the word answers another question: "Yam … tsalind heden tugrug zartsuuldag we" was read as "Яамны нийт
 # төсөв хэд вэ?" and got the whole budget, although the instructions say that a salary is not a budget (2026-12-12).
 # "анх" (the first-enacted law): the law in force is not an answer to it without saying so.
-_SUBJECTS = re.compile(r"цалин|томилолт|шатахуун|түрээс|цахилгаан|урамшуулал|шагнал|тэтгэмж|(?<!\w)анх", re.IGNORECASE)
+# A month ("12-р сард") and a programme ("хөтөлбөрт") too (owner's test questions, 2026-12-14).
+_SUBJECTS = re.compile(r"цалин|томилолт|шатахуун|түрээс|цахилгаан|урамшуулал|шагнал|тэтгэмж|(?<!\w)анх|хөтөлбөр"
+                       r"|(?<!\d)\d{1,2}\s*-?\s*(?:р|дугаар|дүгээр)\s+сар"
+                       # an organization or a place: "Нийслэлийн соёлын газрын төсөв" is not the ministry's (2026-12-14)
+                       r"|газ(?=ар|р)|музей|театр|чуулга|цирк|филармони|номын\s+сан|хүрээлэн|нийслэл|айма(?=г)|аймг"
+                       r"|дүүр(?=эг|г)|(?<!\w)сум(?=ын|д|\b)", re.IGNORECASE)
 
 
 def keeps_subject(question: str, canonical: str) -> bool:
     """False when the reading lost a word the question is about, or turned one person's salary into a total."""
     if is_individual_salary_question(question) and not is_individual_salary_question(canonical):
         return False
-    asked = {word.lower() for word in _SUBJECTS.findall(question)}
-    return asked <= {word.lower() for word in _SUBJECTS.findall(canonical)}
+    def words(text: str) -> set[str]:
+        found = {re.sub(r"\s*-?\s*(?:р|дугаар|дүгээр)\s+", "-р ", word.lower()) for word in _SUBJECTS.findall(text)}
+        return {"айма" if word == "аймг" else word for word in found}
+    return words(question) <= words(canonical)
 
 
 def unclear_reason(question: str, route: Route, unknown: list[str], latin_unsure: bool) -> str:

@@ -157,6 +157,20 @@ def statistics_answer(connection: sqlite3.Connection, question: str) -> SqlResul
             return MISSING
         lines.append(f"- **{METRICS[metric][0]}** — {_trend(rows)}")
         sources.extend(map(_source, rows))
+        if metric == "museum" and len(rows) >= 2:
+            # "2025 онд музейн үзэгчдийн тоо өмнөх оноос хэд өссөн бэ?" (owner's test question, 2026-12-14): the
+            # total grew 237% because 4.1 million visitors abroad were added; without them it fell. Both are shown.
+            foreign = {row["year"]: row["visits"] for row in _series(connection, scope, "museum_abroad",
+                                                                       {row["year"] for row in rows})}
+            if set(foreign) >= {row["year"] for row in rows} and all(foreign[row["year"]] <= row["visits"] for row in rows):
+                home = [{"year": row["year"], "visits": row["visits"] - foreign[row["year"]]} for row in rows]
+                lines.append(f"- **Гадаад дахь нүүдлийн үйлчилгээг хасвал** — {_trend(home)}")
+                sources.extend(_source(row) for row in _series(connection, scope, "museum_abroad",
+                                                               {row["year"] for row in rows}))
+                grew = rows[-1]["visits"] > rows[0]["visits"]
+                if (home[-1]["visits"] > home[0]["visits"]) != grew and home[-1]["visits"] != home[0]["visits"]:
+                    lines.append(f"  ⚠ Гадаад дахь үзэгчдийг хасвал {'буурсан' if grew else 'өссөн'}. Нийт дүнгийн "
+                                 f"{'өсөлт' if grew else 'бууралт'} гадаад дахь нүүдлийн үйлчилгээнээс гарсан.")
         if metric == "museum":
             abroad = _series(connection, scope, "museum_abroad", {rows[-1]["year"]})
             if abroad_in_total and not abroad:

@@ -168,6 +168,8 @@ def salary_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
         org = MINISTRY_ID  # "Цалинд хэдэн төгрөг зарцуулдаг вэ?": the assistant is the ministry's
     # "Соёлын байгууллагууд" also reads as the ministry's name ("Соёл, спорт, …"): the sector wins unless "яам" is said.
     sector = _SECTOR.search(question) if org is None or (org == MINISTRY_ID and not re.search(r"\bяам", question, re.I)) else None
+    if sector and re.search(r"спорт", question, re.I) and re.search(r"соёл", question, re.I):
+        return _compare_sectors(connection, years, year)  # "Спорт, соёлын салбарын аль нь …?"
     if sector:
         name = "Спорт" if sector[1].casefold().startswith("спорт") else "Соёл"
         members = {row[0] for row in connection.execute(
@@ -178,6 +180,38 @@ def salary_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     if everyone:
         return _all_organizations(years, year, question)
     return _one_organization(years, year, org, connection)
+
+
+def _compare_sectors(connection: sqlite3.Connection, years: dict[int, list[OrgSalary]], year: int | None) -> SqlResult:
+    """Culture and sport side by side (owner's test question, 2026-12-14, got culture only)."""
+    if year is None:
+        full = [y for y, items in years.items() if any(i.report_month.endswith("-12") and _usable(i) for i in items)]
+        year = max(full) if full else max(years)
+    totals, every, details = [], [], []
+    for name in ("Соёл", "Спорт"):
+        members = {row[0] for row in connection.execute(
+            "SELECT org_id FROM organizations WHERE sector = ? AND org_group != 'Яам'", (name,))}
+        part = [item for item in years[year] if item.org_id in members]
+        used = [item for item in part if _usable(item)]
+        every += part
+        totals.append((name, len(used), sum(item.executed for item in used)))
+        details.append(f"{name}ын салбар, {len(used)} байгууллага: зарцуулсан "
+                       f"{_format_million(sum(item.executed for item in used))}")
+    if not all(total for _, _, total in totals):
+        return _no_info(f"{year} оны тайлангуудад аль нэг салбарын цалингийн дүн алга.")
+    last = max(item.report_month for item in every if _usable(item))
+    (big, big_n, big_total), (small, small_n, small_total) = sorted(totals, key=lambda item: -item[2])
+    ratio = Decimal(big_total) / Decimal(small_total)
+    short = [f"{_period(year, last)} ажилчдынхаа цалинд:"]
+    short += [f"- {name.lower()}ын салбарын {n} байгууллага: **{_readable(total)}**" for name, n, total in totals]
+    short += ["", f"{big}ын салбарынх {ratio:.1f} дахин их. {big}ын салбарт {big_n}, {small.lower()}ын салбарт "
+              f"{small_n} байгууллага байна. Ажилтан олонтой салбарынх их гардаг, нэг хүний цалин өндөр гэсэн үг биш."]
+    central = next((item for item in years[year] if item.org_id == MINISTRY_ID and _usable(item)), None)
+    if central:
+        short.append(f"Яамны төв аппарат бүх салбарыг хамардаг тул аль алинд нь ороогүй ({_readable(central.executed)}).")
+    short += [WHAT_COUNTS, NO_PERSON]
+    return SqlResult(f"{year} он, цалин хөлс болон нэмэгдэл урамшуулал (Шилэн данс, маягт 1590):\n" + "\n".join(details),
+                     (EXECUTION_SOURCE,), tuple(_caveats(every)), summary="\n".join(short))
 
 
 def _full_year(items: dict[int, OrgSalary]) -> int:
