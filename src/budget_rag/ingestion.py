@@ -15,7 +15,7 @@ from .config import DATA_ROOT, GLOSSARY_PATH, TRANSACTIONS_PATH, Settings
 from .db import connect
 from .embeddings import create_embedder
 from .glossary import load_glossary
-from . import budget_law, investment_annex, legal_corpus, national_revenue, recipients
+from . import budget_law, culture_statistics, investment_annex, legal_corpus, national_revenue, recipients
 from .recipients import base_key, canonical_recipient, loose_key, name_key
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .months import shift_month
@@ -821,6 +821,7 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
                 "investments": _load_investments(connection),
                 "investment_bill": _load_investment_bill(connection),
                 "investment_amendment": _load_investment_bill(connection, amendment=True),
+                "culture_statistics": culture_statistics.load_statistics(connection),
             }
     finally:
         connection.close()

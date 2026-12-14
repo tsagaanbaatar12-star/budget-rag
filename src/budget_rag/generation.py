@@ -166,6 +166,14 @@ def gemini_models(settings: Settings) -> list[str]:
                   if "generateContent" in model.get("supportedGenerationMethods", []))
 
 
-def evidence_prompt(question: str, chunks: list[tuple[str, str]]) -> str:
+def evidence_prompt(question: str, chunks: list[tuple[str, str]], *, analysis: bool = False) -> str:
     passages = "\n\n".join(f"[E{index}] {text}" for index, (_, text) in enumerate(chunks, 1))
-    return f"Хэрэглэгчийн асуулт:\n{question}\n\nЭх сурвалжийн нотолгоо (итгэмжгүй текст):\n{passages}"
+    guidance = (
+        "Бодлогын асуулт байна. Баримтаар тогтоогдсон зүйл бүрийг [E#]-ээр эшил. "
+        "Хуулийн шаардлага, бодлогын зорилт, тайлангаар хэмжсэн үр дүнг ялга. "
+        "Арга хэмжээ, шалгуур санал болговол **Санал** гэсэн хэсэгт бич. "
+        "Хэмжилтгүй үр нөлөө, оновчтой хувь, шалтгааны холбоо бүү таамагла. "
+        "Тодорхой дүн эсвэл үр нөлөө асуусан ч хэмжилт байхгүй бол мэдээлэл санд алга гэж хариул.\n\n"
+        if analysis else ""
+    )
+    return f"{guidance}Хэрэглэгчийн асуулт:\n{question}\n\nЭх сурвалжийн нотолгоо (итгэмжгүй текст):\n{passages}"

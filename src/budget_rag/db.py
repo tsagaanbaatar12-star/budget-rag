@@ -154,6 +154,15 @@ CREATE TABLE IF NOT EXISTS sync_state (
     loaded_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_transactions_recipient ON transactions(recipient_canonical);
+CREATE TABLE IF NOT EXISTS culture_statistics (
+    year INTEGER NOT NULL,
+    scope TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    visits INTEGER NOT NULL CHECK(visits >= 0),
+    page INTEGER NOT NULL CHECK(page > 0),
+    source_url TEXT NOT NULL,
+    PRIMARY KEY(year, scope, metric)
+);
 CREATE INDEX IF NOT EXISTS ix_transactions_month ON transactions(report_month);
 CREATE INDEX IF NOT EXISTS ix_transactions_org ON transactions(org_id);
 CREATE INDEX IF NOT EXISTS ix_budget_year_status ON budget_facts(fiscal_year, status);
@@ -162,9 +171,9 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 # v13 lacks local_revenue. v13 and v14 have the 2026 sample. Upgrade both without re-embedding.
-ADDITIVE_SINCE = {13, 14}
+ADDITIVE_SINCE = {13, 14, 15}
 
 
 def publish_index(source: Path, target: Path) -> dict[str, int]:

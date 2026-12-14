@@ -49,6 +49,13 @@ def _coverage_answer(connection: sqlite3.Connection) -> SqlResult:
         short.append(line)
         lines.append(line)
         sources.append(f"[{row['fiscal_year']} оны төсвийн {row['budget_status']}, 2-р хавсралт]({row['source_url']})")
+    first, last = connection.execute("SELECT MIN(year), MAX(year) FROM culture_statistics").fetchone()
+    if first:
+        line = (f"- **Соёлын үйлчилгээний статистик** — {_span(str(first), str(last))} оны "
+                "үйлчлүүлэгчийн бүртгэл. Сайдын багцаас өргөн хамрах хүрээтэй.")
+        short.append(line)
+        lines.append(line)
+        sources.append("[ССАЖЗЯ, салбарын статистик мэдээлэл](https://mocsty.gov.mn/news/statistic)")
     first, last, count, orgs = connection.execute(
         "SELECT MIN(report_month), MAX(report_month), COUNT(*), COUNT(DISTINCT org_id) FROM transactions").fetchone()
     if count:

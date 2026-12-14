@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .legal_corpus import source_hint as legal_source_hint
+from .culture_statistics import is_statistics_question
 from .calculator import is_calculation
 
 
@@ -168,7 +169,7 @@ class Route:
 
     @property
     def allow_reread(self) -> bool:
-        return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact"}
+        return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -222,6 +223,8 @@ def route_question(question: str) -> Route:
         return Route("rag", reason="Асуултын тайлбар, үндэслэлийг баримтаас хайна.", analysis=True)
     if _IMPACT.search(question) and re.search(r"хэр\s+хэмжээ|хэд|хувиар", question, re.I):
         return Route("unsupported_sql", "impact", "Үйлчилгээний өмнөх ба дараах хэмжилт шаардлагатай.")
+    if is_statistics_question(question):
+        return Route("sql", "culture_statistics", "Соёлын салбарын жилийн статистикийг харуулна.")
     # Isolate project funding from the minister's appropriation and the older sample.
     if not _TRANSACTION.search(question) and (
         (_PROJECT_FIGURE.search(question) and _NUMBER_REQUEST.search(question)

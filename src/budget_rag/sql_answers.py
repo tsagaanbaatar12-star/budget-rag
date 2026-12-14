@@ -6,6 +6,7 @@ import re
 import sqlite3
 
 from .calculator import calculate
+from .culture_statistics import statistics_answer
 from .salary import salary_answer
 from .sql_budget import (
     MINISTER, PREDECESSORS, _MANY_YEARS, _budget_answer, _governor_answer, _investment_answer, ministry_law_by_year,
@@ -54,6 +55,8 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
 
 
 def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> SqlResult:
+    if dataset == "culture_statistics":
+        return statistics_answer(connection, question)
     if dataset == "project_metrics":
         return project_answer(connection, question)
     if dataset == "calculation":

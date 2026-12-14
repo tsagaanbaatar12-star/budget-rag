@@ -5,10 +5,12 @@ import re
 from dataclasses import dataclass, replace
 
 from .config import GLOSSARY_PATH, Settings
+from .culture_statistics import impact_context
 from .embeddings import create_embedder
 from .generation import evidence_prompt, generate
 from .glossary import cached_glossary, entry_layers, find_terms, format_related, is_definition_question
 from . import question_types
+from .policy_analysis import find_answer as find_policy_answer
 from .interpretation import asks_figure, interpret, keeps_subject, unclear_reason
 from .retrieval import WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, rank
 from .routing import Route, route_question
@@ -156,7 +158,9 @@ def _without_made_up_example(chunk: RetrievedChunk) -> str:
     return re.split(r"\s*Жишээ\s*\(хийсвэр\)", chunk.body)[0]
 
 
-def _rag_layers(question: str, chunks: list[RetrievedChunk], settings: Settings, verbose: bool) -> Answer:
+def _rag_layers(
+    question: str, chunks: list[RetrievedChunk], settings: Settings, verbose: bool, *, analysis: bool = False,
+) -> Answer:
     """The model's explanation (or the first excerpt) first; the other excerpts in the details."""
     if not chunks:
         return Answer(NO_INFO)
@@ -168,11 +172,16 @@ def _rag_layers(question: str, chunks: list[RetrievedChunk], settings: Settings,
         details = excerpts[1:]
     else:
         try:
-            written = generate(settings, evidence_prompt(question, numbered)).strip()
+            prompt = evidence_prompt(question, numbered, analysis=analysis)
+            written = generate(settings, prompt).strip()
             if written.startswith(NO_INFO):  # the excerpts do not answer it: no sources to check (X01)
                 return Answer(NO_INFO + ".", "**Хайлтаар олдсон хамгийн ойр хэсгүүд** (асуултад хариулаагүй)\n\n"
                               + "\n\n".join(excerpts), written_by=settings.llm_model,
                               evidence=tuple(chunk.chunk_id for chunk in chunks))
+            if analysis:
+                citations = {int(i) for i in re.findall(r"\[E(\d+)\]", written)}
+                if not citations or not citations <= set(range(1, len(chunks) + 1)):
+                    raise RuntimeError("Дүгнэлтийн эх сурвалжийн эшлэлийг баталгаажуулж чадсангүй.")
             short = written + "\n\n" + CHECK_SOURCES
             details, written_by = excerpts, settings.llm_model
         except RuntimeError as exc:
@@ -296,7 +305,7 @@ def _reread_note(settings: Settings, canonical: str) -> str:
 def _layers(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> tuple[Answer, Route]:
     """The answer to a Cyrillic question: glossary, tables and/or documents."""
     route = route_question(question)
-    if route.dataset in {"calculation", "project_metrics"}:
+    if route.dataset in {"calculation", "project_metrics", "culture_statistics"}:
         return _sql_layers(answer_sql(connection, route.dataset, question)), route
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
     definition = is_definition_question(question)
@@ -328,12 +337,29 @@ def _answer_with_data(
     sql_result: SqlResult | None = None
     if route.kind == "unsupported_sql":
         if route.dataset == "impact":
-            return Answer(NO_INFO), route
+            context = impact_context(connection, question)
+            details = ("Өөрчлөлтийг хэмжихэд ашиглалтад орохын өмнөх ба дараах ижил хугацааны "
+                       "үйлчлүүлэгчдийн тоо, үйлчлэх хүн ам, үйлчилгээний давтамж зэрэг мэдээлэл шаардлагатай.")
+            if context.source_lines:
+                details = context.text + "\n\n**Статистикийн эх сурвалж**\n" + "\n".join(
+                    f"- {source}" for source in context.source_lines)
+            return Answer(NO_INFO, details), route
         return Answer(f"{NO_INFO}. Энэ нийлбэр/эрэмбийг бодоход шаардлагатай бүтэцтэй хүснэгт санд алга."), route
     if route.dataset and route.kind in {"sql", "mixed"}:
         sql_result = answer_sql(connection, route.dataset, question)
         if route.kind == "sql":
             return _sql_layers(sql_result), route
+
+    if route.analysis:
+        policy = find_policy_answer(connection, question)
+        if policy:
+            answer, evidence = policy
+            text = answer.finding
+            if answer.advice:
+                text += "\n\n**Санал**\n\n" + answer.advice
+            sources = tuple(_source_label(chunk, i) for i, chunk in enumerate(evidence, 1))
+            excerpts = "\n\n".join(f"[E{i}] {chunk.body}" for i, chunk in enumerate(evidence, 1))
+            return Answer(text, excerpts, sources, evidence=tuple(chunk.chunk_id for chunk in evidence)), route
 
     try:
         embedder = create_embedder(settings)
@@ -360,7 +386,7 @@ def _answer_with_data(
         unknown = unknown_words(question, index_vocabulary(connection))
         if _missing_subject(question, unknown, chunks):
             return Answer(NO_INFO), route
-    rag = _rag_layers(question, chunks, settings, verbose)
+    rag = _rag_layers(question, chunks, settings, verbose, analysis=route.analysis)
     if query_vector is None and chunks and not rag.short.startswith(NO_INFO):
         rag = replace(rag, short=f"{rag.short}\n\n{WORDS_ONLY_NOTE}")
     if sql_result is None:
