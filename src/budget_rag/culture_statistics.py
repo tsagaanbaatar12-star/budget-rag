@@ -42,7 +42,7 @@ def is_statistics_question(question: str) -> bool:
          or _NATIONAL_SUBJECT.search(question.strip()))
         and re.search(_BASE, question, re.I)
         and re.search(_VISITS, question, re.I)
-        and re.search(r"хэд|тоо|өөрчлөгд|өөрчлөлт|статистик|оноор|өссөн|буурсан|нэмэгдсэн", question, re.I)
+        and re.search(r"\bхэд|тоо|өөрчлөгд|өөрчлөлт|статистик|оноор|өссөн|буурсан|нэмэгдсэн", question, re.I)
         and not re.search(_OPENED, question, re.I)
     )
 
@@ -154,7 +154,7 @@ def is_oirad_impact_question(question: str) -> bool:
         re.search(r"ойрад", question, re.I)
         and re.search(r"театр", question, re.I)
         and re.search(r"шинэ\s+байр|шинэ\s+барилга|ашиглалтад|нээснээс|нээгд", question, re.I)
-        and re.search(r"хэд|хэр\s+хэмжээ|үр\s+нөлөө|өөрчлөгд|өссөн|нэмэгд", question, re.I)
+        and re.search(r"\bхэд|хэр\s+хэмжээ|үр\s+нөлөө|өөрчлөгд|өссөн|нэмэгд", question, re.I)
     )
 
 

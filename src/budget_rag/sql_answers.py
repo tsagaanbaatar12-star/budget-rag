@@ -14,7 +14,7 @@ from .sql_budget import (
 from .sql_common import SqlResult, _YEAR, _match_parties, _readable
 from .sql_coverage import _coverage_answer
 from .sql_execution import OrgExecution, _execution_answer, execution_by_org
-from .sql_investments import local_center_answer, project_answer
+from .sql_investments import investment_by_place_answer, local_center_answer, project_answer
 from .sql_national import _REVENUE_QUESTION, _national_answer
 from .sql_revenue import _revenue_sources_answer, _state_tax_estimate
 from .sql_transactions import NON_SPENDING_LABELS, _NON_SPENDING_QUESTIONS, _transaction_answer, spending_category_limit
@@ -31,6 +31,8 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
     anonymous counts in usage.py; the same tests as the templates themselves)."""
     if dataset in {"coverage", "governor", "revenue_sources", "salary", "calculation", "project_metrics"}:
         return dataset
+    if dataset == "investment_by_place":  # a project-investment template: no new topic in the Supabase check
+        return "project_metrics"
     if dataset == "execution":
         return "budget_execution"
     if dataset in {"budget", "investment"}:
@@ -63,6 +65,8 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
         return local_center_answer(connection, question)
     if dataset == "project_metrics":
         return project_answer(connection, question)
+    if dataset == "investment_by_place":
+        return investment_by_place_answer(connection, question)
     if dataset == "calculation":
         return calculate(question)
     if dataset == "coverage":

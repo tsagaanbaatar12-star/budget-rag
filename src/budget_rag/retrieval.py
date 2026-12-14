@@ -4,7 +4,7 @@ import json
 import logging
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -21,7 +21,10 @@ _WORD = re.compile(r"[0-9A-Za-zА-Яа-яЁёӨөҮү_]+", re.UNICODE)
 # the ministry (evaluation E05, X01). Found by their cover page ("Хамрагдсан байгууллага: Дорнод аймгийн …"),
 # so a new local audit is caught too; a question that names an aimag or a local body gets them as before.
 _LOCAL_AUDIT = re.compile(r"хамрагдсан\s+байгууллага\s*:?\s*[^\n]{0,40}аймгийн", re.IGNORECASE)
-_ASKS_LOCAL = re.compile(r"аймаг|аймг|орон\s+нутг|сумын|дүүрг|дорнод|сүхбаатар", re.IGNORECASE)
+# "орон нутгийн төсөв / хөгжил / бодлого" is a level of government, not a local body (owner's test questions,
+# 2026-12-14: two Sukhbaatar audit pages answered a question about linking investment with local development).
+_ASKS_LOCAL = re.compile(r"аймаг|аймг|орон\s+нутг(?!\w*\s+(?:төс|хөгж|бодлог))|сумын|дүүрг|дорнод|сүхбаатар",
+                         re.IGNORECASE)
 LOCAL_PENALTY = 0.05
 LEXICAL_WEIGHT = 0.18  # the rest (0.82) is the meaning-based (dense) score
 
@@ -205,8 +208,58 @@ def rank(
             )
         )
     scored.sort(key=lambda item: item.score, reverse=True)
-    found = [item for item in scored[:top_k] if item.score >= min_score]
-    return _with_section_neighbour(found, scored[top_k:])
+    found, rest = _distinct(scored, top_k)
+    found = [item for item in found if item.score >= min_score]
+    pool = found + rest
+    found = _with_section_neighbour(found, rest)
+    if analysis:  # after the neighbour, which would otherwise push a provision out again
+        found = _with_provisions(found, [item for item in pool if item not in found], top_k, min_score)
+    return found
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _distinct(scored: list[RetrievedChunk], top_k: int) -> tuple[list[RetrievedChunk], list[RetrievedChunk]]:
+    """The best `top_k` chunks without repeats: a law's provision is stored whole and in its sub-points
+    (41.1 and 41.1.1, 41.1.2 …), and a chunk whose text is inside a chosen one adds nothing. Four of the five
+    results for an owner's heritage question were 41.1 and its parts (2026-12-14). The longer text stays."""
+    found: list[RetrievedChunk] = []
+    for index, item in enumerate(scored):
+        if len(found) == top_k:
+            return found, scored[index:]
+        text = _flat(item.body)
+        inside = next((i for i, chosen in enumerate(found) if text and (text in _flat(chosen.body)
+                       or _flat(chosen.body) in text)), None)
+        if inside is None:
+            found.append(item)
+        elif len(text) > len(_flat(found[inside].body)):  # keep the place (and score) of the better match
+            found[inside] = replace(item, score=found[inside].score)
+    return found, []
+
+
+LEGAL_SLOTS = 2  # a policy question gets at least this many law or programme provisions
+
+
+def _with_provisions(found: list[RetrievedChunk], rest: list[RetrievedChunk], top_k: int,
+                     min_score: float) -> list[RetrievedChunk]:
+    """A policy question ("…хэрхэн зохицуулах нь зүйтэй вэ?", "…ямар давуу талтай вэ?") is answered from what the
+    laws and the government's programmes say; audits' lists of laws and methods outranked them (owner's test
+    questions, 2026-12-14). The best provisions not yet found replace the weakest other results."""
+    have = sum(item.chunk_id.startswith("LEGAL-") for item in found)
+    texts = [_flat(item.body) for item in found]
+    extra = [item for item in rest if item.chunk_id.startswith("LEGAL-") and item.score >= min_score
+             and not any(_flat(item.body) in text or text in _flat(item.body) for text in texts)]
+    extra = extra[: max(0, LEGAL_SLOTS - have)]
+    if not extra:
+        return found
+    others = [item for item in found if not item.chunk_id.startswith("LEGAL-")]
+    surplus = max(0, len(found) + len(extra) - top_k)
+    dropped = others[len(others) - surplus:] if surplus else []
+    chosen = [item for item in found if item not in dropped] + extra
+    chosen.sort(key=lambda item: item.score, reverse=True)
+    return chosen
 
 
 def _section(chunk: RetrievedChunk) -> tuple[str, str] | None:

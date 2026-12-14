@@ -68,6 +68,8 @@ get approval before architectural changes.
 | Budget law 2023 and predecessors (2026-12-11) | The 2023 law (legalinfo lawId 16532001935011, amended 2023-06-16, no "Анхны эх" tab) is parsed like the others. The ministry did not exist then: `sql_answers.PREDECESSORS[2023]` = "Соёлын сайд" (316,989.9M) and the Olympic/sport committee's minister (111,870.6M), shown **apart, never added**; tourism (with the environment minister, 155.8bn) and youth are mixed into other portfolios and left out. "анх" now needs a word start (`\bанх`): "санхүүжилт" used to pick the first-enacted law | Owner: answers within the years we study (2023–2026) |
 | Salaries (2026-12-12) | "Яам ажилчдынхаа цалинд хэдэн төгрөг зарцуулдаг вэ?" (`routing.is_salary_question`, before the execution and payment routes) → `salary.py` over form 1590, no LLM: the ministry's central office by year with the portfolio's total beside it, one named organization, or all of them with the 5 largest. Per treasury account the organization's own line "Цалин хөлс болон нэмэгдэл урамшил" (identical repeated lines once, different programme blocks added); without it, its 2101xx parts. A line that differs from its parts is used and named; a negative one is left out and named; "spent 0" of an approved budget is said as it is. Employer social insurance (2102xx) is not included. A person's, position's or average salary → "санд алга" (`is_individual_salary_question`): the form has organizations' totals only. Gemini intent and count topic `salary` (added to the Supabase check). **Guard**: a Gemini reading that lost a subject word (`interpretation._SUBJECTS`: цалин, томилолт, түрээс …, "анх" = the first-enacted law) or turned one person's salary into a total is not used (`keeps_subject`, in both places of `answer._read_and_answer`) | Owner's screenshot: "Yam maani ajilchidiinhaa tsalind heden tugrug zartsuuldag we" got the ministry's whole budget (457.5bn), re-read by Gemini as "Яамны нийт төсөв", and the Cyrillic "цалинд … зарцуулсан" got 19.0bn of form 1116 payments, which have no salaries by law. Central office: 2,517.3 / 3,247.5 / 4,466.8M in 2023–2025, 4,757.2M to 2026-11; portfolio 52.2 / 68.1 / 84.9bn (79 / 81 / 81 orgs), 65.7bn (68 orgs) to 2026-11. Eval 2026-12-12 without Gemini: main 20/20 (X01 fixed), hard 9/16 |
 | Which sectors get the money (2026-12-12) | "Монгол улс ямар салбарт хамгийн их мөнгө хуваарилж байна вэ?", "Аль яам хамгийн их төсөвтэй вэ?" (`routing.is_spending_by_sector_question`: which sector / ministry, or the state + "юунд / хуваарил", with a money word; not our ministry's own sectors, taxes or salaries) → the state budget (article 6.1) although "улсын төсөв" is never said; also "ямар салбар … мөнгө авсан" (was the payment ranking). The short answer starts with the 5 largest (or smallest) governors and their share, then says that the law gives money to governors, not sectors, that it is a plan, and the Finance Minister's interest payments; totals and our ministry follow. "аль яам", "ямар яам" are not our ministry (`_MINISTRY`). "хувиарл…" (a common misspelling) = "хуваарил…". Gemini's `national_budget` intent takes `rank` | Owner's screenshot: "Mongol uls ymar ymar salbart hamgiin ih mungu huwiarlaj baina we?" got "санд алга" although the law's table was there: the router needed the words "улсын төсөв". Evals unchanged: main 20/20 without Gemini, hard 16/16 with it |
+| Policy questions (2026-12-14) | The owner's 5 culture-investment questions ("…хэрхэн зохицуулах нь зүйтэй вэ?", "…ямар эрсдэл үүсэх вэ?", "…ямар давуу талтай вэ?", `eval/policy_questions.csv`) ask for judgement, not figures. (1) "хэд" counts only at a word's start (`\bхэд`): "үргэлжлэхэд", "хэрэгжүүлэхэд" end in -хэд and sent a question to the project table; (2) judgement words (давуу тал, эрсдэл үүсэх, хүчин зүйл, хэрхэн тодорхойлох / зохицуулах, уялдуулах) are policy questions (`routing._ANALYSIS`); (3) search results skip a chunk whose text is inside another found one (`retrieval._distinct`: 41.1 and its 41.1.1–41.1.3), a policy question gets at least 2 law or programme provisions (`LEGAL_SLOTS`), "орон нутгийн төсөв / хөгжил / бодлого" no longer lifts the aimag-audit penalty; (4) the model answers the part the excerpts cover and names the rest "… санд алга" instead of refusing the whole question (`evidence_prompt`); (5) "хот, хөдөө", "тэгш хүртээмж", "аймгаар" + investment → `sql_investments.investment_by_place_answer`: each annex (2026 amendment, 2027 bill) apart, Ulaanbaatar / aimags / national projects with shares, "a plan, not spending" and "population is not in the database"; a prepared policy text, when one matches, explains the table (counted as topic `project_metrics`, no Supabase change) | Live app 2026-12-14: 1 of 5 answered, the rest "санд алга" although laws (Соёлын тухай хууль 32.1–32.3, the government programme 3.3.6.15 on culture + tourism) and the investment annex by aimag were in the index. Without Gemini on the e5 index: 2/5 → 5/5 (route + gold provision in the top 5), main 20/20 and hard 8/16 unchanged, 255 known questions: only the intended 7 routes changed. With Gemini (gemini index, 2026-12-14): policy 3/5 → 5/5 after (6) below, main 20/20, hard 15/16 (H16 "Шинэ нисэх онгоцны буудал" now finds airport rows of the investment annex and lists them instead of "санд алга": the annex added before this change, not this change). (6) When Gemini refuses a policy question whose search found law provisions, the answer says "санд алга" and names those provisions as sources (`answer._rag_layers`): Gemini refused P03 once although it answered it in part a minute earlier. Population added the same day (owner): see the next row |
+| Population by aimag (2026-12-14) | NSO table DT_NSO_0300_004V1 (`population.py`, `collect-population` → `population`, schema 17, additive from 16): the country, 21 aimags and Ulaanbaatar, all / urban / rural, 2023–2025 (the NSO updated it 2025-04-13). The place answer adds "нэг хүнд" for Ulaanbaatar and for the aimags together (all 21, also those without a project), each aimag per person in the details, the aimags with no project, and the urban / rural shares; the newest population year is used for both annexes and named. National projects are not split by place | Owner asked for it after the policy questions. 2026 amendment annex, culture: Ulaanbaatar 16,610 ₮ per person, the aimags 35,124 ₮, 5 aimags without a project; 2025: 71.2% urban. One year of building money is not a measure of fair access: the answer says so |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 
 ## Layout
@@ -86,6 +88,8 @@ src/budget_rag/
   budget_law.py   state budget law page (legalinfo) → national figures per version, with checks
   national_revenue.py  NSO tables DT_NSO_0800_002V1 (consolidated budget revenue by type, monthly) and 004V1
                   (local budgets' revenue by type, yearly → `local_revenue`) (`collect-revenue`)
+  population.py   NSO table DT_NSO_0300_004V1: population by aimag / capital, urban / rural (`collect-population`
+                  → `population`); aimags + capital = country and urban + rural = all are checked when parsing
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
   anomaly.py      unusual-transaction ML: excluded_rows (biased rows), features, Isolation Forest + LOF,
                   injection recall, reasons
@@ -104,7 +108,7 @@ src/budget_rag/
                   local SQLite + optional Supabase (`deploy/supabase_question_counts.sql`)
   question_types.py  the kind of a question for the counts: template (topic), missing calculation (need), year
   webapp.py       Streamlit UI (Chat, Overview, Review); entry point streamlit_app.py at the repo root
-  cli.py          `collect`, `collect-execution`, `collect-revenue`, `llm-check`, `ingest`, `ask`, `chat`, `anomalies`,
+  cli.py          `collect`, `collect-execution`, `collect-revenue`, `collect-population`, `llm-check`, `ingest`, `ask`, `chat`, `anomalies`,
                   `completeness`, `eval`, `publish-index`, `usage`
 tests/            pytest; tests must not depend on data/ (not in git)
 deploy/budget_rag.sqlite3  public index copy for the web app (`publish-index`; in git)
@@ -113,7 +117,8 @@ docs/ml_anomaly.md  ML method, results, manual top-10 review (Mongolian)
 docs/data_collection.md  how Shilendans data is fetched, cleaned, validated; register conflicts
 eval/             questions.csv (20 evaluation questions, owner to review), hard_questions.csv (16 colloquial /
                   Latin / misleading phrasings for the Gemini re-reading), retrieval_questions.csv (29 search-only
-                  questions with a gold chunk, for the embedding comparison) + results/ (one CSV per run)
+                  questions with a gold chunk, for the embedding comparison), policy_questions.csv (the owner's 5
+                  judgement questions on culture investment, gold provisions) + results/ (one CSV per run)
 data/glossary/glossary.csv     owner's plain-language glossary (versioned); exact lookup + embedded for RAG
 data/Soyolyn_yam_2026_tosov/   raw + processed data (gitignored); see its README and
                                research_dataset_v2/metadata/coverage_gaps.md
@@ -134,12 +139,14 @@ PYTHONPATH=src python -m budget_rag ask "..."
 PYTHONPATH=src python -m budget_rag anomalies [--top 10] [--evaluate [--with-ceiling]]
 PYTHONPATH=src python -m budget_rag eval [--llm] [--label baseline]   # 20-question evaluation
 PYTHONPATH=src python -m budget_rag eval --questions eval/hard_questions.csv [--llm --pause 8]   # 16 hard phrasings
+PYTHONPATH=src python -m budget_rag eval --questions eval/policy_questions.csv [--llm --pause 8]   # 5 policy questions
 PYTHONPATH=src python -m budget_rag eval --retrieval [--index …]   # search alone: Hit@1, Hit@5, MRR (37 questions)
 EMBEDDING_PROVIDER=gemini EMBEDDING_MODEL=gemini-embedding-001 PYTHONPATH=src python -m budget_rag reembed --index data/index/budget_rag_gemini-embedding-001.sqlite3   # resumable, on a copy of the index
 PYTHONPATH=src python -m budget_rag collect-execution   # form 1590, newest report per org-year
 PYTHONPATH=src python -m budget_rag completeness [--year 2025] [--top 15]
 PYTHONPATH=src python -m budget_rag llm-check           # needs .env: LLM_PROVIDER=gemini, GEMINI_API_KEY
 PYTHONPATH=src python -m budget_rag collect-revenue     # NSO revenue by type: consolidated + local (4 requests), then ingest
+PYTHONPATH=src python -m budget_rag collect-population  # NSO population by aimag, urban/rural (2 requests), then ingest
 PYTHONPATH=src python -m budget_rag publish-index       # after ingest: refresh deploy/ for the web app, then commit + push
 streamlit run streamlit_app.py --server.address localhost   # web app on http://localhost:8501
 PYTHONPATH=src python -m budget_rag usage               # question counts per day (also ?usage=1 in the app)
@@ -253,6 +260,9 @@ python -m pytest
   amount is not in balanced revenue. Answers name these gaps. Social insurance contributions count as tax
   revenue in this table but go to the social insurance fund. Other downloads in that folder (MoF bill
   note 2026-08, fiscal council opinions, a 2025-05 MoF report) are reference only, not parsed.
+- Population (NSO DT_NSO_0300_004V1): the table's "2025" was updated 2025-04-13, so it may be an estimate made
+  early in the year rather than a year-end count; answers say "ҮСХ-ны 2025 оны хүн ам" as labelled. Per-person
+  figures divide a plan (an investment annex) by that population; they are not spending per person.
 - Procurement ceilings (verified 2026-12-09, Government resolution No. 02 of 2024-01-03, under
   procurement law art. 10.12; unit million MNT): direct purchase ≤ 20 for goods/works/services;
   comparison ≤ 100 goods, 150 works, 100 services. They apply to a purchase's budgeted cost, not to

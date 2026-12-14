@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,7 +30,21 @@ TRANSACTIONS_PATH = next((path for path in _TRANSACTION_FILES if path.is_file())
 def _load_dotenv() -> None:
     """Load simple KEY=value entries without requiring a dotenv dependency."""
     env_file = PROJECT_ROOT / ".env"
-    if not env_file.exists():
+    if not env_file.is_file() and (PROJECT_ROOT / ".git").is_file():
+        # Linked worktrees can use the main checkout's ignored .env.
+        try:
+            git_dir = subprocess.run(
+                ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            return
+        common_dir = Path(os.fsdecode(git_dir.stdout.rstrip(b"\r\n")))
+        if common_dir.name == ".git":
+            env_file = common_dir.parent / ".env"
+    if not env_file.is_file():
         return
     for raw_line in env_file.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()

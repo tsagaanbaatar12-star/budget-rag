@@ -9,7 +9,7 @@ from .culture_statistics import is_oirad_impact_question, is_statistics_question
 from .calculator import is_calculation
 from .policy_analysis import direct_answer as direct_policy_answer
 from .sql_budget import is_budget_version_comparison
-from .sql_investments import is_local_center_question
+from .sql_investments import is_investment_by_place_question, is_local_center_question
 from .sql_transactions import spending_category_limit
 
 
@@ -20,7 +20,7 @@ _AGGREGATION = re.compile(
     re.IGNORECASE,
 )
 _NUMBER_REQUEST = re.compile(
-    r"хэд|(?<!үр )\bдүн|төгрөг|сая|хувь|\bтоо(?:г|ны|гоор)?\b|эрэмб|нийт|дундаж|дунджаар|average|sum|total|rank|\b20\d{2}\b",
+    r"\bхэд|(?<!үр )\bдүн|төгрөг|сая|хувь|\bтоо(?:г|ны|гоор)?\b|эрэмб|нийт|дундаж|дунджаар|average|sum|total|rank|\b20\d{2}\b",
     re.IGNORECASE,
 )
 _EXPLANATION = re.compile(
@@ -103,7 +103,7 @@ _OTHER_BODY = re.compile(r"яам|сайд|газар|хороо|агентла�
 def is_governor_question(question: str) -> bool:
     if not (_GOVERNOR.search(question) and _WHO.search(question)):
         return False
-    if _EXPLANATION.search(question) or re.search(r"хамгийн|хэд", question, re.IGNORECASE):
+    if _EXPLANATION.search(question) or re.search(r"хамгийн|\bхэд", question, re.IGNORECASE):
         return False
     return mentions_ministry(question) or not _OTHER_BODY.search(question)
 
@@ -198,13 +198,16 @@ _ANALYSIS = re.compile(
     r"ач\s+холбогдол|ямар\s+(?:ашиг|ач|зард|үр\s+дүн|асууд|арга|шалгуур|харьцаа|механизм)"
     r"|(?:ямар|аль)\s+үзүүлэлт|юуг\s+(?:шалгах|илэрхийл)|хамгийн\s+чухал|оновчтой"
     r"|зүйтэй|аргачлал|механизм|гол\s+зорилго|яагаад.+хангалтгүй|нэн\s+түрүүнд"
-    r"|юунд\s+зарцуулагддаг",
+    r"|юунд\s+зарцуулагддаг"
+    # Judgement, forecast or benefit (owner's test questions, 2026-12-14): the sources answer part of it at most.
+    r"|давуу\s+тал|сул\s+тал|ямар\s+эрсдэл|эрсдэл\s+үүс|хүчин\s+зүйл"
+    r"|хэрхэн\s+(?:тодорхойл|зохицуул|үнэл|хэмж)|уялдуул|тогтвортой\s+(?:үргэлж|ажилл)",
     re.IGNORECASE,
 )
 _IMPACT = re.compile(r"хүртээмж|үйлчилгээ\s+авах\s+боломж", re.IGNORECASE)
 _PROJECT_FIGURE = re.compile(
     r"хэдэн\s+(?:хөрөнгө\s+оруулалтын\s+)?төсөл|төсл\w*.*хэдэн\s+хув|хэдэн\s+хув\w*.*төсө?л"
-    r"|(?:барилг|төслийн\s+өртөг).*(?:санхүүжилт|хэд|төгрөг)"
+    r"|(?:барилг|төслийн\s+өртөг).*(?:санхүүжилт|\bхэд|төгрөг)"
     r"|(?:соёл|спорт|аялал\s+жуулчлал)ын\s+салбарын\s+(?:20\d{2}\s+оны\s+)?"
     r"(?:(?:анх\s+баталсан|батлагдсан|тодотголын|тодотгосон|төсвийн\s+төслийн)\s+)?"
     r"(?:нийт\s+)?хөрөнгө\s+оруулалт"
@@ -232,9 +235,12 @@ def route_question(question: str) -> Route:
         return Route("sql", "budget", "Анх баталсан болон тодотгосон хуулийн дүнг харьцуулна.")
     if spending_category_limit(question) is not None:
         return Route("sql", "transactions", "Шилэн дансны гүйлгээг зардлын ангиллаар эрэмбэлнэ.")
+    if is_investment_by_place_question(question):
+        return Route("mixed", "investment_by_place", "Хөрөнгө оруулалтын хавсралтыг Улаанбаатар, аймгаар задалж, "
+                     "холбогдох хуулийг баримтаас хайна.", analysis=True)
     if _ANALYSIS.search(question) and not re.search(r"\bхэд(?:эн|ийг|ээр)?\b", question, re.I):
         return Route("rag", reason="Асуултын тайлбар, үндэслэлийг баримтаас хайна.", analysis=True)
-    if _IMPACT.search(question) and re.search(r"хэр\s+хэмжээ|хэд|хувиар", question, re.I):
+    if _IMPACT.search(question) and re.search(r"хэр\s+хэмжээ|\bхэд|хувиар", question, re.I):
         return Route("unsupported_sql", "impact", "Үйлчилгээний өмнөх ба дараах хэмжилт шаардлагатай.")
     if is_statistics_question(question):
         return Route("sql", "culture_statistics", "Соёлын салбарын жилийн статистикийг харуулна.")

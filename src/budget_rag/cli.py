@@ -60,6 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     execution.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     sub.add_parser("collect-revenue",
                    help="ҮСХ-ноос нэгдсэн болон орон нутгийн төсвийн орлогыг төрлөөр татах (4 хүсэлт)")
+    sub.add_parser("collect-population", help="ҮСХ-ноос аймаг, нийслэлийн хүн амыг хот/хөдөөгөөр татах (2 хүсэлт)")
     sub.add_parser("llm-check", help="LLM API (Gemini) холболтыг нэг богино асуултаар шалгах")
     counts = sub.add_parser("usage", help="вэб апп-д ирсэн асуултын тоо, өдрөөр (асуултын текст хадгалдаггүй)")
     counts.add_argument("--days", type=int, default=30)
@@ -334,6 +335,13 @@ def main(argv: list[str] | None = None) -> int:
             local = collect_local()
             years = sorted({row.year for row in parse_local(local)})
             print(f"{local}: орон нутгийн төсөв {years[0]}..{years[-1]} (жилээр). Дараа нь `ingest`.")
+            return 0
+        if args.command == "collect-population":
+            from .population import collect as collect_population, parse as parse_population
+
+            path = collect_population()
+            years = sorted({row.year for row in parse_population(path)})
+            print(f"{path}: хүн ам {years[0]}..{years[-1]} (аймаг, нийслэл, хот/хөдөө). Дараа нь `ingest`.")
             return 0
         if args.command == "ingest":
             outcomes = ingest_all(args.index, settings, limit=args.limit)

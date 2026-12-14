@@ -175,8 +175,15 @@ def _rag_layers(
             prompt = evidence_prompt(question, numbered, analysis=analysis)
             written = generate(settings, prompt).strip()
             if written.startswith(NO_INFO):  # the excerpts do not answer it: no sources to check (X01)
-                return Answer(NO_INFO + ".", "**Хайлтаар олдсон хамгийн ойр хэсгүүд** (асуултад хариулаагүй)\n\n"
-                              + "\n\n".join(excerpts), written_by=settings.llm_model,
+                found = "**Хайлтаар олдсон хамгийн ойр хэсгүүд** (асуултад хариулаагүй)\n\n" + "\n\n".join(excerpts)
+                laws = [i for i, chunk in enumerate(chunks, 1) if chunk.chunk_id.startswith("LEGAL-")]
+                if analysis and laws:
+                    # A policy question: the model sometimes refuses what it answered in part a minute earlier
+                    # (owner's test questions, 2026-12-14). The provisions found are named, not explained.
+                    return Answer(NO_INFO + ". Асуултад шууд хариулаагүй ч дараах хуулийн заалтууд холбогдоно.",
+                                  found, tuple(_source_label(chunks[i - 1], i) for i in laws),
+                                  written_by=settings.llm_model, evidence=tuple(chunk.chunk_id for chunk in chunks))
+                return Answer(NO_INFO + ".", found, written_by=settings.llm_model,
                               evidence=tuple(chunk.chunk_id for chunk in chunks))
             if analysis:
                 citations = {int(i) for i in re.findall(r"\[E(\d+)\]", written)}
@@ -361,7 +368,11 @@ def _answer_with_data(
                 text += "\n\n**Санал**\n\n" + answer.advice
             sources = tuple(_source_label(chunk, i) for i, chunk in enumerate(evidence, 1))
             excerpts = "\n\n".join(f"[E{i}] {chunk.body}" for i, chunk in enumerate(evidence, 1))
-            return Answer(text, excerpts, sources, evidence=tuple(chunk.chunk_id for chunk in evidence)), route
+            prepared = Answer(text, excerpts, sources, evidence=tuple(chunk.chunk_id for chunk in evidence))
+            if sql_result is None:
+                return prepared, route
+            # a table answer keeps its table (investment_by_place); the prepared text explains it
+            return _join(_sql_layers(sql_result), replace(prepared, short="**Баримтын тайлбар**\n\n" + text)), route
         if route.dataset == "policy_analysis":
             return Answer(NO_INFO), route
 

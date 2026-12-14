@@ -110,7 +110,7 @@ def is_calculation(question: str) -> bool:
         return True
     if re.search(r"\bут\s*\d|(?:19|20)\d\d[-./]\d{1,2}[-./]\d", text):
         return False
-    if not re.search(r"хэд|зөрүү|дундаж|дунджаар|бодож|тооцоол|олно уу", text):
+    if not re.search(r"\bхэд|зөрүү|дундаж|дунджаар|бодож|тооцоол|олно уу", text):
         return False
     return len(_operands(text)) >= 2
 

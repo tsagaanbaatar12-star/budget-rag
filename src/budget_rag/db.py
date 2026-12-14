@@ -132,6 +132,15 @@ CREATE TABLE IF NOT EXISTS local_revenue (  -- орон нутгийн төсв�
     source_url TEXT NOT NULL,
     PRIMARY KEY (year, code)
 );
+CREATE TABLE IF NOT EXISTS population (  -- хүн амын тоо аймаг, нийслэл, хот/хөдөөгөөр, ҮСХ (population.py)
+    year INTEGER NOT NULL,
+    place TEXT NOT NULL,                   -- "Улсын дүн", "Улаанбаатар" or an aimag
+    area TEXT NOT NULL CHECK(area IN ('all', 'urban', 'rural')),
+    people INTEGER NOT NULL CHECK(people >= 0),
+    updated TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    PRIMARY KEY (year, place, area)
+);
 CREATE TABLE IF NOT EXISTS investments (
     id INTEGER PRIMARY KEY,
     csv_row INTEGER NOT NULL,
@@ -171,9 +180,9 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 16
-# v13 lacks local_revenue. v13 and v14 have the 2026 sample. Upgrade both without re-embedding.
-ADDITIVE_SINCE = {13, 14, 15}
+SCHEMA_VERSION = 17
+# v13 lacks local_revenue. v13 and v14 have the 2026 sample. v16 lacks population. Upgrade without re-embedding.
+ADDITIVE_SINCE = {13, 14, 15, 16}
 
 
 def publish_index(source: Path, target: Path) -> dict[str, int]:

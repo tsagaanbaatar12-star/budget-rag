@@ -15,7 +15,7 @@ from .config import DATA_ROOT, GLOSSARY_PATH, TRANSACTIONS_PATH, Settings
 from .db import connect
 from .embeddings import create_embedder
 from .glossary import load_glossary
-from . import budget_law, culture_statistics, investment_annex, legal_corpus, national_revenue, recipients
+from . import budget_law, culture_statistics, investment_annex, legal_corpus, national_revenue, population, recipients
 from .recipients import base_key, canonical_recipient, loose_key, name_key
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .months import shift_month
@@ -800,6 +800,21 @@ def _load_local_revenue(connection: sqlite3.Connection) -> tuple[int, bool]:
     return len(rows), True
 
 
+def _load_population(connection: sqlite3.Connection) -> tuple[int, bool]:
+    """Population by aimag from the saved NSO table (collect-population); nothing when never collected."""
+    path = population.SAVED_FILE
+    digest = _sha256(path) if path.is_file() else "missing"
+    if not _needs_sync(connection, "population", digest):
+        return connection.execute("SELECT COUNT(*) FROM population").fetchone()[0], False
+    rows = [(r.year, r.place, r.area, r.people, r.updated, population.PAGE_URL)
+            for r in (population.parse(path) if path.is_file() else [])]
+    connection.execute("DELETE FROM population")
+    connection.executemany(
+        "INSERT INTO population(year, place, area, people, updated, source_url) VALUES (?, ?, ?, ?, ?, ?)", rows)
+    _mark_sync(connection, "population", digest)
+    return len(rows), True
+
+
 def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -> dict[str, tuple[int, bool]]:
     if limit is not None and limit < 1:
         raise ValueError("--limit 1 буюу түүнээс их бүхэл тоо байна.")
@@ -816,6 +831,7 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
                 "national_budget": _load_national_budget(connection),
                 "national_revenue": _load_national_revenue(connection),
                 "local_revenue": _load_local_revenue(connection),
+                "population": _load_population(connection),
                 "transactions": _load_transactions(connection),
                 "budget_execution": _load_execution(connection),
                 "investments": _load_investments(connection),

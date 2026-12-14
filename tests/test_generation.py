@@ -115,3 +115,15 @@ def test_llm_check_passes_with_a_cited_reply(monkeypatch, capsys):
     assert cli._llm_check(GEMINI) == 0
     out = capsys.readouterr().out
     assert "OK: LLM холбогдсон" in out and "Анхаар" not in out
+
+
+def test_a_refused_policy_question_names_the_provisions_found(monkeypatch):
+    monkeypatch.setattr(answer, "generate", lambda settings, prompt: "Энэ талаарх мэдээлэл одоогийн санд алга.")
+    law = RetrievedChunk("LEGAL-heritage:1", "41.1.Улсын төсөв.", {"document_title": "Соёлын өвийг хамгаалах тухай хууль",
+                                                               "page_or_section": "41.1"}, 0.8)
+    layers = answer._rag_layers("Өвийн хөрөнгө оруулалт хангалтгүй бол ямар эрсдэл үүсэх вэ?", [CHUNK, law], GEMINI,
+                                verbose=False, analysis=True)
+    assert layers.short.startswith("Энэ талаарх мэдээлэл одоогийн санд алга. Асуултад шууд хариулаагүй ч")
+    assert len(layers.sources) == 1 and layers.sources[0].startswith("[E2] Соёлын өвийг хамгаалах тухай хууль")
+    # not a policy question, or no provision found: rule 3 alone, as before
+    assert answer._rag_layers("асуулт", [CHUNK, law], GEMINI, verbose=False).sources == ()

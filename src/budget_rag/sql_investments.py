@@ -7,6 +7,7 @@ import sqlite3
 from decimal import Decimal
 
 from .investment_annex import AMENDMENT_STATUS, STATUS
+from .population import CAPITAL, COUNTRY
 from .sql_common import SqlResult, _YEAR, _format_mnt, _readable
 
 _MISSING = SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", ())
@@ -177,3 +178,110 @@ def project_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
         detail = f"{len(projects)} төслийн {year} онд санхүүжих дүнг нэмбэл {_format_mnt(total)}."
         selected = projects
     return SqlResult("\n".join([detail, *map(_detail, selected)]), _source(projects), summary=short)
+
+
+# "Хөрөнгө оруулалт хот, хөдөөгийн иргэдэд тэгш хүрч байна уу?": how the annex splits the sector's investment
+# between Ulaanbaatar, the aimags and national projects (owner, 2026-12-14). A plan, not spending, and no
+# population: the answer says that fairness cannot be judged from these figures alone.
+_BY_PLACE = re.compile(
+    r"хот\w*[\s,]+(?:болон\s+|ба\s+)?хөдөө|хөдөө\w*[\s,]+(?:болон\s+|ба\s+)?хот|нийслэл\w*\s+(?:болон|ба)\s+(?:орон\s+нутаг|айма?г)"
+    r"|(?:айма?г|орон\s+нутаг)\w*\s+(?:болон|ба)\s+(?:нийслэл|улаанбаатар)|тэгш\s+хүртээмж|аймаг\s+(?:аймгаар|бүрээр)"
+    r"|аймгаар|бүс\s+нутгаар|газар\s+зүйн",
+    re.IGNORECASE,
+)
+_INVESTMENT_WORD = re.compile(r"хөрөнгө\s+оруулалт|барилг|төсөл\w*\s+хуваарил", re.IGNORECASE)
+_SECTORS = (("Соёл", r"соёл"), ("Спорт", r"спорт"), ("Аялал жуулчлал", r"аялал\s+жуулчлал"))
+_NATIONAL_PLACES = {"улсын хэмжээнд", "хангайн бүс", ""}
+
+
+def is_investment_by_place_question(question: str) -> bool:
+    return bool(_BY_PLACE.search(question) and _INVESTMENT_WORD.search(question))
+
+
+def _population(connection: sqlite3.Connection) -> tuple[int | None, dict[tuple[str, str], int], str]:
+    """The newest year of the NSO population table: {(place, area): people} and its source; empty when the
+    table was never collected (population.py)."""
+    year = connection.execute("SELECT MAX(year) FROM population").fetchone()[0]
+    if year is None:
+        return None, {}, ""
+    rows = connection.execute("SELECT place, area, people, source_url FROM population WHERE year = ?", (year,)).fetchall()
+    return year, {(row["place"], row["area"]): row["people"] for row in rows}, rows[0]["source_url"]
+
+
+def _per_person(amount_100th_mnt: int, people: int) -> str:
+    return f"{Decimal(amount_100th_mnt) / 100 / people:,.0f} төгрөг"
+
+
+def investment_by_place_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """The investment annexes split by place: Ulaanbaatar, the aimags, national or regional projects, and per
+    person with the NSO's population (owner, 2026-12-14). Each annex (the 2026 amendment, the 2027 bill) is shown
+    on its own, never added to the other."""
+    sectors = [name for name, pattern in _SECTORS if re.search(pattern, question, re.I)]
+    years = {int(year) for year in _YEAR.findall(question)}
+    rows = connection.execute(
+        "SELECT * FROM investments WHERE record_type = 'project' AND source_page IS NOT NULL "
+        "AND budget_status IN (?, ?) ORDER BY fiscal_year, csv_row", (AMENDMENT_STATUS, STATUS)).fetchall()
+    rows = [row for row in rows if (not sectors or row["sector"] in sectors) and (not years or row["fiscal_year"] in years)]
+    if not rows:
+        return _MISSING
+    what = " ба ".join(name.lower() for name in sectors) + "ын салбарын" if sectors else "яамны багцын"
+    people_year, people, people_url = _population(connection)
+    aimags = {place for place, area in people if area == "all" and place not in {COUNTRY, CAPITAL}}
+    aimag_people = sum(people[(place, "all")] for place in aimags)
+    short, lines, sources = [], [], []
+    for (year, status) in dict.fromkeys((row["fiscal_year"], row["budget_status"]) for row in rows):
+        annex = [row for row in rows if (row["fiscal_year"], row["budget_status"]) == (year, status)]
+        total = sum(row["annual_funding_100th_mnt"] for row in annex)
+        groups = {"Улаанбаатар": [], "Аймгууд": [], "Улсын хэмжээний, бүсийн": []}
+        for row in annex:
+            place = row["province_or_city"].strip()
+            key = ("Улаанбаатар" if place.casefold() == "улаанбаатар"
+                   else "Улсын хэмжээний, бүсийн" if place.casefold() in _NATIONAL_PLACES else "Аймгууд")
+            groups[key].append(row)
+        label = f"{year} оны {status}"
+        parts = []
+        for name, members in groups.items():
+            if not members:
+                continue
+            amount = sum(row["annual_funding_100th_mnt"] for row in members)
+            share = Decimal(amount) * 100 / total if total else Decimal(0)
+            where = (f", {len({row['province_or_city'].strip() for row in members})} аймагт"
+                     if name == "Аймгууд" else "")
+            head = people.get((CAPITAL, "all")) if name == "Улаанбаатар" else aimag_people if name == "Аймгууд" else 0
+            each = f", нэг хүнд {_per_person(amount, head)}" if head else ""
+            parts.append(f"{name}: {len(members)} төсөл{where}, {_readable(amount)} ({share:.1f}%){each}")
+        short.append(f"**{label}**, {what} хөрөнгө оруулалт {_readable(total)}.\n"
+                     + "\n".join(f"- {part}" for part in parts))
+        by_place: dict[str, int] = {}
+        for row in groups["Улаанбаатар"] + groups["Аймгууд"]:
+            place = row["province_or_city"].strip()
+            by_place[place] = by_place.get(place, 0) + row["annual_funding_100th_mnt"]
+        if people:
+            without = sorted(aimags - set(by_place))
+            ranked = sorted(by_place.items(), key=lambda item: -Decimal(item[1]) / people.get((item[0], "all"), 1))
+            detail = [f"- {place}: {_format_mnt(amount)}, хүн ам {people[(place, 'all')]:,}, нэг хүнд "
+                      f"{_per_person(amount, people[(place, 'all')])}" if (place, "all") in people
+                      else f"- {place}: {_format_mnt(amount)} (хүн амын тоо олдсонгүй)" for place, amount in ranked]
+            if without:
+                detail.append(f"- Төсөлгүй аймаг ({len(without)}): {', '.join(without)}")
+                short[-1] += f"\n- Төсөлгүй аймаг: {len(without)}"
+        else:
+            detail = [f"- {place}: {_format_mnt(amount)}" for place, amount in sorted(by_place.items(), key=lambda i: -i[1])]
+        lines.append(f"**{label}** ({len(annex)} төсөл, нийт {_format_mnt(total)})\n" + "\n".join(detail))
+        sources.extend(_source(annex))
+    note = "Эдгээр нь тухайн жилд олгохоор төлөвлөсөн санхүүжилт, бодит зарцуулалт биш. Аймгийн дүнд аймгийн төв, сумын " \
+           "төслүүд хамт орсон, улсын хэмжээний төслийг аль нэг газарт хуваагаагүй."
+    if people:
+        country, urban, rural = (people.get((COUNTRY, area), 0) for area in ("all", "urban", "rural"))
+        note += (f" Нэг хүнд ногдохыг ҮСХ-ны {people_year} оны хүн амаар бодов (Улаанбаатар {people[(CAPITAL, 'all')]:,}, "
+                 f"{len(aimags)} аймаг {aimag_people:,} хүн)."
+                 + (f" Тэр онд хүн амын {Decimal(urban) * 100 / country:.1f}% нь хотод, {Decimal(rural) * 100 / country:.1f}% нь "
+                    f"хөдөөд амьдарч байв." if country else "")
+                 + " Нэг жилийн барилгын санхүүжилт тэгш хүртээмжийг дангаараа хэмжихгүй: үйлчилгээ хүртэх зай, одоо "
+                   "байгаа барилгын хүчин чадал, олон жилийн хөрөнгө оруулалт хэрэгтэй, тэдгээр санд ороогүй.")
+        sources.append(f"[ҮСХ, хүн амын тоо аймаг, нийслэл, хот/хөдөөгөөр (DT_NSO_0300_004V1), {people_year}]({people_url})")
+    else:
+        note += (" Тэгш хүртээмжтэй эсэхийг дүгнэхэд хүн амын тоо, үйлчилгээ хүртэх зай, одоо байгаа барилгын хүчин "
+                 "чадал хэрэгтэй. Тэдгээр мэдээлэл санд ороогүй.")
+    summary = "\n\n".join(short) + "\n\n" + note
+    return SqlResult("\n\n".join(lines) + "\n\n" + note, tuple(sources), summary=summary)
