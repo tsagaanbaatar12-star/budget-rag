@@ -28,10 +28,11 @@ _LIMIT = (
 _BASE = r"музей|соёлын\s+төв|урлагийн\s+байгууллаг|соёл(?:,?\s+урлагийн|ын)\s+салбар|соёлын\s+үйлчилгээ"
 _VISITS = r"үйлчлүүлэгч|үйлчлүүл|үзэгч"
 _NATIONAL_SUBJECT = re.compile(
-    r"^(?:(?:20\d{2}\s+он(?:д|ы)|нийт)\s+)*(?:соёлын\s+төвүүд|музейн\s+(?:үйлчлүүлэгч|үзэгч))", re.I
+    r"^(?:(?:20\d{2}\s+он(?:д|ы)|нийт)\s+)*(?:соёлын\s+төвүүд|музейн\s+(?:нийт\s+)?(?:үйлчлүүлэгч|үзэгч))", re.I
 )
 _PREVIOUS_YEAR = re.compile(r"өмнөх\s+(?:он|жил)|өнгөрсөн\s+он(?:той|оос)", re.I)
 _ABROAD_INCLUDED = re.compile(r"гадаад\w*.*(?:үзэсгэлэн|нүүдл).*?(?:орсон|багтсан|тооцсон)", re.I)
+_ABROAD_SHARE = re.compile(r"хэд(?:эн)?\s+хув|хувь\s+хэмжээ|хувь\s+эз|эзлэх\s+хувь", re.I)
 _OPENED = r"шинээр\s+баригд|шинэ\s+барилга|ашиглалтад|ашиглалт\s+эхэл|нөлөөл|үр\s+нөлөө"
 
 
@@ -106,6 +107,30 @@ def statistics_answer(connection: sqlite3.Connection, question: str) -> SqlResul
     years = {int(year) for year in _YEAR.findall(question)}
     compare_previous = bool(_PREVIOUS_YEAR.search(question))
     abroad_in_total = bool(_ABROAD_INCLUDED.search(question))
+    if scope == NATIONAL and re.search(r"музей", question, re.I) and _ABROAD_SHARE.search(question) \
+            and re.search(r"гадаад\w*.*нүүдл|нүүдл\w*.*гадаад", question, re.I):
+        totals = _series(connection, NATIONAL, "museum", years)
+        selected = totals if years else totals[-1:]
+        foreign = {row["year"]: row for row in _series(connection, NATIONAL, "museum_abroad",
+                                                     {row["year"] for row in selected})}
+        lines, sources, answered_years = [], [], set()
+        for total in selected:
+            year = total["year"]
+            abroad = foreign.get(year)
+            if not abroad or not 0 <= abroad["visits"] <= total["visits"] or not total["visits"]:
+                continue
+            share = Decimal(abroad["visits"]) * 100 / total["visits"]
+            lines.append(f"{year} онд гадаад дахь нүүдлийн үйлчилгээ **{share:.1f}%** эзэлсэн "
+                         f"({abroad['visits']:,} ÷ {total['visits']:,} × 100).")
+            sources.extend((_source(total), _source(abroad)))
+            answered_years.add(year)
+        missing = years - answered_years
+        if not lines:
+            return MISSING
+        if missing:
+            lines.append(f"{', '.join(map(str, sorted(missing)))} оны хувьд. Энэ талаарх мэдээлэл одоогийн санд алга")
+        return SqlResult(_LIMIT, tuple(sources), summary="**Улсын дүн**\n\n" + "\n\n".join(lines))
+
     targets = []
     if re.search(r"музей", question, re.I):
         abroad_only = not abroad_in_total and re.search(r"гадаад\w*.*нүүдлийн|нүүдлийн.*гадаад", question, re.I)
@@ -158,6 +183,12 @@ def is_oirad_impact_question(question: str) -> bool:
     )
 
 
+def is_local_center_impact_question(question: str) -> bool:
+    return bool(re.search(r"\bсум\w*.*соёлын\s+төв|соёлын\s+төв.*\bсум", question, re.I)
+                and re.search(r"шинэ\s+байр|шинээр\s+баригд|шинэ\s+барилга|ашиглалтад", question, re.I)
+                and re.search(_VISITS, question, re.I))
+
+
 def impact_context(connection: sqlite3.Connection, question: str) -> SqlResult:
     """Add measurement context to an unanswered project impact question."""
     if not re.search(_BASE + r"|театр", question, re.I):
@@ -172,6 +203,20 @@ def impact_context(connection: sqlite3.Connection, question: str) -> SqlResult:
         details = ("Ойрад театрын үзэгчдийн тооны өөрчлөлтийг хэмжихэд шинэ байр ашиглалтад орохын өмнөх "
                    "ба дараах ижил саруудын театрын өөрийн бүртгэл хэрэгтэй. Аймгийн жилийн дүнгээр "
                    "шинэ барилгын нөлөөг тусад нь тооцох боломжгүй.")
+        return SqlResult(details, tuple(map(_source, rows)), summary=summary)
+
+    if is_local_center_impact_question(question):
+        details = ("Шинэ байр ашиглалтад орсон огноог тогтоож, өмнөх ба дараах ижил саруудын тухайн төвийн "
+                   "үйлчлүүлэгчийн бүртгэлийг адил аргаар тоолж харьцуулна. Давтан үйлчлүүлэлт болон "
+                   "арга хэмжээний тоог хамтад нь нягтална.")
+        clarification = ("Аль аймгийн, аль сумын соёлын төвийг асууж байна вэ? "
+                         if re.search(r"\b(?:манай|танай|энэ|аль)\s+сум", question, re.I) else "")
+        summary = (clarification + "Санд тухайн төвийн шинэ байрны өмнөх ба дараах бүртгэл алга. "
+                   "Ашиглалтад орсон өдрийн өмнөх, дараах ижил саруудын үйлчлүүлэгчийн тоог харьцуулж шалгана.")
+        rows = _series(connection, NATIONAL, "center", set())[-2:]
+        if rows:
+            summary += ("\n\n**Тусад нь · Улсын хэмжээний соёлын төв, ордны жилийн дүн**\n\n"
+                        + _trend(rows) + " Энэ нь тухайн сумын төвийн өөрчлөлтийг тогтоох дүн биш.")
         return SqlResult(details, tuple(map(_source, rows)), summary=summary)
 
     # Do not substitute national figures for a specified location or a named facility.

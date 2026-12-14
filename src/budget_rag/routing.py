@@ -5,13 +5,15 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .legal_corpus import source_hint as legal_source_hint
-from .culture_statistics import is_oirad_impact_question, is_statistics_question
+from .culture_statistics import is_local_center_impact_question, is_oirad_impact_question, is_statistics_question
 from .calculator import is_calculation
 from .policy_analysis import direct_answer as direct_policy_answer
-from .sql_budget import is_budget_version_comparison
-from .sql_investments import is_investment_by_place_question, is_local_center_question, is_place_projects_question
+from .sql_budget import asks_budget_breakdown, is_budget_version_comparison
+from .sql_investments import (
+    is_investment_by_place_question, is_local_center_question, is_place_projects_question, is_project_cost_change,
+)
 from .sql_reporting import is_reporting_gap_question
-from .sql_transactions import spending_category_limit
+from .sql_transactions import is_reported_rent_question, spending_category_limit
 
 
 RouteKind = Literal["sql", "rag", "mixed", "unsupported_sql", "glossary"]
@@ -139,7 +141,10 @@ _WHY = re.compile(r"яагаад|шалтгаан|гэж\s+(?:юу|юуг)|юу\
 
 
 def is_execution_question(question: str) -> bool:
-    if not (_EXECUTION.search(question) and _PLANNED.search(question)) or _WHY.search(question):
+    compares_return = (re.search(r"дутуу\s+зарцуул|зарцуулагдаагүй", question, re.I)
+                       and re.search(r"буцаа|буцаан\s+төвлөрүүл", question, re.I)
+                       and re.search(r"ялгаа|яагаад|өөр\s+бай", question, re.I))
+    if not (_EXECUTION.search(question) and _PLANNED.search(question)) or (_WHY.search(question) and not compares_return):
         return False
     if _NATIONAL.search(question) and not mentions_ministry(question):
         return False  # the state budget's execution is not in the database
@@ -253,18 +258,25 @@ _PROJECT_FIGURE = re.compile(
 
 def route_question(question: str) -> Route:
     """Route known numeric domains to fixed SQL templates; never accept SQL from the model."""
+    if is_local_center_impact_question(question):
+        return Route("unsupported_sql", "impact", "Тухайн төвийн өмнөх ба дараах бүртгэл шаардлагатай.")
     if is_coverage_question(question):
         return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
     if is_calculation(question):
         return Route("sql", "calculation", "Асуултад өгсөн тоонуудаар бодно.")
     if is_oirad_impact_question(question):
         return Route("unsupported_sql", "impact", "Театрын өмнөх ба дараах хэмжилт шаардлагатай.")
+    if is_project_cost_change(question):
+        return Route("sql", "project_metrics", "Нэг төслийн анхны ба санал болгосон өртгийг хавсралтаас харьцуулна.")
     if direct_policy_answer(question):
         return Route("rag", "policy_analysis", "Хуулийн холбогдох заалтыг эшилж тайлбарлана.", analysis=True)
     if (legal_source_hint(question)
             and not is_governor_question(question)
             and not re.search(r"(?:хэдэн\s+(?:төгрөг|тэрбум|сая)|(?:нийт|баталсан)\s+төсөв\s+хэд)", question, re.I)):
         return Route("rag", reason="Хууль, бодлогын заалтыг баримтаас хайна.")
+    if mentions_ministry(question) and not _NATIONAL.search(question) and not _PROJECT.search(question) \
+            and asks_budget_breakdown(question):
+        return Route("sql", "budget", "Яамны нийт төсөв, урсгал ба хөрөнгийн зардлыг хуулиар харуулна.")
     if mentions_ministry(question) and not _NATIONAL.search(question) and not _PROJECT.search(question) \
             and is_budget_version_comparison(question):
         return Route("sql", "budget", "Анх баталсан болон тодотгосон хуулийн дүнг харьцуулна.")
@@ -275,6 +287,8 @@ def route_question(question: str) -> Route:
             and re.search(r"(?:өмнөх|өнгөрсөн)\s+(?:жил|он)", question, re.I) \
             and re.search(r"өсс|өссөн|буурс|нэмэгдс|өөрчлөгдс|хэд|ялгаа", question, re.I):
         return Route("sql", "budget", "Яамны төсвийг өмнөх онтой нь харьцуулна.")
+    if is_reported_rent_question(question):
+        return Route("sql", "transactions", "Байрны түрээсийн гүйлгээг сар бүрийн тайлангаас шүүнэ.")
     if spending_category_limit(question) is not None:
         return Route("sql", "transactions", "Шилэн дансны гүйлгээг зардлын ангиллаар эрэмбэлнэ.")
     if is_reporting_gap_question(question):  # the table of month statuses + the audits' findings on late reports

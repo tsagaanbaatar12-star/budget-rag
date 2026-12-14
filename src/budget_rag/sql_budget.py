@@ -286,6 +286,14 @@ def version_difference(connection: sqlite3.Connection, question: str) -> SqlResu
     return replace(result, summary="Жишээ нь, яамны багцын төсөв:\n\n" + result.summary)
 
 
+def asks_budget_breakdown(question: str) -> bool:
+    return bool(
+        re.search(r"урсгал|өдөр\s+тутмын\s+(?:үйл\s+ажиллагаа|зардал)", question, re.I)
+        and re.search(r"хөрөнгийн\s+зардал|хөрөнгө\s+оруулалт", question, re.I)
+        and re.search(r"тус\s+бүр|задаргаа|нийт\s+(?:хэд|зардал|төсөв)", question, re.I)
+    )
+
+
 def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     year_match = _YEAR.search(question)
     year = int(year_match.group(1)) if year_match else 2026
@@ -309,6 +317,20 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
         measures = ["нийт зардал", "нийт"]
 
     from .budget_law import AMENDED, ORIGINAL
+
+    if status_filter in (AMENDED, ORIGINAL) and asks_budget_breakdown(question) and len(years_compared(question)) <= 1 \
+            and not is_budget_version_comparison(question):
+        law = ministry_law_by_year(connection).get(year, {}).get(status_filter)
+        if law:
+            asked = (("", "Нийт төсөв"), ("Урсгал зардал", "Урсгал зардал"),
+                     ("Хөрөнгийн зардал", "Хөрөнгийн зардал"))
+            lines = [f"**{year} оны яам болон харьяа байгууллагуудын төсөв** ({status_filter})", ""]
+            for key, name in asked:
+                amount = law["items"].get(key)
+                value = _format_million(amount) if amount is not None else "Энэ талаарх мэдээлэл одоогийн санд алга"
+                lines.append(f"- {name} — **{value}**.")
+            return SqlResult("\n".join(lines), (_law_citation(year, law, status_filter),))
+        return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", ())
 
     label, item = measures[0], _LAW_ITEM.get(measures[0])
     if item is not None and is_budget_version_comparison(question):

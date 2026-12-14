@@ -58,6 +58,12 @@ def spending_category_limit(question: str) -> int | None:
     return None
 
 
+def is_reported_rent_question(question: str) -> bool:
+    return bool(re.search(r"шилэн\s+данс", question, re.I)
+                and re.search(r"байр\w*\s+түрээс", question, re.I)
+                and re.search(r"хэд|дүн|нийлбэр|аль\s+сар", question, re.I))
+
+
 def _has_named_recipient(question: str) -> bool:
     return bool(re.search(r"компан|байгууллаг|газарт|театр|музей|номын\s+сан|хэнд|хүлээн\s+авагч", question, re.I))
 
@@ -76,6 +82,9 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     period = f"{year} оны" if year else f"{available[0]} – {available[-1]} хугацааны"
     recipient, payer = _match_parties(connection, question)
     category_limit = spending_category_limit(question)
+    rent = is_reported_rent_question(question)
+    if rent and not payer:
+        return SqlResult("Аль байгууллагын байрны түрээсийг асууж байна вэ? Байгууллагын нэрийг бичээрэй.", ())
     if category_limit is not None and (not payer or recipient):
         return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", (TRANSACTION_SOURCE,))
     rank_question = category_limit is not None or re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
@@ -105,6 +114,9 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if payer:
         scope_where += " AND org_id = ?"
         params.append(payer[0])
+    if rent:
+        scope_where += " AND (econ_code = ? OR econ_name = ?)"
+        params += ["210304", "210304"]
     # Counted rows: everything except copies judged to be duplicates (see ingestion.mark_duplicates).
     # Amounts that may be wrong at the source are counted as published and named (owner, 2026-12-09).
     # Balance returns and transfers are not spending: counted only when the question asks about them.
@@ -130,6 +142,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             subject += f" {payer[1]} (төлөгч)"
         if recipient:
             subject += f" {recipient} хүлээн авагчийн"
+        if rent:
+            return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", (TRANSACTION_SOURCE,))
         what = _NON_SPENDING_NOUNS.get(asked, "гүйлгээний")
         note = _missing_reports_note(connection, available, year, payer[0]) if payer else ""
         return SqlResult(f"{subject} {what} мэдээлэл одоогийн санд алга." + (f" {note}" if note else ""),
@@ -231,6 +245,15 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     elif not (rank_question and not recipient):
         short = [f"{scope} нийлбэр нь {_readable(total)} байна."]
     unsure = flagged + financing + loans
+    if rent and not (asked or count_question or amount_question or rank_question):
+        monthly: dict[str, int] = defaultdict(int)
+        for row in matched:
+            monthly[row["report_month"]] += int(row["amount_100th_mnt"])
+        heading = (f"{period} {payer[1]} · Шилэн дансанд тайлагнасан байрны түрээс "
+                   f"**{_format_mnt(total)}** ({len(matched)} гүйлгээ).")
+        by_month = "\n".join(f"- {month} — {_format_mnt(amount)}" for month, amount in monthly.items())
+        short = [heading, "Тайлангийн сарууд — " + ", ".join(monthly) + "."]
+        text = heading + "\n\n**Сарын тайлангаар**\n\n" + by_month + "\n\n" + text
     if unsure and not count_question and not (rank_question and not recipient):
         kinds = [f"{label} {len(rows)}" for label, rows in (
             ("дүн нь алдаатай байж болзошгүй", flagged), ("код 122005-аар бүртгэсэн (төлбөр биш байж болзошгүй)", financing),

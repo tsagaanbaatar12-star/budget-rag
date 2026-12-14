@@ -8,6 +8,7 @@ from budget_rag.answer import answer_layers
 from budget_rag.budget_law import AMENDED, ORIGINAL
 from budget_rag.config import Settings
 from budget_rag.investment_annex import STATUS
+from budget_rag.routing import route_question
 from budget_rag.sql_budget import MINISTER
 
 
@@ -155,4 +156,20 @@ def test_citizen_theatre_impact_keeps_provincial_counts_separate(index):
     assert "Увс аймгийн урлагийн байгууллагууд" in answer.short
     assert "+50" in answer.short and "өмнөх ба дараах ижил сарууд" in answer.details
     assert len(answer.sources) == 2 and all("#page=12" in source for source in answer.sources)
+
+
+@pytest.mark.parametrize("question,dataset", [
+    ("2026 оны тодотгосон төсвөөр Соёл, спорт, аялал жуулчлал, залуучуудын яам болон харьяа байгууллагуудад нийт хэдэн төгрөг баталсан бэ? Үүнээс өдөр тутмын үйл ажиллагаанд, хөрөнгө оруулалтад тус бүр хэдийг төсөвлөсөн бэ?", "budget"),
+    ("Яамны 2026 оны тодотгосон төсөв улсын нийт төсвийн зарлагын хэдэн хувийг эзэлж байна вэ?", "national"),
+    ("2025 онд яам төсөвлөсөн мөнгөнөөсөө хэдийг зарцуулсан бэ? Төсвөөс дутуу зарцуулсан дүн, улсын төсөвт буцаасан мөнгө хоёр яагаад өөр байна вэ?", "execution"),
+    ("Хүүхдийн төв номын сан 2025 онд байрны түрээсэнд хэдэн төгрөг төлсөн гэж Шилэн дансанд мэдээлсэн бэ? Аль сарын тайлангаас харж болох вэ?", "transactions"),
+    ("Шилэн дансанд нэг байгууллагын тухайн сард хийсэн төлбөр харагдахгүй байвал тэр байгууллага мөнгө зарцуулаагүй гэж ойлгож болох уу?", "policy_analysis"),
+    ("2027 оны төсвийн төсөлд Сүхбаатар аймгийн Онгон сумын соёлын төвийн барилгад хэдэн төгрөг тусгасан бэ? Энэ нь тухайн жилийн санхүүжилт үү, барилгын нийт өртөг үү?", "local_center"),
+    ("Байгалийн түүхийн музейн барилгын өртөг анхны тооцооноос хэдээр өссөн бэ? Энэ өөрчлөлтийг нягтлахын тулд иргэн ямар баримтуудыг харьцуулж үзэх вэ?", "project_metrics"),
+    ("Сумын соёлын төв тасалбар зарж орлого олбол төсвөөс авах санхүүжилт нь багасах уу? Төв нь хэний өмч вэ гэдгээс хариулт өөрчлөгдөх үү?", "policy_analysis"),
+    ("2025 онд музейн нийт үйлчлүүлэгчдийн хэдэн хувийг гадаадад зохион байгуулсан нүүдлийн үйлчилгээний үйлчлүүлэгчид эзэлсэн бэ?", "culture_statistics"),
+    ("Манай сумын соёлын төв шинэ байртай болсноор илүү олон иргэн үйлчлүүлдэг болсон эсэхийг яаж мэдэх вэ? Үүнийг шалгах тоо танай санд байна уу?", "impact"),
+])
+def test_verbatim_citizen_question_routes(question, dataset):
+    assert route_question(question).dataset == dataset
 

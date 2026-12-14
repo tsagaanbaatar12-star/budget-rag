@@ -15,7 +15,7 @@ _PROJECT_CODE = re.compile(r"\b(?:УТ|OT|ОТ)\s*\d{9,10}\b", re.I)
 _NATURAL_HISTORY = re.compile(r"байгалийн\s+түүхийн\s+музей", re.I)
 
 _LOCAL_CENTER = re.compile(r"соёлын\s+төв", re.I)
-_LOCAL_BUILDING = re.compile(r"төсөвлө|төсөвт\s+тус|төсл\w*\s+тус|барихаар|барих", re.I)
+_LOCAL_BUILDING = re.compile(r"төсөвлө|төсөвт\s+тус|төсл\w*\s+тус|барихаар|барих|барилг\w*.*тусга", re.I)
 _PLACE_NAME = r"[А-Яа-яЁёӨөҮү]+(?:[-–][А-Яа-яЁёӨөҮү]+)*"
 _PROVINCE = re.compile(rf"\b({_PLACE_NAME})\s+айм(?:гийн|аг|агт)\b", re.I)
 _SOUM = re.compile(rf"\b({_PLACE_NAME})\s+сум(?:ын|анд|д)?\b", re.I)
@@ -58,9 +58,14 @@ def local_center_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if not matches:
         return _MISSING
     lines = [f"{province[1]} аймаг, {soum[1]} сумын соёлын төвийн барилгад дараах жилийн санхүүжилтийг тусгажээ.", ""]
+    asks_total = bool(re.search(r"нийт\s+өртөг|барилг\w*\s+өртөг", question, re.I))
     for row in matches:
         lines.append(f"- {row['fiscal_year']} он · {row['budget_status']} · {row['project_id']} — "
-                     f"{_format_mnt(row['annual_funding_100th_mnt'])}.")
+                     f"{_format_mnt(row['annual_funding_100th_mnt'])} тухайн жилийн санхүүжилт.")
+        if asks_total:
+            cost = row["total_cost_100th_mnt"]
+            lines.append(f"  Барилгын нийт төсөвт өртөг — {_format_mnt(cost)}." if cost else
+                         "  Барилгын нийт өртөг. Энэ талаарх мэдээлэл одоогийн санд алга")
     if years - {row["fiscal_year"] for row in matches}:
         missing = ", ".join(map(str, sorted(years - {row["fiscal_year"] for row in matches})))
         lines.append(f"\n{missing} оны хувьд. Энэ талаарх мэдээлэл одоогийн санд алга")
@@ -118,10 +123,72 @@ def _one_project(rows: list[sqlite3.Row], question: str, label: str) -> SqlResul
     return SqlResult(_detail(row), _source(matches), summary=short)
 
 
+def is_project_cost_change(question: str) -> bool:
+    return bool((_NATURAL_HISTORY.search(question) or _PROJECT_CODE.search(question))
+                and re.search(r"өртөг|өртгийн", question, re.I)
+                and re.search(r"анх|эхний", question, re.I)
+                and re.search(r"өсс|нэмэгд|зөрүү|өөрчлөгд|буур", question, re.I))
+
+
+def _project_cost_change(connection: sqlite3.Connection, question: str) -> SqlResult:
+    code = _PROJECT_CODE.search(question)
+    project = re.sub(r"\s+", "", code[0]).upper() if code else None
+    years = {int(year) for year in _YEAR.findall(question)}
+    status = None
+    if re.search(r"тодотго|4,?\s*5\s+дахь\s+хэлэлц", question, re.I):
+        status = AMENDMENT_STATUS
+    elif re.search(r"өргөн\s+мэдүүл|төсвийн\s+төсөл", question, re.I):
+        status = STATUS
+    matches = [row for row in connection.execute(
+        "SELECT * FROM investments WHERE record_type='project' AND source_page IS NOT NULL "
+        "AND budget_status IN (?, ?) ORDER BY fiscal_year DESC, csv_row", (AMENDMENT_STATUS, STATUS))
+        if (row["project_id"] == project if project else
+            row["kind"] == "Барилга байгууламж" and _NATURAL_HISTORY.search(row["project_name"]))
+        and (not years or row["fiscal_year"] in years)
+        and (status is None or row["budget_status"] == status)]
+    if not matches:
+        return _MISSING
+    latest_year = matches[0]["fiscal_year"]
+    selected = [row for row in matches if row["fiscal_year"] == latest_year]
+    if len(selected) != 1:
+        return _MISSING
+    row = selected[0]
+    initial, latest, proposed = (row[key] for key in (
+        "initial_cost_100th_mnt", "latest_cost_100th_mnt", "total_cost_100th_mnt"))
+    if not initial or not proposed:
+        return _MISSING
+    change = proposed - initial
+    comparison = (f"Анхны дүнгээс **{_format_mnt(abs(change))}**-өөр "
+                  f"{'өссөн' if change > 0 else 'буурсан'}.") if change else "Өртгийн зөрүү 0 төгрөг."
+    text = (f"**{row['project_name']} · {latest_year} оны {row['budget_status']}**\n\n"
+            f"Анхны төсөвт өртөг **{_format_mnt(initial)}**, энэ хавсралтаар санал болгосон нийт өртөг "
+            f"**{_format_mnt(proposed)}**. {comparison}")
+    if latest and latest != proposed:
+        text += (f"\n\nХавсралтын «сүүлийн төсөвт өртөг» баганад **{_format_mnt(latest)}** "
+                 f"гэж бичсэн. Анхны өртөгтэй харьцуулсан зөрүү {_format_mnt(latest - initial)}.")
+    sources = list(_source([row]))
+    if re.search(r"баримт|нягтл|харьцуулж|шалгах", question, re.I):
+        from .policy_analysis import find_answer
+
+        policy = find_answer(connection, "Төсөвт өртөг өссөн бол ямар баримт шалгах вэ?")
+        if policy:
+            advice, evidence = policy
+            text += "\n\n" + advice.advice
+            sources.extend(f"[Төсвийн тухай хууль, {chunk.metadata['page_or_section']}]"
+                           f"({chunk.metadata['source_url']})" for chunk in evidence)
+        else:
+            text += "\n\nХолбогдох хуулийн заалтын тухай. Энэ талаарх мэдээлэл одоогийн санд алга"
+    return SqlResult(text, tuple(sources))
+
+
 def project_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     """Use one complete annex for project metrics."""
     years = set(_YEAR.findall(question))
-    if len(years) > 1 or re.search(r"батлагд|баталсан|гүйцэтгэл|бодитоор|өртөг", question, re.I):
+    if len(years) > 1 or re.search(r"анх\s+баталсан\s+хууль|батлагдсан\s+хууль|гүйцэтгэл|бодитоор", question, re.I):
+        return _MISSING
+    if is_project_cost_change(question):
+        return _project_cost_change(connection, question)
+    if re.search(r"батлагд|баталсан|өртөг", question, re.I):
         return _MISSING
     code = _PROJECT_CODE.search(question)
     amendment = bool(re.search(r"тодотго|4,?\s*5\s+дахь\s+хэлэлц", question, re.I))

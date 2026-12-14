@@ -127,7 +127,8 @@ def _audited_execution(connection: sqlite3.Connection, year: int) -> SqlResult |
         f"Яамны багц {status}. Батлагдсан төсөв **{billions(approved)}**, зарцуулсан дүн "
         f"**{billions(spent)}**.{comparison}\n\n"
         f"Олгосон санхүүжилт **{billions(funded)}**. Үүнээс ашиглаагүй **{billions(returned)}**-ийг "
-        "улсын төсөвт буцаан төвлөрүүлсэн гэж аудитад тайлагнажээ."
+        "улсын төсөвт буцаан төвлөрүүлсэн гэж аудитад тайлагнажээ. "
+        "Зөрүүг батлагдсан төсвөөс, буцаалтыг бодитоор олгосон санхүүжилтээс тооцдог тул хоёр дүн өөр."
     )
     notes = []
     rates = set()
