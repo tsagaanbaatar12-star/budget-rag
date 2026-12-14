@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .config import DATA_ROOT
-from .sql_common import SqlResult, _YEAR, _as_list, _format_million, _percent, _readable
+from .sql_common import SqlResult, _YEAR, _as_list, _format_million, _format_mnt, _percent, _readable
 
 BUDGET_FILE = DATA_ROOT / "2026_tosviin_tovch.csv"
 INVESTMENT_FILE = DATA_ROOT / "investments" / "2026_soyol_horongo_oruulaltiin_tuuv.csv"
@@ -210,6 +210,38 @@ def _budget_from_law(connection: sqlite3.Connection, year: int, status: str, ite
     return SqlResult("\n".join(text), (_law_citation(year, main, status),), tuple(caveats), summary="\n".join(short))
 
 
+def is_budget_version_comparison(question: str) -> bool:
+    return bool(
+        len(set(_YEAR.findall(question))) == 1
+        and re.search(r"\bанх\b.{0,85}батал|анхны\s+(?:(?:баталсан|батлагдсан)\s+)?төсөв|төсөв.{0,30}анх\b", question, re.I)
+        and re.search(r"тодотго", question, re.I)
+        and not re.search(r"тодотголын\s+төсөл|өргөн\s+мэдүүл|хавсралт", question, re.I)
+    )
+
+
+def _compare_enacted_versions(connection: sqlite3.Connection, year: int, item: str, label: str) -> SqlResult:
+    from .budget_law import AMENDED, ORIGINAL
+
+    law = ministry_law_by_year(connection).get(year, {})
+    lines, sources, amounts = [], [], []
+    for status in (ORIGINAL, AMENDED):
+        version = law.get(status)
+        amount = version["items"].get(item) if version else None
+        if amount is None:
+            lines.append(f"- {status.capitalize()}: Энэ талаарх мэдээлэл одоогийн санд алга")
+        else:
+            amounts.append(amount)
+            lines.append(f"- {status.capitalize()} ({version['as_of']}): **{_format_mnt(amount)}**.")
+            sources.append(_law_citation(year, version, status))
+    if not amounts:
+        return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", ())
+    if len(amounts) == 2:
+        change = amounts[1] - amounts[0]
+        lines.append(f"Тодотголоор **{_format_mnt(abs(change))}өөр {'өссөн' if change > 0 else 'буурсан'}**."
+                     if change else "Тодотголоор дүн хэвээр үлдсэн.")
+    return SqlResult(f"{year} оны сайдын багцын {label}\n\n" + "\n".join(lines), tuple(sources))
+
+
 def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     year_match = _YEAR.search(question)
     year = int(year_match.group(1)) if year_match else 2026
@@ -235,6 +267,8 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     from .budget_law import AMENDED, ORIGINAL
 
     label, item = measures[0], _LAW_ITEM.get(measures[0])
+    if item is not None and is_budget_version_comparison(question):
+        return _compare_enacted_versions(connection, year, item, label)
     years_named = {int(found) for found in _YEAR.findall(question)}
     many_years = len(years_named) >= 2 or (not years_named and _MANY_YEARS.search(question)
                                            and not re.search(r"тодотг|анх\s+батал", question, re.I))

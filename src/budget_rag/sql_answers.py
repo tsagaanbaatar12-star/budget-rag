@@ -14,10 +14,10 @@ from .sql_budget import (
 from .sql_common import SqlResult, _YEAR, _match_parties, _readable
 from .sql_coverage import _coverage_answer
 from .sql_execution import OrgExecution, _execution_answer, execution_by_org
-from .sql_investments import project_answer
+from .sql_investments import local_center_answer, project_answer
 from .sql_national import _REVENUE_QUESTION, _national_answer
 from .sql_revenue import _revenue_sources_answer, _state_tax_estimate
-from .sql_transactions import NON_SPENDING_LABELS, _NON_SPENDING_QUESTIONS, _transaction_answer
+from .sql_transactions import NON_SPENDING_LABELS, _NON_SPENDING_QUESTIONS, _transaction_answer, spending_category_limit
 
 # Keep the original imports available to callers of sql_answers.
 __all__ = [
@@ -45,6 +45,8 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
             return "ministry_share"
         return "national_revenue" if _REVENUE_QUESTION.search(question) else "national_budget"
     if dataset == "transactions":
+        if spending_category_limit(question) is not None:
+            return "payments_total"
         if re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I):
             return "top_recipients"
         if any(pattern.search(question) for pattern in _NON_SPENDING_QUESTIONS.values()):
@@ -57,6 +59,8 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
 def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> SqlResult:
     if dataset == "culture_statistics":
         return statistics_answer(connection, question)
+    if dataset == "local_center":
+        return local_center_answer(connection, question)
     if dataset == "project_metrics":
         return project_answer(connection, question)
     if dataset == "calculation":

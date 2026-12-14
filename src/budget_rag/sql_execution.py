@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -83,17 +84,87 @@ def _execution_source(item: OrgExecution) -> str:
     return f"[{item.name} — Шилэн дансны {item.report_month} төсвийн гүйцэтгэлийн тайлан (маягт 1590)]({item.source_url})"
 
 
+_AUDIT_AMOUNTS = re.compile(
+    r"([\d,.]+)\s+сая төгрөгийн санхүүжилт батлагдаж,\s*гүйцэтгэлээр\s*([\d,.]+)\s+сая төгрөгийн "
+    r"санхүүжилт авч,\s*([\d,.]+)\s+сая төгрөгийг зарцуулж,\s*зарцуулагдаагүй\s*([\d,.]+)\s+сая"
+)
+_AUDIT_RATE = re.compile(r"нийт зардлын гүйцэтгэл\s+([\d,.]+)\s+сая төгрөг буюу\s+([\d.]+)\s+хувь")
+
+
+def _audited_execution(connection: sqlite3.Connection, year: int) -> SqlResult | None:
+    """Read the audited portfolio totals from the tagged excerpt of section 3.5.2."""
+    rows = connection.execute(
+        "SELECT body, metadata_json FROM evidence_chunks "
+        "WHERE json_extract(metadata_json, '$.fiscal_period') = ? "
+        "AND json_extract(metadata_json, '$.content_type') IN "
+        "('audited_budget_execution_excerpt', 'audited_execution_rate_excerpt') "
+        "AND json_extract(metadata_json, '$.page_or_section') LIKE '%3.5.2%'",
+        (str(year),),
+    ).fetchall()
+    parsed = []
+    for body, raw in rows:
+        match = _AUDIT_AMOUNTS.search(" ".join(body.split()))
+        if match:
+            parsed.append((match, json.loads(raw)))
+    if len(parsed) != 1:
+        return None
+    match, meta = parsed[0]
+    url = meta.get("source_url", "")
+    if not url.startswith("https://audit.mn/"):
+        return None
+
+    approved, funded, spent, returned = (Decimal(amount.replace(",", "")) for amount in match.groups())
+    gap = approved - spent
+    status = "төсвөө бүрэн зарцуулаагүй" if gap > 0 else "төсвөө бүрэн зарцуулсан" if gap == 0 else "төсвөө хэтрүүлсэн"
+
+    def billions(value: Decimal) -> str:
+        return f"{value / 1000:,.4f} тэрбум ₮"
+
+    comparison = (f" Батлагдсан дүнгээс {'дутуу' if gap > 0 else 'илүү'} зарцуулсан зөрүү "
+                  f"**{billions(abs(gap))}**.") if gap else ""
+    short = (
+        f"**Яамны багцын {year} оны нэгтгэсэн аудит**\n\n"
+        f"Яамны багц {status}. Батлагдсан төсөв **{billions(approved)}**, зарцуулсан дүн "
+        f"**{billions(spent)}**.{comparison}\n\n"
+        f"Олгосон санхүүжилт **{billions(funded)}**. Үүнээс ашиглаагүй **{billions(returned)}**-ийг "
+        "улсын төсөвт буцаан төвлөрүүлсэн гэж аудитад тайлагнажээ."
+    )
+    notes = []
+    rates = set()
+    for body, raw in rows:
+        if json.loads(raw).get("source_id") != meta.get("source_id"):
+            continue
+        rate = _AUDIT_RATE.search(" ".join(body.split()))
+        if rate and Decimal(rate[1].replace(",", "")) == spent:
+            rates.add(Decimal(rate[2]))
+    if approved and len(rates) == 1:
+        published = next(iter(rates))
+        computed = spent * 100 / approved
+        if abs(computed - published) >= Decimal("0.05"):
+            notes.append(
+                f"Аудитад гүйцэтгэлийн хувийг {published}% гэж нийтэлсэн. Хүснэгтэд буй зарцуулалтыг "
+                f"батлагдсан дүнд хуваахад {computed:.1f}% гарна. Дүнгийн зөрүүг хүснэгтийн мөнгөн дүнгээр бодсон."
+            )
+    source = f"[Үндэсний аудитын газар, {year} оны нэгтгэсэн аудит, 3.5.2 ба хүснэгт 10]({url}#page=22)"
+    return SqlResult(short, (source,), tuple(notes), summary=short)
+
+
 def _execution_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
-    """Approved budget vs execution from form 1590: the whole portfolio (or one named organization), how
-    much was not spent or spent over, the organizations with the lowest (or highest) execution; the budget
-    law's figure beside it, never merged (rule 5): form 1590 covers only the organizations' own accounts."""
+    """Show audited portfolio execution and the account-level results from form 1590."""
     from .budget_law import AMENDED, ORIGINAL
 
     newest = dict(connection.execute("SELECT year, MAX(report_month) FROM budget_execution GROUP BY year").fetchall())
     asked = _YEAR.search(question)
     full_years = [int(year) for year, month in newest.items() if str(month).endswith("-12")]
     year = int(asked.group(1)) if asked else (max(full_years) if full_years else max(newest, default=0))
+    _, payer = _match_parties(connection, question)
+    if payer and payer[0] == MINISTRY_ID and not _CENTRAL.search(question):
+        payer = None
+    asks_ranking = bool(_HIGHEST.search(question) or _LOWEST.search(question) or _BY_SIZE.search(question))
+    audit = _audited_execution(connection, year) if not payer and not asks_ranking else None
     if year not in newest:
+        if audit:
+            return audit
         held = ", ".join(str(y) for y in sorted(newest))
         return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга: {year} оны төсвийн гүйцэтгэлийн тайлан "
                          f"(маягт 1590) санд байхгүй." + (f" Санд {held} оных бий." if held else ""), (EXECUTION_SOURCE,))
@@ -109,9 +180,6 @@ def _execution_answer(connection: sqlite3.Connection, question: str) -> SqlResul
     ranked = sorted((item for item in current if item.share is not None and item not in zero),
                     key=lambda item: item.share)
 
-    _, payer = _match_parties(connection, question)
-    if payer and payer[0] == MINISTRY_ID and not _CENTRAL.search(question):
-        payer = None  # "яамны төсвийн гүйцэтгэл" is the whole portfolio, as the budget law's "яамны төсөв"
     caveats = ["Шилэн дансны маягт 1590-ийн «Батлагдсан төсөв жилээр» ба «Батлагдсан төсвийн гүйцэтгэл (өссөн "
                "дүнгээр)» баганаас, байгууллагын бүх дансны «НИЙТ ЗАРЛАГА» мөрөөр тооцов. Цалин орсон, зээл ороогүй."]
     if not full_year:
@@ -143,8 +211,9 @@ def _execution_answer(connection: sqlite3.Connection, question: str) -> SqlResul
     highest = bool(_HIGHEST.search(question)) and not _LOWEST.search(question)
     by_share = list(reversed(ranked)) if highest else ranked
     listed = by_share[:_LISTED]
-    short += ["", f"Гүйцэтгэл хамгийн {'их' if highest else 'бага'} хувьтай:"]
-    short += [f"{i}. {item.name}: {_percent_of(item)}" for i, item in enumerate(listed, 1)]
+    if asks_ranking:
+        short += ["", f"Гүйцэтгэл хамгийн {'их' if highest else 'бага'} хувьтай:"]
+        short += [f"{i}. {item.name}: {_percent_of(item)}" for i, item in enumerate(listed, 1)]
     if _BY_SIZE.search(question):
         largest = bool(re.search(r"хамгийн\s+их\s+(?:\w+\s+)?төс(?:ө|в)", question, re.IGNORECASE))
         by_size = sorted(current, key=lambda item: item.approved, reverse=largest)[:_LISTED]
@@ -157,15 +226,25 @@ def _execution_answer(connection: sqlite3.Connection, question: str) -> SqlResul
     laws = ministry_law_by_year(connection).get(year, {})
     status = AMENDED if AMENDED in laws else ORIGINAL if ORIGINAL in laws else ""
     if status and "" in laws[status]["items"]:
-        short += ["", f"ℹ Харьцуулахад хуулиар яамны багцын {year} оны төсөв {_readable(laws[status]['items'][''])} "
-                     f"({status}, {laws[status]['as_of']}). Маягт 1590 нь зөвхөн эдгээр байгууллагын өөрийн дансны "
-                     "гүйцэтгэл тул хоёрыг нэгтгэхгүй."]
+        if not audit:
+            short += ["", f"ℹ Харьцуулахад хуулиар яамны багцын {year} оны төсөв {_readable(laws[status]['items'][''])} "
+                         f"({status}, {laws[status]['as_of']}). Маягт 1590 нь зөвхөн эдгээр байгууллагын өөрийн дансны "
+                         "гүйцэтгэл тул хоёрыг нэгтгэхгүй."]
         sources.append(_law_citation(year, laws[status], status))
+    if audit:
+        short = [audit.summary, "", f"**Тусад нь · Шилэн дансны 1590 маягтаар хамрагдсан {len(items)} байгууллага**", "",
+                 f"Батлагдсан {_readable(approved)}, зарцуулсан {_readable(executed)}. "
+                 f"Тайлангийн зөрүү {_format_million(approved - executed)}. "
+                 "Эдгээр нь хамрагдсан байгууллагуудын дансны дүн."]
+        sources = [*audit.source_lines, *sources]
+        caveats.extend(audit.caveats)
     sources += [_execution_source(item) for item in listed]
 
     lines = [f"{period}: батлагдсан төсөв {_format_million(approved)}, гүйцэтгэл {_format_million(executed)} "
              f"({share:.1f}%), зөрүү {_format_million(approved - executed)}.",
              f"Байгууллага бүрээр, гүйцэтгэлийн хувиар өсөхөөр ({len(items)}):"]
+    if audit:
+        lines[:0] = [audit.text, "", "**Шилэн дансны маягт 1590**", ""]
     ordered = ranked + [item for item in items if item not in ranked]
     for i, item in enumerate(ordered, 1):
         line = (f"{i}. {item.name}: батлагдсан {_format_million(item.approved)}, гүйцэтгэл "

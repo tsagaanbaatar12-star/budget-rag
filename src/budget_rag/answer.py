@@ -305,7 +305,7 @@ def _reread_note(settings: Settings, canonical: str) -> str:
 def _layers(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> tuple[Answer, Route]:
     """The answer to a Cyrillic question: glossary, tables and/or documents."""
     route = route_question(question)
-    if route.dataset in {"calculation", "project_metrics", "culture_statistics"}:
+    if route.dataset in {"calculation", "project_metrics", "culture_statistics", "local_center"}:
         return _sql_layers(answer_sql(connection, route.dataset, question)), route
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
     definition = is_definition_question(question)
@@ -338,6 +338,8 @@ def _answer_with_data(
     if route.kind == "unsupported_sql":
         if route.dataset == "impact":
             context = impact_context(connection, question)
+            if context.summary:
+                return Answer(NO_INFO + "\n\n" + context.summary, context.text, context.source_lines), route
             details = ("Өөрчлөлтийг хэмжихэд ашиглалтад орохын өмнөх ба дараах ижил хугацааны "
                        "үйлчлүүлэгчдийн тоо, үйлчлэх хүн ам, үйлчилгээний давтамж зэрэг мэдээлэл шаардлагатай.")
             if context.source_lines:
@@ -360,6 +362,8 @@ def _answer_with_data(
             sources = tuple(_source_label(chunk, i) for i, chunk in enumerate(evidence, 1))
             excerpts = "\n\n".join(f"[E{i}] {chunk.body}" for i, chunk in enumerate(evidence, 1))
             return Answer(text, excerpts, sources, evidence=tuple(chunk.chunk_id for chunk in evidence)), route
+        if route.dataset == "policy_analysis":
+            return Answer(NO_INFO), route
 
     try:
         embedder = create_embedder(settings)

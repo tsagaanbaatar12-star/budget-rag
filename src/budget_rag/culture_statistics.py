@@ -26,17 +26,23 @@ _LIMIT = (
     "үйлчилгээний бүртгэл шаардлагатай."
 )
 _BASE = r"музей|соёлын\s+төв|урлагийн\s+байгууллаг|соёл(?:,?\s+урлагийн|ын)\s+салбар|соёлын\s+үйлчилгээ"
-_VISITS = r"үйлчлүүлэгч|үзэгч"
+_VISITS = r"үйлчлүүлэгч|үйлчлүүл|үзэгч"
+_NATIONAL_SUBJECT = re.compile(
+    r"^(?:(?:20\d{2}\s+он(?:д|ы)|нийт)\s+)*(?:соёлын\s+төвүүд|музейн\s+(?:үйлчлүүлэгч|үзэгч))", re.I
+)
+_PREVIOUS_YEAR = re.compile(r"өмнөх\s+(?:он|жил)|өнгөрсөн\s+он(?:той|оос)", re.I)
+_ABROAD_INCLUDED = re.compile(r"гадаад\w*.*(?:үзэсгэлэн|нүүдл).*?(?:орсон|багтсан|тооцсон)", re.I)
 _OPENED = r"шинээр\s+баригд|шинэ\s+барилга|ашиглалтад|ашиглалт\s+эхэл|нөлөөл|үр\s+нөлөө"
 
 
 def is_statistics_question(question: str) -> bool:
     """Answer annual aggregate visits only when the requested population is explicit."""
     return bool(
-        re.search(r"улсын\s+хэмжээнд|улсын\s+дүн|увс\s+айм", question, re.I)
+        (re.search(r"улсын\s+хэмжээнд|улсын\s+дүн|увс\s+айм", question, re.I)
+         or _NATIONAL_SUBJECT.search(question.strip()))
         and re.search(_BASE, question, re.I)
         and re.search(_VISITS, question, re.I)
-        and re.search(r"хэд|тоо|өөрчлөгд|өөрчлөлт|статистик|оноор|өссөн|буурсан", question, re.I)
+        and re.search(r"хэд|тоо|өөрчлөгд|өөрчлөлт|статистик|оноор|өссөн|буурсан|нэмэгдсэн", question, re.I)
         and not re.search(_OPENED, question, re.I)
     )
 
@@ -98,9 +104,12 @@ def statistics_answer(connection: sqlite3.Connection, question: str) -> SqlResul
     if scope == UVS and re.search(r"улсын\s+хэмжээнд|улсын\s+дүн", question, re.I):
         return MISSING
     years = {int(year) for year in _YEAR.findall(question)}
+    compare_previous = bool(_PREVIOUS_YEAR.search(question))
+    abroad_in_total = bool(_ABROAD_INCLUDED.search(question))
     targets = []
     if re.search(r"музей", question, re.I):
-        targets.append("museum_abroad" if re.search(r"гадаад\w*.*нүүдлийн|нүүдлийн.*гадаад", question, re.I) else "museum")
+        abroad_only = not abroad_in_total and re.search(r"гадаад\w*.*нүүдлийн|нүүдлийн.*гадаад", question, re.I)
+        targets.append("museum_abroad" if abroad_only else "museum")
     if re.search(r"соёлын\s+төв", question, re.I):
         targets.append("center")
     if re.search(r"урлагийн\s+байгууллаг", question, re.I):
@@ -111,26 +120,60 @@ def statistics_answer(connection: sqlite3.Connection, question: str) -> SqlResul
         return MISSING
     lines, sources = [], []
     for metric in targets:
-        rows = _series(connection, scope, metric, years)
-        if not rows or years - {row["year"] for row in rows}:
+        selected_years = years
+        if compare_previous and len(years) <= 1:
+            available = _series(connection, scope, metric, years)
+            if not available:
+                return MISSING
+            selected_year = available[-1]["year"]
+            selected_years = {selected_year - 1, selected_year}
+        rows = _series(connection, scope, metric, selected_years)
+        if not rows or selected_years - {row["year"] for row in rows}:
             return MISSING
         lines.append(f"- **{METRICS[metric][0]}** — {_trend(rows)}")
         sources.extend(map(_source, rows))
         if metric == "museum":
             abroad = _series(connection, scope, "museum_abroad", {rows[-1]["year"]})
+            if abroad_in_total and not abroad:
+                return MISSING
             if abroad:
                 row = abroad[0]
-                lines.append(f"  {row['year']} оны нийт дүнд гадаад дахь нүүдлийн үйлчилгээний "
-                             f"{row['visits']:,} үйлчлүүлэгч багтсан.")
+                message = (f"{row['year']} оны музейн нийт дүнд гадаад дахь нүүдлийн үйлчилгээний "
+                           f"{row['visits']:,} үйлчлүүлэгч багтсан.")
+                if abroad_in_total:
+                    lines.insert(0, "Тийм. " + message + " Тайлан энэ дүнг гадаад дахь нүүдлийн үйлчилгээгээр нэгтгэсэн.")
+                else:
+                    lines.append("  " + message)
                 sources.append(_source(row))
     short = f"**{scope}** · ССАЖЗЯ-ны жилийн эцсийн статистик\n\n" + "\n".join(lines)
     return SqlResult(_LIMIT, tuple(sources), summary=short)
+
+
+def is_oirad_impact_question(question: str) -> bool:
+    return bool(
+        re.search(r"ойрад", question, re.I)
+        and re.search(r"театр", question, re.I)
+        and re.search(r"шинэ\s+байр|шинэ\s+барилга|ашиглалтад|нээснээс|нээгд", question, re.I)
+        and re.search(r"хэд|хэр\s+хэмжээ|үр\s+нөлөө|өөрчлөгд|өссөн|нэмэгд", question, re.I)
+    )
 
 
 def impact_context(connection: sqlite3.Connection, question: str) -> SqlResult:
     """Add measurement context to an unanswered project impact question."""
     if not re.search(_BASE + r"|театр", question, re.I):
         return MISSING
+    if is_oirad_impact_question(question):
+        rows = _series(connection, UVS, "arts", {2024, 2025})
+        if not rows:
+            return MISSING
+        summary = ("**Тусад нь · Увс аймгийн урлагийн байгууллагуудын жилийн нийт үзүүлэлт**\n\n"
+                   f"{_trend(rows)}\n\nЭнэ дүн аймгийн урлагийн байгууллагуудыг хамарна. "
+                   "Шинэ байр нээгдсэн өдрөөр хуваасан театрын бүртгэл шаардлагатай.")
+        details = ("Ойрад театрын үзэгчдийн тооны өөрчлөлтийг хэмжихэд шинэ байр ашиглалтад орохын өмнөх "
+                   "ба дараах ижил саруудын театрын өөрийн бүртгэл хэрэгтэй. Аймгийн жилийн дүнгээр "
+                   "шинэ барилгын нөлөөг тусад нь тооцох боломжгүй.")
+        return SqlResult(details, tuple(map(_source, rows)), summary=summary)
+
     # Do not substitute national figures for a specified location or a named facility.
     if re.search(r"\bаймаг|\bсум|\bдүүрэг|музейн нэр|ойрад|байгалийн түүхийн|чингис хаан", question, re.I):
         return MISSING

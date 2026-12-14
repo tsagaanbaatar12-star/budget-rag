@@ -5,8 +5,12 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .legal_corpus import source_hint as legal_source_hint
-from .culture_statistics import is_statistics_question
+from .culture_statistics import is_oirad_impact_question, is_statistics_question
 from .calculator import is_calculation
+from .policy_analysis import direct_answer as direct_policy_answer
+from .sql_budget import is_budget_version_comparison
+from .sql_investments import is_local_center_question
+from .sql_transactions import spending_category_limit
 
 
 RouteKind = Literal["sql", "rag", "mixed", "unsupported_sql", "glossary"]
@@ -169,7 +173,7 @@ class Route:
 
     @property
     def allow_reread(self) -> bool:
-        return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics"}
+        return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -215,16 +219,27 @@ def route_question(question: str) -> Route:
         return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
     if is_calculation(question):
         return Route("sql", "calculation", "Асуултад өгсөн тоонуудаар бодно.")
+    if is_oirad_impact_question(question):
+        return Route("unsupported_sql", "impact", "Театрын өмнөх ба дараах хэмжилт шаардлагатай.")
+    if direct_policy_answer(question):
+        return Route("rag", "policy_analysis", "Хуулийн холбогдох заалтыг эшилж тайлбарлана.", analysis=True)
     if (legal_source_hint(question)
             and not is_governor_question(question)
             and not re.search(r"(?:хэдэн\s+(?:төгрөг|тэрбум|сая)|(?:нийт|баталсан)\s+төсөв\s+хэд)", question, re.I)):
         return Route("rag", reason="Хууль, бодлогын заалтыг баримтаас хайна.")
+    if mentions_ministry(question) and not _NATIONAL.search(question) and not _PROJECT.search(question) \
+            and is_budget_version_comparison(question):
+        return Route("sql", "budget", "Анх баталсан болон тодотгосон хуулийн дүнг харьцуулна.")
+    if spending_category_limit(question) is not None:
+        return Route("sql", "transactions", "Шилэн дансны гүйлгээг зардлын ангиллаар эрэмбэлнэ.")
     if _ANALYSIS.search(question) and not re.search(r"\bхэд(?:эн|ийг|ээр)?\b", question, re.I):
         return Route("rag", reason="Асуултын тайлбар, үндэслэлийг баримтаас хайна.", analysis=True)
     if _IMPACT.search(question) and re.search(r"хэр\s+хэмжээ|хэд|хувиар", question, re.I):
         return Route("unsupported_sql", "impact", "Үйлчилгээний өмнөх ба дараах хэмжилт шаардлагатай.")
     if is_statistics_question(question):
         return Route("sql", "culture_statistics", "Соёлын салбарын жилийн статистикийг харуулна.")
+    if is_local_center_question(question):
+        return Route("sql", "local_center", "Аймаг, сумаар хөрөнгө оруулалтын хавсралтыг шалгана.")
     # Isolate project funding from the minister's appropriation and the older sample.
     if not _TRANSACTION.search(question) and (
         (_PROJECT_FIGURE.search(question) and _NUMBER_REQUEST.search(question)

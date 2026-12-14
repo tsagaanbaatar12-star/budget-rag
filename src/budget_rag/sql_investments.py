@@ -13,6 +13,58 @@ _MISSING = SqlResult("Энэ талаарх мэдээлэл одоогийн с
 _PROJECT_CODE = re.compile(r"\b(?:УТ|OT|ОТ)\s*\d{9,10}\b", re.I)
 _NATURAL_HISTORY = re.compile(r"байгалийн\s+түүхийн\s+музей", re.I)
 
+_LOCAL_CENTER = re.compile(r"соёлын\s+төв", re.I)
+_LOCAL_BUILDING = re.compile(r"төсөвлө|төсөвт\s+тус|төсл\w*\s+тус|барихаар|барих", re.I)
+_PLACE_NAME = r"[А-Яа-яЁёӨөҮү]+(?:[-–][А-Яа-яЁёӨөҮү]+)*"
+_PROVINCE = re.compile(rf"\b({_PLACE_NAME})\s+айм(?:гийн|аг|агт)\b", re.I)
+_SOUM = re.compile(rf"\b({_PLACE_NAME})\s+сум(?:ын|анд|д)?\b", re.I)
+_UNNAMED = {"манай", "танай", "тухайн", "энэ", "тэр", "аль"}
+
+
+def is_local_center_question(question: str) -> bool:
+    return bool(_LOCAL_CENTER.search(question) and _LOCAL_BUILDING.search(question) and _SOUM.search(question))
+
+
+def local_center_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """Look up a named soum's building projects in the full annexes."""
+    province = _PROVINCE.search(question)
+    soum = _SOUM.search(question)
+    if not province or not soum or province[1].casefold() in _UNNAMED or soum[1].casefold() in _UNNAMED:
+        return SqlResult("Аль аймгийн, аль сумын соёлын төвийг асууж байна вэ? Аймаг, сумын нэрээ бичээрэй. "
+                         "Жишээ нь «[Аймгийн нэр] аймгийн [сумын нэр] суманд соёлын төв барихаар "
+                         "төсөвлөсөн үү?» гэж асуугаарай. Оныг мэдэж байвал нэмээрэй.", ())
+    years = {int(year) for year in _YEAR.findall(question)}
+    status = None
+    if re.search(r"анх\s+батал|батлагд|гүйцэтгэл", question, re.I):
+        return _MISSING
+    if re.search(r"тодотго", question, re.I):
+        status = AMENDMENT_STATUS
+    elif re.search(r"өргөн\s+мэдүүл|төсвийн\s+төсөл", question, re.I):
+        status = STATUS
+    rows = connection.execute(
+        "SELECT * FROM investments WHERE record_type='project' AND source_page IS NOT NULL "
+        "AND kind='Барилга байгууламж' AND budget_status IN (?, ?) ORDER BY fiscal_year, csv_row",
+        (AMENDMENT_STATUS, STATUS),
+    )
+    place = (province[1].casefold(), soum[1].casefold())
+    matches = [
+        row for row in rows
+        if (row["province_or_city"].strip().casefold(), row["soum_or_district"].casefold().split(" сум", 1)[0].strip()) == place
+        and _LOCAL_CENTER.search(row["project_name"])
+        and (not years or row["fiscal_year"] in years)
+        and (status is None or row["budget_status"] == status)
+    ]
+    if not matches:
+        return _MISSING
+    lines = [f"{province[1]} аймаг, {soum[1]} сумын соёлын төвийн барилгад дараах жилийн санхүүжилтийг тусгажээ.", ""]
+    for row in matches:
+        lines.append(f"- {row['fiscal_year']} он · {row['budget_status']} · {row['project_id']} — "
+                     f"{_format_mnt(row['annual_funding_100th_mnt'])}.")
+    if years - {row["fiscal_year"] for row in matches}:
+        missing = ", ".join(map(str, sorted(years - {row["fiscal_year"] for row in matches})))
+        lines.append(f"\n{missing} оны хувьд. Энэ талаарх мэдээлэл одоогийн санд алга")
+    return SqlResult("\n".join(lines), tuple(dict.fromkeys(source for row in matches for source in _source([row]))))
+
 
 def _source(rows: list[sqlite3.Row]) -> tuple[str, ...]:
     first = rows[0]
@@ -36,9 +88,26 @@ def _one_project(rows: list[sqlite3.Row], question: str, label: str) -> SqlResul
         matches = [r for r in rows if r["project_id"] == requested]
     else:
         matches = [r for r in rows if _NATURAL_HISTORY.search(r["project_name"])]
-        if re.search(r"үзмэр|тоног|үзүүлэг", question, re.I):
+        asks_equipment = bool(re.search(r"үзмэр|тоног|үзүүлэг", question, re.I))
+        asks_building = bool(re.search(r"барилг", question, re.I))
+        if asks_building and asks_equipment:
+            buildings = [row for row in matches if row["kind"] == "Барилга байгууламж"]
+            equipment = [row for row in matches if row["kind"] == "Тоног төхөөрөмж"]
+            if len(buildings) != 1 or len(equipment) != 1:
+                return _MISSING
+            building, equipment_row = buildings[0], equipment[0]
+            short = (
+                f"{label} — Байгалийн түүхийн музей.\n"
+                f"- Барилгын санхүүжилт: **{_format_mnt(building['annual_funding_100th_mnt'])}**.\n"
+                f"- Үзмэрийн тоноглол, тоног төхөөрөмжийн санхүүжилт: "
+                f"**{_format_mnt(equipment_row['annual_funding_100th_mnt'])}**.\n\n"
+                "Хавсралтад тоноглолыг тусдаа төслийн кодоор тусгасан. Тоноглолын дүн барилгын дүнд багтаагүй."
+            )
+            return SqlResult(f"{_detail(building)}\n{_detail(equipment_row)}",
+                             _source([building]) + _source([equipment_row]), summary=short)
+        if asks_equipment:
             matches = [r for r in matches if r["kind"] == "Тоног төхөөрөмж"]
-        elif re.search(r"барилг", question, re.I):
+        elif asks_building:
             matches = [r for r in matches if r["kind"] == "Барилга байгууламж"]
     if len(matches) != 1:
         return _MISSING

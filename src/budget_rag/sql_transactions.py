@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections import defaultdict
 from decimal import Decimal
 
 from .ingestion import is_financing_received, is_repayable_loan
@@ -31,6 +32,32 @@ _NON_SPENDING_QUESTIONS = {
 }
 
 
+_CATEGORY_REQUEST = re.compile(
+    r"зардлын\s+ангилал|ямар\s+зардл|(?:топ|хамгийн\s+(?:их|өндөр)(?:\s+дүнтэй)?)\s+[\w]+\s+зард",
+    re.I,
+)
+_TOP_CATEGORIES = re.compile(
+    r"(?:топ|хамгийн\s+(?:их|өндөр)(?:\s+дүнтэй)?)\s+(?:эхний\s+)?"
+    r"(?P<count>[1-9]\d?\b|нэг|хоёр|гур(?:ав|в)|дөр(?:өв|в)|тав|зургаа|долоо|найм|ес|арав)",
+    re.I,
+)
+_COUNT_WORDS = {"нэг": 1, "хоёр": 2, "гурав": 3, "гурв": 3, "дөрөв": 4, "дөрв": 4,
+                "тав": 5, "зургаа": 6, "долоо": 7, "найм": 8, "ес": 9, "арав": 10}
+
+
+def spending_category_limit(question: str) -> int | None:
+    """The number of spending categories requested for a Shilendans payer."""
+    if not re.search(r"шилэн\s+данс", question, re.I) or not _CATEGORY_REQUEST.search(question):
+        return None
+    if re.search(r"хүлээн\s+авагч|хэнд", question, re.I):
+        return None
+    match = _TOP_CATEGORIES.search(question)
+    if match:
+        count = match["count"].casefold()
+        return int(count) if count.isdecimal() else _COUNT_WORDS.get(count)
+    return None
+
+
 def _has_named_recipient(question: str) -> bool:
     return bool(re.search(r"компан|байгууллаг|газарт|театр|музей|номын\s+сан|хэнд|хүлээн\s+авагч", question, re.I))
 
@@ -48,7 +75,10 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         )
     period = f"{year} оны" if year else f"{available[0]} – {available[-1]} хугацааны"
     recipient, payer = _match_parties(connection, question)
-    rank_question = re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
+    category_limit = spending_category_limit(question)
+    if category_limit is not None and (not payer or recipient):
+        return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", (TRANSACTION_SOURCE,))
+    rank_question = category_limit is not None or re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
     # No "who got the least" ranking: only payments over 5M must be reported, so most recipients of small
     # amounts are not in the data; the smallest reported ones (tens of thousands of tögrög) were reported
     # voluntarily by a few organizations, and ranking them would mislead.
@@ -132,6 +162,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     elif amount_question:
         avg_100th_mnt = Decimal(total) / len(matched)  # _format_mnt converts hundredths to MNT
         text = f"{scope} нэг гүйлгээний дундаж дүн {_format_mnt(avg_100th_mnt)} байна."
+    elif category_limit is not None:
+        assert payer is not None
+        text, short, ranked_sources = _rank_spending_categories(
+            connection, matched, payer[1], period, category_limit, doubtful, financing, loans,
+        )
     elif rank_question and not recipient:
         grouped = connection.execute(
             f"SELECT recipient_canonical, SUM(amount_100th_mnt) AS amount, COUNT(*) AS n, "
@@ -325,8 +360,41 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"Эх сурвалжид энэ хүлээн авагчийг {len(spellings)} янзаар бичсэн ({', '.join(spellings)}). "
             "Нэг байгууллага гэж нэгтгэж тооцов."
         )
-    return SqlResult(text, _monthly_sources(matched, named_orgs=len(payers) > 1), tuple(caveats),
-                     summary="\n".join(short))
+    sources = (ranked_sources if category_limit is not None and not (asked or count_question or amount_question)
+               else _monthly_sources(matched, named_orgs=len(payers) > 1))
+    return SqlResult(text, sources, tuple(caveats), summary="\n".join(short))
+
+
+def _rank_spending_categories(
+    connection: sqlite3.Connection, rows: list[sqlite3.Row], payer: str, period: str, limit: int,
+    doubtful: dict[int, str], financing: list[sqlite3.Row], loans: list[sqlite3.Row],
+) -> tuple[str, list[str], tuple[str, ...]]:
+    from .overview import econ_key, econ_names
+
+    groups: dict[str, list[sqlite3.Row]] = defaultdict(list)
+    names = econ_names(connection)
+    for row in rows:
+        groups[econ_key(row["econ_code"], row["econ_name"])].append(row)
+    totals = {code: sum(row["amount_100th_mnt"] for row in group) for code, group in groups.items()}
+    top = sorted(groups, key=lambda code: (-totals[code], code))[:limit]
+    heading = f"{payer} · {period} Шилэн дансанд тайлагнасан хамгийн их дүнтэй {len(top)} зардлын ангилал"
+    details, short, citations = [heading], [heading], []
+    for i, code in enumerate(top, 1):
+        group = groups[code]
+        name = names.get(code) or "Эдийн засгийн ангиллын нэр тодорхойгүй"
+        mark = _marks(",".join(str(row["csv_row"]) for row in group), doubtful, financing, loans)
+        label = f"{i}. {name}" + (f" ({code})" if code else "")
+        details.append(f"{label} — {_format_mnt(totals[code])}, {len(group)} гүйлгээ{mark}.")
+        sign = " ⚠" if "⚠" in mark else " ℹ" if "ℹ" in mark else ""
+        short.append(f"{label} — **{_readable(totals[code])}**{sign}.")
+        citations.append(tuple(
+            f"{code or 'Кодгүй'} · {source}" for source in _monthly_sources(group, named_orgs=False)
+        ))
+    # Give each ranked category a source among the first visible citations.
+    sources = tuple(dict.fromkeys([group[0] for group in citations] + [
+        source for group in citations for source in group
+    ]))
+    return "\n".join(details), short, sources
 
 
 def _marks(csv_rows: str, doubtful: dict[int, str], financing: list[sqlite3.Row], loans: list[sqlite3.Row]) -> str:
