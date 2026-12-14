@@ -285,3 +285,72 @@ def investment_by_place_answer(connection: sqlite3.Connection, question: str) ->
                  "чадал хэрэгтэй. Тэдгээр мэдээлэл санд ороогүй.")
     summary = "\n\n".join(short) + "\n\n" + note
     return SqlResult("\n\n".join(lines) + "\n\n" + note, tuple(sources), summary=summary)
+
+
+# "Ховд аймагт соёлын салбарт ямар барилга барих гэж байна, хэдэн төгрөг төсөвлөсөн бэ?" (owner's test question,
+# 2026-12-14): it got "санд алга" although the annexes list the aimag's projects. One aimag (or the capital), each
+# annex apart. "Төв" needs "аймаг" after it (the word also means a centre); "Сүхбаатар дүүрэг" is in the capital.
+AIMAGS = ("Архангай", "Баян-Өлгий", "Баянхонгор", "Булган", "Говь-Алтай", "Говьсүмбэр", "Дархан-Уул", "Дорноговь",
+          "Дорнод", "Дундговь", "Завхан", "Орхон", "Өвөрхангай", "Өмнөговь", "Сүхбаатар", "Сэлэнгэ", "Төв", "Увс",
+          "Ховд", "Хөвсгөл", "Хэнтий", "Улаанбаатар")
+_PLACE_PROJECT = re.compile(r"барилг|барих|хөрөнгө\s+оруулалт|төсл|төсөл|байгууламж", re.IGNORECASE)
+
+
+def place_named(question: str) -> str | None:
+    for name in AIMAGS:
+        pattern = r"\bтөв\s+айм" if name == "Төв" else rf"\b{re.escape(name)}(?!\w*\s+дүүр)"
+        if re.search(pattern, question, re.IGNORECASE):
+            return name
+    return None
+
+
+# A sector of the ministry or a general "ямар барилга / төсөл", so that "Улаанбаатарын метроны төсөл" (another
+# ministry's object) is not answered with the ministry's projects there.
+_GENERAL_ASK = re.compile(r"(?:ямар|аль)\s+(?:\S+\s+)?(?:барилг|төсл|төсөл|байгууламж|хөрөнгө)|төсөл\s+(?:бий|байгаа)"
+                          r"|соёл|спорт|аялал\s+жуулчлал|залуучууд", re.IGNORECASE)
+
+
+def is_place_projects_question(question: str) -> bool:
+    return bool(place_named(question) and _PLACE_PROJECT.search(question) and _GENERAL_ASK.search(question))
+
+
+def place_projects_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """The named aimag's projects in the 2026 amendment annex and the 2027 bill, each annex apart, the sector asked
+    about first; another sector's projects are named when the one asked about has none."""
+    place = place_named(question)
+    sectors = [name for name, pattern in _SECTORS if re.search(pattern, question, re.I)]
+    years = {int(year) for year in _YEAR.findall(question)}
+    rows = [row for row in connection.execute(
+        "SELECT * FROM investments WHERE record_type = 'project' AND source_page IS NOT NULL "
+        "AND budget_status IN (?, ?) ORDER BY fiscal_year, csv_row", (AMENDMENT_STATUS, STATUS))
+        if row["province_or_city"].strip() == place and (not years or row["fiscal_year"] in years)]
+    where = place if place == "Улаанбаатар" else f"{place} аймаг"
+    asked = [row for row in rows if not sectors or row["sector"] in sectors]
+    if not rows:
+        return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. Хөрөнгө оруулалтын хавсралтуудад (2026 оны "
+                         f"тодотгол, 2027 оны төсөл) {where}т яамны багцын төсөл алга.", ())
+    what = " ба ".join(name.lower() for name in sectors) + "ын салбарын" if sectors else "яамны багцын"
+    short, lines = [], []
+    if sectors and not asked:
+        short.append(f"{where}т {what} төсөл хавсралтуудад алга. Бусад салбарын төслүүд:")
+    shown = asked or rows
+    for (year, status) in dict.fromkeys((row["fiscal_year"], row["budget_status"]) for row in shown):
+        annex = [row for row in shown if (row["fiscal_year"], row["budget_status"]) == (year, status)]
+        total = sum(row["annual_funding_100th_mnt"] for row in annex)
+        head = f"**{year} оны {status}**, {where}, {what if asked else 'бусад салбарын'} {len(annex)} төсөл, {_readable(total)}:"
+        items = [f"- {row['project_name']} ({row['soum_or_district'] or 'сум бичээгүй'}, {row['sector'].lower()}): "
+                 f"{year} онд {_readable(row['annual_funding_100th_mnt'])}"
+                 + (f", {row['start_year']}–{row['end_year']} онд хэрэгжинэ" if row["start_year"] and row["end_year"] else "")
+                 for row in annex]
+        short.append(head + "\n" + "\n".join(items))
+        lines.append(f"**{year} оны {status}**\n" + "\n".join(_detail(row) for row in annex))
+    others = [row for row in rows if asked and row not in asked]
+    if others:
+        names = ", ".join(sorted({row["sector"].lower() for row in others}))
+        short.append(f"Үүнээс гадна {names}ын {len(others)} төсөл бий (дэлгэрэнгүйд).")
+        lines.append("**Бусад салбар**\n" + "\n".join(_detail(row) for row in others))
+    note = ("Эдгээр нь тухайн жилд олгохоор төлөвлөсөн санхүүжилт, бодит зарцуулалт биш. 2026 оных нь тодотголын "
+            "хавсралт, 2027 оных нь УИХ-д өргөн мэдүүлсэн төслийн хавсралт, хоёрыг нэмээгүй.")
+    sources = tuple(dict.fromkeys(source for year in dict.fromkeys(row["fiscal_year"] for row in rows)
+                                  for source in _source([row for row in rows if row["fiscal_year"] == year])))
+    return SqlResult("\n\n".join(lines) + "\n\n" + note, sources, summary="\n\n".join(short) + "\n\n" + note)

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from .config import GLOSSARY_PATH, Settings
 from .culture_statistics import impact_context
 from .embeddings import create_embedder
-from .generation import OTHER_GOVERNOR, evidence_prompt, generate
+from .generation import LOCAL_AUDIT, OTHER_GOVERNOR, evidence_prompt, generate
 from .glossary import cached_glossary, entry_layers, find_terms, format_related, is_definition_question
 from . import question_types
 from .policy_analysis import find_answer as find_policy_answer
@@ -16,6 +16,7 @@ from .retrieval import (WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_quer
                         only_other_governors, other_governors, rank)
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql
+from .sql_budget import version_difference
 from .transliteration import index_vocabulary, is_latin, understand
 
 
@@ -59,7 +60,7 @@ def _source_label(chunk: RetrievedChunk, number: int) -> str:
     url = metadata.get("source_url")
     local = metadata.get("local_file_path")
     target = f"[эх сурвалж]({url})" if url else str(local or "линк байхгүй")
-    scope = " (аймгийн байгууллагын аудит — яамны төсөвт хамаарахгүй)" if chunk.local else ""
+    scope = f" ({LOCAL_AUDIT} — яамны төсөвт хамаарахгүй)" if chunk.local else ""
     others = ", ".join(other_governors(metadata))
     if others:
         scope = (f" ({OTHER_GOVERNOR}: {others} — яамны төсөвт хамаарахгүй)" if only_other_governors(metadata)
@@ -151,6 +152,8 @@ def _evidence_text(chunk: RetrievedChunk) -> str:
         fields.append("OCR шалгалт шаардлагатай")
     if metadata.get("notes"):
         fields.append(f"Эх тэмдэглэл: {metadata['notes']}")
+    if chunk.local:
+        fields.append(f"Хамрах хүрээ: {LOCAL_AUDIT}, яамны төсөвт хамаарахгүй")
     others = ", ".join(other_governors(metadata))
     if others and only_other_governors(metadata):
         fields.append(f"Хамрах хүрээ: {OTHER_GOVERNOR} ({others}), Соёл, спорт, аялал жуулчлал, залуучуудын яамны "
@@ -330,13 +333,16 @@ def _reread_note(settings: Settings, canonical: str) -> str:
 def _layers(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> tuple[Answer, Route]:
     """The answer to a Cyrillic question: glossary, tables and/or documents."""
     route = route_question(question)
-    if route.dataset in {"calculation", "project_metrics", "culture_statistics", "local_center"}:
+    if route.dataset in {"calculation", "project_metrics", "culture_statistics", "local_center", "place_projects"}:
         return _sql_layers(answer_sql(connection, route.dataset, question)), route
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
     definition = is_definition_question(question)
     # "X гэж юу вэ?" about a glossary term -> answer from the glossary, exactly.
     if terms and definition and route.kind == "rag":
         layers, route = _glossary_layers(terms), Route("glossary", reason="Нэр томьёоны толиос шууд хариулав.")
+        example = version_difference(connection, question)
+        if example:  # "… анх баталсан төсвөөс юугаараа ялгаатай вэ?": the ministry's two figures after the definition
+            layers = _join(layers, _sql_layers(example))
     else:
         layers, route = _answer_with_data(connection, settings, question, route, verbose,
                                           defined=bool(terms and definition))

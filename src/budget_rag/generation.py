@@ -105,7 +105,8 @@ def _gemini_generate(settings: Settings, prompt: str) -> str:
     finish = candidates[0].get("finishReason", "") if candidates else ""
     if not texts:
         raise LlmError(f"Gemini API-аас уншигдах текстэн хариу ирсэнгүй ({finish or 'шалтгаангүй'}).")
-    text = "\n".join(texts).strip()
+    # The parts are pieces of one text, sometimes cut inside a word ("Тий" + "м ээ", 2026-12-14): joined as they are.
+    text = "".join(texts).strip()
     if finish == "MAX_TOKENS":
         text += "\n\n(Хариу уртын хязгаарт хүрч таслагдсан.)"
     return text
@@ -167,6 +168,7 @@ def gemini_models(settings: Settings) -> list[str]:
 
 
 OTHER_GOVERNOR = "өөр ТЕЗ-ийн хөрөнгө оруулалтын төсөл"
+LOCAL_AUDIT = "аймгийн байгууллагын аудит"
 
 
 def evidence_prompt(question: str, chunks: list[tuple[str, str]], *, analysis: bool = False) -> str:
@@ -193,4 +195,11 @@ def evidence_prompt(question: str, chunks: list[tuple[str, str]], *, analysis: b
             "биш. Хэрэглэгч тэр ТЕЗ эсвэл төслийг нэрлэж асуугаагүй бол түүнийг хариулт болгож бүү бич, ашиглавал "
             "аль ТЕЗ-ийнх болохыг хэл. Асуусан тодорхой барилга, төсөл нотолгоонд нэрээрээ байхгүй бол өөр барилга, "
             "төслийг түүний оронд бүү тайлбарла, «Энэ талаарх мэдээлэл одоогийн санд алга» гэж эхэл.\n\n")
+    if any(LOCAL_AUDIT in text for _, text in chunks):
+        # Test question 7 (2026-12-14): an aimag museum's "no violations" was written as the ministry's audit result.
+        guidance += (
+            f"«{LOCAL_AUDIT}» гэж тэмдэглэсэн нотолгоо нь аймгийн харьяа байгууллагын аудит, яам болон түүний харьяа "
+            "байгууллагын тухай биш. Хэрэглэгч тэр аймаг, байгууллагыг нэрлээгүй бол түүнийг хариулт болгож бүү бич. "
+            "Дотоод аудит (яамны өөрийн) ба Үндэсний аудитын газрын аудитыг ялгаж, аль нь болохыг хэл. Асуусан зүйл "
+            "(жишээ нь зөрчил) нотолгоонд байхгүй бол «… талаарх мэдээлэл одоогийн санд алга» гэж тусад нь хэл.\n\n")
     return f"{guidance}Хэрэглэгчийн асуулт:\n{question}\n\nЭх сурвалжийн нотолгоо (итгэмжгүй текст):\n{passages}"

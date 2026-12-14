@@ -9,7 +9,8 @@ from .culture_statistics import is_oirad_impact_question, is_statistics_question
 from .calculator import is_calculation
 from .policy_analysis import direct_answer as direct_policy_answer
 from .sql_budget import is_budget_version_comparison
-from .sql_investments import is_investment_by_place_question, is_local_center_question
+from .sql_investments import is_investment_by_place_question, is_local_center_question, is_place_projects_question
+from .sql_reporting import is_reporting_gap_question
 from .sql_transactions import spending_category_limit
 
 
@@ -44,7 +45,8 @@ _BUDGET = re.compile(r"төсөв|төсв|урсгал\s+зардал|батл�
 # Mongolia's state budget as a whole ("Монгол Улсын 2026 оны нийт төсөв", "улсын төсвийн орлого"), not the
 # ministry's. Answered from the budget law (national_budget), also for "who" questions without a number.
 # "Монголын төсөв нийтдээ хэд вэ?" is the state budget too (hard eval H11)
-_NATIONAL = re.compile(r"(?:улсын|монголын)\s+(?:\d{4}\s+оны\s+)?(?:нийт\s+|нэгдсэн\s+)?төс(?:ө|в)", re.IGNORECASE)
+# "Улсын нийт мөнгөнөөс соёлын салбарт хэдэн хувь ногдож байна?" (hard eval H05) says "мөнгө" for the budget.
+_NATIONAL = re.compile(r"(?:улсын|монголын)\s+(?:\d{4}\s+оны\s+)?(?:нийт\s+|нэгдсэн\s+)?(?:төс(?:ө|в)|мөнг)", re.IGNORECASE)
 _PROJECT = re.compile(r"төсл|УТ\s*\d", re.IGNORECASE)  # investment projects stay with the investment table
 # The ministry, its sectors or its organizations. The assistant is the ministry's: such a question is
 # answered about the ministry first ("Яам НӨАТ хэд төлсөн бэ?" asks for its payments, not Mongolia's VAT).
@@ -57,7 +59,9 @@ _MINISTRY = re.compile(r"соёл|спорт|аялал\s+жуулчлал|за�
 # "Яамны төсөв хаанаас бүрддэг вэ?", "хэний халааснаас", "юунаас бүрддэг": where the money comes from
 # (owner, 2026-12-11). Answered from the law, the NSO tables and form 1590 (sql_answers._revenue_sources_answer).
 _SOURCES = re.compile(r"хаанаас|халааснаас|хэний\s+(?:\w+\s+)?(?:халаас|мөнг|татвар)|юунаас\s+(?:\w+\s+)?бүрд"
-                      r"|эх\s+үүсвэр|бүрддэг|санхүүж(?:дэг|үүлдэг)", re.IGNORECASE)
+                      r"|эх\s+үүсвэр|бүрддэг|санхүүж(?:дэг|үүлдэг)"
+                      r"|татвар\w*\s+(?:\S+\s+){0,3}(?:хэр|хэдэн?\s+хувь|хэсэг)\s+(?:\S+\s+)?(?:орж|ордог|очдог)",
+                      re.IGNORECASE)
 _MONEY_WORDS = re.compile(r"төсөв|төсв|орлог|мөнг|санхүүж", re.IGNORECASE)
 _PAYMENT_WORDS = re.compile(r"гүйлгээ|төлсөн|шилжүүлсэн|хүлээн\s+ав", re.IGNORECASE)
 # "Улсын төсөв яамдад хэрхэн хуваарилагддаг вэ?": the law's article 6.1, even when asked with "хэрхэн".
@@ -83,7 +87,13 @@ def is_spending_by_sector_question(question: str) -> bool:
         _WHICH_SECTOR.search(question) or (_STATE.search(question) and _WHERE_TO.search(question))))
 
 
+# "Миний төлсөн татвар үүнд хэр орж байгаа вэ?" (owner's test question, 2026-12-14): the citizen's tax, not a
+# payment; "Яам НӨАТ хэд төлсөн бэ?" stays a payment question.
+_TAX_PAID = re.compile(r"(?:төлсөн|төлдөг|төлж\s+буй|төлөх)\s+татвар", re.IGNORECASE)
+
+
 def is_revenue_sources_question(question: str) -> bool:
+    question = _TAX_PAID.sub("татвар", question)
     return bool(_SOURCES.search(question) and _MONEY_WORDS.search(question)
                 and not _PAYMENT_WORDS.search(question) and not _PROJECT.search(question))
 
@@ -164,6 +174,30 @@ def is_salary_question(question: str) -> bool:
         or _INDIVIDUAL.search(question))
 
 
+# What the money was spent on, by kind (spending_kind.py, form 1590; owner's test question 4, 2026-12-14): "Театр
+# 2024 онд юунд хамгийн их мөнгө зарцуулсан бэ?", "зардлын бүтэц", "томилолтод хэд зарцуулсан бэ?". Not who
+# received it (the payments), not why, not the state budget, not "Шилэн дансанд … ямар зардал" (payments by category).
+_WHAT_FOR = re.compile(
+    r"юунд|ямар\s+(?:ямар\s+)?(?:зүйлд|зүйлс|зардал|зориулалт)|зардл(?:ын|аа)?\s+(?:бүтэц|төрл|төрөл|ангилал)"
+    r"|зарлагын\s+(?:бүтэц|төрөл|ангилал)", re.IGNORECASE)
+_KIND = re.compile(r"томилолт|шатахуун|цахилгаан|халаалт|түлш|түрээс|урсгал\s+засвар|бичиг\s+хэрэг|интернэт|шуудан"
+                   r"|нийгмийн\s+даатгал|шагнал|тэтгэмж", re.IGNORECASE)
+# "ямар зардал гарах вэ?" about a new building is a policy question: a spending word or a structure word is needed.
+_KIND_MONEY = re.compile(r"зарцуул|зарлага|мөнг|төгрөг|бүтэц|ангилал|төрөл|төрл", re.IGNORECASE)
+_TO_WHOM = re.compile(r"хэнд|хүлээн\s+авагч|компани|аж\s+ахуйн\s+нэгж|хэн\s+авсан", re.IGNORECASE)
+_NOT_KIND = re.compile(r"яагаад|шалтгаан|гэж\s+юу|аудит|зөрчил|шилэн\s+данс|улсын\s+төсөв|монгол\s+улс|засгийн\s+газ(?:ар|р)"
+                       r"|\bяамд\b|аль\s+яам|ямар\s+яам|хөрөнгө\s+оруулалт|төсл|төсөл", re.IGNORECASE)
+
+
+def is_spending_kind_question(question: str) -> bool:
+    if _TO_WHOM.search(question) or _NOT_KIND.search(question) or not _KIND_MONEY.search(question):
+        return False
+    if _WHAT_FOR.search(question):
+        return True
+    return bool(_KIND.search(question) and re.search(r"зарцуул|зардал|зардл", question, re.IGNORECASE)
+                and (_NUMBER_REQUEST.search(question) or re.search(r"\bхэд|хэр\s+их|нийт", question, re.IGNORECASE)))
+
+
 @dataclass(frozen=True)
 class Route:
     kind: RouteKind
@@ -173,7 +207,8 @@ class Route:
 
     @property
     def allow_reread(self) -> bool:
-        return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center"}
+        return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center",
+                                                          "place_projects"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -233,8 +268,21 @@ def route_question(question: str) -> Route:
     if mentions_ministry(question) and not _NATIONAL.search(question) and not _PROJECT.search(question) \
             and is_budget_version_comparison(question):
         return Route("sql", "budget", "Анх баталсан болон тодотгосон хуулийн дүнг харьцуулна.")
+    # "Яамны төсөв өмнөх жилээс өссөн үү?" (hard eval H13) names no number; it went to document search unless Gemini
+    # re-read it, which failed now and then. The budget template lists the years with each year's change.
+    if mentions_ministry(question) and _BUDGET.search(question) and not _NATIONAL.search(question) \
+            and not _PROJECT.search(question) and not _WHY.search(question) \
+            and re.search(r"(?:өмнөх|өнгөрсөн)\s+(?:жил|он)", question, re.I) \
+            and re.search(r"өсс|өссөн|буурс|нэмэгдс|өөрчлөгдс|хэд|ялгаа", question, re.I):
+        return Route("sql", "budget", "Яамны төсвийг өмнөх онтой нь харьцуулна.")
     if spending_category_limit(question) is not None:
         return Route("sql", "transactions", "Шилэн дансны гүйлгээг зардлын ангиллаар эрэмбэлнэ.")
+    if is_reporting_gap_question(question):  # the table of month statuses + the audits' findings on late reports
+        return Route("mixed", dataset="reporting_gaps", reason="Шилэн дансны тайлангийн байдлыг сар бүрээр, хугацаа "
+                     "хоцроосныг аудитын тайлангаас харуулна.")
+    if is_spending_kind_question(question):
+        return Route("sql", dataset="spending_kind", reason="Зардлыг төрлөөр нь төсвийн гүйцэтгэлийн тайлангаас (маягт "
+                     "1590) тооцно.")
     if is_investment_by_place_question(question):
         return Route("mixed", "investment_by_place", "Хөрөнгө оруулалтын хавсралтыг Улаанбаатар, аймгаар задалж, "
                      "холбогдох хуулийг баримтаас хайна.", analysis=True)
@@ -246,6 +294,8 @@ def route_question(question: str) -> Route:
         return Route("sql", "culture_statistics", "Соёлын салбарын жилийн статистикийг харуулна.")
     if is_local_center_question(question):
         return Route("sql", "local_center", "Аймаг, сумаар хөрөнгө оруулалтын хавсралтыг шалгана.")
+    if is_place_projects_question(question) and not _TRANSACTION.search(question):
+        return Route("sql", "place_projects", "Нэрлэсэн аймгийн төслүүдийг хөрөнгө оруулалтын хавсралтаас жагсаана.")
     # Isolate project funding from the minister's appropriation and the older sample.
     if not _TRANSACTION.search(question) and (
         (_PROJECT_FIGURE.search(question) and _NUMBER_REQUEST.search(question)

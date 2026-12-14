@@ -8,13 +8,15 @@ import sqlite3
 from .calculator import calculate
 from .culture_statistics import statistics_answer
 from .salary import salary_answer
+from .spending_kind import spending_kind_answer
+from .sql_reporting import reporting_gaps_answer
 from .sql_budget import (
-    MINISTER, PREDECESSORS, _MANY_YEARS, _budget_answer, _governor_answer, _investment_answer, ministry_law_by_year,
+    MINISTER, PREDECESSORS, _MANY_YEARS, years_compared, _budget_answer, _governor_answer, _investment_answer, ministry_law_by_year,
 )
 from .sql_common import SqlResult, _YEAR, _match_parties, _readable
 from .sql_coverage import _coverage_answer
 from .sql_execution import OrgExecution, _execution_answer, execution_by_org
-from .sql_investments import investment_by_place_answer, local_center_answer, project_answer
+from .sql_investments import investment_by_place_answer, local_center_answer, place_projects_answer, project_answer
 from .sql_national import _REVENUE_QUESTION, _national_answer
 from .sql_revenue import _revenue_sources_answer, _state_tax_estimate
 from .sql_transactions import NON_SPENDING_LABELS, _NON_SPENDING_QUESTIONS, _transaction_answer, spending_category_limit
@@ -31,12 +33,14 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
     anonymous counts in usage.py; the same tests as the templates themselves)."""
     if dataset in {"coverage", "governor", "revenue_sources", "salary", "calculation", "project_metrics"}:
         return dataset
-    if dataset == "investment_by_place":  # a project-investment template: no new topic in the Supabase check
+    if dataset in {"investment_by_place", "place_projects"}:  # project templates: no new topic in the Supabase check
         return "project_metrics"
-    if dataset == "execution":
+    if dataset in {"execution", "spending_kind"}:  # both from form 1590: no new topic in the Supabase check
         return "budget_execution"
+    if dataset == "reporting_gaps":
+        return "coverage"
     if dataset in {"budget", "investment"}:
-        years_named = set(_YEAR.findall(question))
+        years_named = years_compared(question)
         many = len(years_named) >= 2 or (not years_named and _MANY_YEARS.search(question)
                                          and not re.search(r"тодотг|анх\s+батал", question, re.I))
         return "ministry_budget_by_year" if many else "ministry_budget"
@@ -67,6 +71,8 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
         return project_answer(connection, question)
     if dataset == "investment_by_place":
         return investment_by_place_answer(connection, question)
+    if dataset == "place_projects":
+        return place_projects_answer(connection, question)
     if dataset == "calculation":
         return calculate(question)
     if dataset == "coverage":
@@ -77,6 +83,10 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
         return _execution_answer(connection, question)
     if dataset == "salary":
         return salary_answer(connection, question)
+    if dataset == "spending_kind":
+        return spending_kind_answer(connection, question)
+    if dataset == "reporting_gaps":
+        return reporting_gaps_answer(connection, question)
     if dataset == "transactions":
         return _transaction_answer(connection, question)
     if dataset == "national":

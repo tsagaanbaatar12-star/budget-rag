@@ -29,6 +29,12 @@ LOCAL_PENALTY = 0.05
 # Investment-annex parts carry their governors (`ingestion.tag_governors`); other governors' parts are labelled in
 # the sources and in the model's excerpts, not ranked lower: a −0.03 / −0.05 penalty left H16's top 5 almost the same
 # (its best parts list both governors) and cost search Hit@1 73% → 70% (gemini) / 57% → 51% (e5) (2026-12-14).
+# "Аудитын байгууллага яамны 2025 оны санхүүгийн тайланд ямар зөрчил илрүүлсэн бэ?" (owner's test question,
+# 2026-12-14): the National Audit Office's report ranked 105th, below aimag audits and the ministry's internal ones.
+# Not "төрийн аудит": an aimag's Төрийн аудитын газар audits the aimag's bodies (search question R15).
+_ASKS_STATE_AUDIT = re.compile(r"үндэсний\s+аудит|аудитын\s+байгууллага|хараат\s+бус\s+аудит", re.I)
+STATE_AUDIT = "Үндэсний аудитын газар"
+STATE_AUDIT_BOOST = 0.1
 OUR_GOVERNOR = "ЗАЛУУЧУУДЫН САЙД"  # "СОЁЛ, СПОРТ, АЯЛАЛ ЖУУЛЧЛАЛ, ЗАЛУУЧУУДЫН САЙД", sometimes on two lines
 _TITLE_WORDS = {"монгол", "улсын", "тэргүүн", "сайд", "дарга", "бөгөөд", "газрын", "ерөнхий"}
 LEXICAL_WEIGHT = 0.18  # the rest (0.82) is the meaning-based (dense) score
@@ -179,6 +185,7 @@ def rank(
         json.loads(row["metadata_json"]).get("source_id") for row in candidates if _LOCAL_AUDIT.search(row["body"])
     } - {None}
     penalty = 0.0 if _ASKS_LOCAL.search(question) else LOCAL_PENALTY
+    state_audit = bool(_ASKS_STATE_AUDIT.search(question))
     # Filter by stored model and vector width so incompatible embedding spaces never mix.
     scored: list[RetrievedChunk] = []
     for row in candidates:
@@ -217,6 +224,8 @@ def rank(
             lexical = (len(query_tokens & doc_tokens) + 2) / (len(query_tokens) + 2)
         local = metadata.get("source_id") in local_sources
         combined = (1 - lexical_weight) * dense + lexical_weight * min(1.0, lexical) - (penalty if local else 0.0)
+        if state_audit and STATE_AUDIT in str(metadata.get("publisher") or ""):
+            combined += STATE_AUDIT_BOOST
         if named_clause == locator:
             combined += 1.0
         scored.append(

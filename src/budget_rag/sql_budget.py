@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -19,6 +20,20 @@ BUDGET_LAW_ROLES = "[Төсвийн тухай хууль, 4.1.36–4.1.38 (тө
 # "жил бүр", "оноор", "өмнөх жил", "өссөн үү" ask for several years; "тодотголоор буурсан" compares versions
 _MANY_YEARS = re.compile(r"жил\s+бүр|он\s+бүр|оноор|жилээр|жилүүд|онууд|сүүлийн\s+(?:\w+\s+)?(?:жил|он)|"
                          r"өмнөх\s+(?:жил|он)|өнгөрсөн\s+(?:жил|он)|өссөн|буурсан|өсөлт|бууралт", re.IGNORECASE)
+# "Яамны 2026 оны төсөв хэд вэ? Өнгөрсөн оноос нэмэгдсэн үү, буурсан уу?" (owner's test question, 2026-12-14): one
+# year named and a change asked about -> that year and the one before, as "2025, 2026 оны төсөв" is answered.
+_FROM_LAST_YEAR = re.compile(r"өнгөрсөн\s+(?:жил|он)|өмнөх\s+(?:жил|он)|нэмэгдс|өссөн|буурс|өөрчлөгдс", re.IGNORECASE)
+
+
+def years_compared(question: str) -> set[int]:
+    """The years a budget question names; one year and a change word -> that year and the year before."""
+    years = {int(found) for found in _YEAR.findall(question)}
+    if len(years) == 1 and _FROM_LAST_YEAR.search(question) and not re.search(r"тодотг|анх\s+батал", question, re.I):
+        year = years.pop()
+        return {year - 1, year}
+    return years
+
+
 # budget_facts measure -> the item of the minister's row in article 6.1 ("" = the total)
 _LAW_ITEM = {"нийт зардал": "", "нийт": "", "урсгал зардал": "Урсгал зардал", "хөрөнгө оруулалтын зардал": "Хөрөнгийн зардал"}
 
@@ -223,15 +238,17 @@ def _compare_enacted_versions(connection: sqlite3.Connection, year: int, item: s
     from .budget_law import AMENDED, ORIGINAL
 
     law = ministry_law_by_year(connection).get(year, {})
-    lines, sources, amounts = [], [], []
+    lines, short, sources, amounts = [], [], [], []
     for status in (ORIGINAL, AMENDED):
         version = law.get(status)
         amount = version["items"].get(item) if version else None
         if amount is None:
             lines.append(f"- {status.capitalize()}: Энэ талаарх мэдээлэл одоогийн санд алга")
+            short.append(lines[-1])
         else:
             amounts.append(amount)
             lines.append(f"- {status.capitalize()} ({version['as_of']}): **{_format_mnt(amount)}**.")
+            short.append(f"- {status.capitalize()} ({version['as_of']}): **{_readable(amount)}**.")
             sources.append(_law_citation(year, version, status))
     if not amounts:
         return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", ())
@@ -239,7 +256,34 @@ def _compare_enacted_versions(connection: sqlite3.Connection, year: int, item: s
         change = amounts[1] - amounts[0]
         lines.append(f"Тодотголоор **{_format_mnt(abs(change))}өөр {'өссөн' if change > 0 else 'буурсан'}**."
                      if change else "Тодотголоор дүн хэвээр үлдсэн.")
-    return SqlResult(f"{year} оны сайдын багцын {label}\n\n" + "\n".join(lines), tuple(sources))
+        short.append(f"Тодотголоор **{_readable(abs(change))}өөр {'өссөн' if change > 0 else 'буурсан'}**."
+                     if change else "Тодотголоор дүн хэвээр үлдсэн.")
+    head = f"{year} оны сайдын багцын {label}\n\n"
+    return SqlResult(head + "\n".join(lines), tuple(sources), summary=head + "\n".join(short))
+
+
+# "«Тодотгосон төсөв» гэж юу вэ, анх баталсан төсвөөс юугаараа ялгаатай вэ?" (owner's test question, 2026-12-14):
+# the glossary defines it; the ministry's two enacted figures of the newest year with both show the difference.
+_VERSION_DIFFERENCE = re.compile(r"ялгаа|юугаараа|харьцуул|зөрүү|өөрчлөгд", re.IGNORECASE)
+
+
+def version_difference(connection: sqlite3.Connection, question: str) -> SqlResult | None:
+    """The ministry's first-enacted and amended totals, when a definition question asks how the two differ."""
+    from .budget_law import AMENDED, ORIGINAL
+
+    if not (re.search(r"тодотг", question, re.I) and re.search(r"\bанх", question, re.I)
+            and _VERSION_DIFFERENCE.search(question)):
+        return None
+    law = ministry_law_by_year(connection)
+    both = [year for year, versions in law.items() if {ORIGINAL, AMENDED} <= set(versions)]
+    named = [int(found) for found in _YEAR.findall(question)]
+    year = named[0] if named else (max(both) if both else None)
+    if year is None:
+        return None
+    result = _compare_enacted_versions(connection, year, "", "нийт зардал")
+    if not result.summary:
+        return None
+    return replace(result, summary="Жишээ нь, яамны багцын төсөв:\n\n" + result.summary)
 
 
 def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
@@ -269,7 +313,7 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     label, item = measures[0], _LAW_ITEM.get(measures[0])
     if item is not None and is_budget_version_comparison(question):
         return _compare_enacted_versions(connection, year, item, label)
-    years_named = {int(found) for found in _YEAR.findall(question)}
+    years_named = years_compared(question)
     many_years = len(years_named) >= 2 or (not years_named and _MANY_YEARS.search(question)
                                            and not re.search(r"тодотг|анх\s+батал", question, re.I))
     if item is not None and status_filter in (AMENDED, ORIGINAL) and many_years:

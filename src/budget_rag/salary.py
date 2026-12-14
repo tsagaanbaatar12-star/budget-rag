@@ -35,6 +35,10 @@ _CAPITALS = re.compile(r"\s*[А-ЯЁӨҮ]{3,}(?!\w)")  # "НИЙТ ЗАРЛАГ�
 _TREASURY_ACCOUNT = re.compile(r"\d{9,}$")  # some reports put a row number or a code in the account column
 
 # "Яамны харьяа", "салбарын байгууллагууд", "бүх байгууллага", "хамгийн их": all organizations
+# "Спортын салбарын байгууллагууд ажилчдынхаа цалинд жилд хэдэн төгрөг зарцуулдаг вэ?" (owner's test question,
+# 2026-12-14) got all 81 organizations, culture ones on top. organizations.sector: Shilendans' budget types (31 = the
+# ministry + culture, 16391 = sport); the ministry's central office covers every sector and is left out of either.
+_SECTOR = re.compile(r"(спорт|соёл)\w*\s+(?:\S+\s+)?(?:салбар|байгууллаг)", re.IGNORECASE)
 _ALL = re.compile(r"харьяа|салбар|багц|байгууллагууд|бүх\s+байгууллага|нийлээд|хамгийн|эрэмб", re.IGNORECASE)
 # An organization is named; when the portfolio has none of that name, the total of all must not be given for it.
 _SOME_ORG = re.compile(r"музей|театр|чуулга|цирк|филармони|галерей|хүрээлэн|сургууль|холбоо|номын\s+сан|хороо"
@@ -162,6 +166,15 @@ def salary_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
             return _no_info("Асуултад нэрлэсэн байгууллагыг яамны харьяа байгууллагуудаас таньсангүй. Бүтэн нэрээр нь "
                             "асууна уу.")
         org = MINISTRY_ID  # "Цалинд хэдэн төгрөг зарцуулдаг вэ?": the assistant is the ministry's
+    # "Соёлын байгууллагууд" also reads as the ministry's name ("Соёл, спорт, …"): the sector wins unless "яам" is said.
+    sector = _SECTOR.search(question) if org is None or (org == MINISTRY_ID and not re.search(r"\bяам", question, re.I)) else None
+    if sector:
+        name = "Спорт" if sector[1].casefold().startswith("спорт") else "Соёл"
+        members = {row[0] for row in connection.execute(
+            "SELECT org_id FROM organizations WHERE sector = ? AND org_group != 'Яам'", (name,))}
+        if members:
+            part = {y: [item for item in items if item.org_id in members] for y, items in years.items()}
+            return _all_organizations(part, year, question, sector=name.lower() + "ын салбарын", whole=years)
     if everyone:
         return _all_organizations(years, year, question)
     return _one_organization(years, year, org, connection)
@@ -223,7 +236,9 @@ def _one_organization(years: dict[int, list[OrgSalary]], year: int | None, org: 
     return SqlResult("\n".join(lines), tuple(sources), tuple(_caveats(shown)), summary="\n".join(short))
 
 
-def _all_organizations(years: dict[int, list[OrgSalary]], year: int | None, question: str) -> SqlResult:
+def _all_organizations(years: dict[int, list[OrgSalary]], year: int | None, question: str,
+                       sector: str = "", whole: dict[int, list[OrgSalary]] | None = None) -> SqlResult:
+    """All organizations, or one sector's (`whole`: every organization, for the portfolio's total beside it)."""
     if year is None:
         full = [y for y, items in years.items() if any(i.report_month.endswith("-12") and _usable(i) for i in items)]
         year = max(full) if full else max(years)
@@ -233,9 +248,14 @@ def _all_organizations(years: dict[int, list[OrgSalary]], year: int | None, ques
         return _no_info(f"{year} оны тайлангуудад цалингийн мөр алга.")
     last = max(item.report_month for item in items)
     approved, executed = sum(i.approved for i in items), sum(i.executed for i in items)
-    short = [f"{_period(year, last)} яам болон харьяа байгууллагууд, нийт {len(items)} байгууллага, ажилчдынхаа цалинд "
+    who = f"{sector} байгууллагууд" if sector else "яам болон харьяа байгууллагууд"
+    short = [f"{_period(year, last)} {who}, нийт {len(items)} байгууллага, ажилчдынхаа цалинд "
              f"**{_readable(executed)}** зарцуулсан."]
     ministry = next((item for item in items if item.org_id == MINISTRY_ID), None)
+    if sector:
+        everyone = sum(item.executed for item in (whole or {}).get(year, []) if _usable(item))
+        short.append("Яамны төв аппарат бүх салбарыг хамардаг тул үүнд ороогүй."
+                     + (f" Яамны багцын бүх байгууллагынх {_readable(everyone)}." if everyone else ""))
     if ministry:
         short.append(f"Үүнээс яамны төв аппаратынх {_readable(ministry.executed)}.")
     left_out = len(every) - len(items)

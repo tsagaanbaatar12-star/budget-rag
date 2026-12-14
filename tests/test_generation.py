@@ -36,6 +36,12 @@ def test_gemini_answer_keeps_the_answer_not_the_thoughts(monkeypatch):
     assert "залуучуудын яамны" in payload["systemInstruction"]["parts"][0]["text"]
 
 
+def test_gemini_text_parts_are_joined_as_one_text(monkeypatch):
+    fake_gemini(monkeypatch, {"candidates": [{"finishReason": "STOP", "content": {"parts": [
+        {"text": "Тий"}, {"text": "м ээ, [E1]."}]}}]})
+    assert generate(GEMINI, "асуулт") == "Тийм ээ, [E1]."  # a part may end inside a word (2026-12-14)
+
+
 @pytest.mark.parametrize(("response", "reason"), [
     ({"promptFeedback": {"blockReason": "SAFETY"}}, "SAFETY"),
     ({"candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": []}}]}, "MAX_TOKENS"),

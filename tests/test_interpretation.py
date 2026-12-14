@@ -43,13 +43,17 @@ def reading(**fields) -> Reading | None:
     ({"intent": "governor", "year": 2025}, "governor"),
     ({"intent": "salary", "year": 2025}, "salary"),
     ({"intent": "salary", "name": "Чингис хаан музей"}, "salary"),
+    ({"intent": "spending_kind", "year": 2024, "name": "Драмын эрдмийн театр"}, "spending_kind"),
+    ({"intent": "spending_kind"}, "spending_kind"),
+    ({"intent": "reporting_gaps", "year": 2025}, "reporting_gaps"),
     ({"intent": "coverage"}, "coverage"),
 ])
 def test_every_template_intent_becomes_a_question_the_router_sends_to_its_template(fields, dataset):
     found = reading(**fields)
     assert found and not found.canonical[0].islower()  # starts with a capital or a year
     route = route_question(found.canonical)
-    assert (route.kind, route.dataset) == ("sql", dataset), found.canonical
+    kind = "mixed" if dataset == "reporting_gaps" else "sql"  # the table and the audits' findings on late reports
+    assert (route.kind, route.dataset) == (kind, dataset), found.canonical
 
 
 def test_a_definition_names_a_glossary_term_or_nothing():

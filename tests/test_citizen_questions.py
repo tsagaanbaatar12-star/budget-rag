@@ -66,12 +66,12 @@ def index(tmp_path):
 
 
 @pytest.mark.parametrize("question,dataset,expected,source", [
-    ("Соёл, спорт, аялал жуулчлал, залуучуудын яаманд 2026 онд анх хэдэн төгрөг баталсан бэ? Тодотголоор хэд болсон бэ?", "budget", ["200.00","175.00","25.00"], "6.1"),
+    ("Соёл, спорт, аялал жуулчлал, залуучуудын яаманд 2026 онд анх хэдэн төгрөг баталсан бэ? Тодотголоор хэд болсон бэ?", "budget", ["**200 төгрөг**","**175 төгрөг**","**25 төгрөг"], "6.1"),
     ("Хүүхдийн төв номын сан 2025 онд Шилэн дансанд ямар зардлууд мэдээлсэн бэ? Хамгийн их гурвыг нь харуул.", "transactions", ["40.0 сая","35.0 сая","8.0 сая"], "CSV мөрүүд"),
     ("Байгалийн түүхийн музейн барилгад 2027 оны төсвийн төслөөр хэдэн төгрөг тавьсан бэ? Үзмэрийн тоноглолын мөнгө үүнд багтсан уу?", "project_metrics", ["80,000,000.00","20,000,000.00","багтаагүй"], "#page=34"),
     ("2025 онд соёлын төвүүдээр өмнөх жилээс олон хүн үйлчлүүлсэн үү? Хэдээр өөрчлөгдсөн бэ?", "culture_statistics", ["100","125","+25.0%"], "#page=7"),
     ("2025 онд музейн үйлчлүүлэгчийн тоо их өссөн гэсэн. Энэ тоонд гадаадад гаргасан үзэсгэлэнгийн үзэгчид орсон уу?", "culture_statistics", ["Тийм","500","200"], "багана 13"),
-    ("2026 онд яамны анхны батлагдсан төсөв хэд байсан, төсвийн тодотголоор хэд болсон бэ?", "budget", ["200.00","175.00"], "6.1"),
+    ("2026 онд яамны анхны батлагдсан төсөв хэд байсан, төсвийн тодотголоор хэд болсон бэ?", "budget", ["**200 төгрөг**","**175 төгрөг**"], "6.1"),
     ("Соёлын төвүүд 2025 онд өмнөх оноос хэдэн үйлчлүүлэгчээр нэмэгдсэн бэ?", "culture_statistics", ["+25","+25.0%"], "2024.pdf"),
 ])
 def test_citizen_questions_use_stored_values(index, question, dataset, expected, source):
@@ -79,6 +79,8 @@ def test_citizen_questions_use_stored_values(index, question, dataset, expected,
     assert (route.kind, route.dataset) == ("sql", dataset)
     assert not answer.written_by
     assert all(value in answer.short for value in expected)
+    if dataset == "budget":  # the short answer rounds; the exact amounts stay in the details
+        assert "200.00" in answer.details
     assert answer.sources
     assert source in answer.details or any(source in line for line in answer.sources)
     if dataset == "transactions":
@@ -153,3 +155,4 @@ def test_citizen_theatre_impact_keeps_provincial_counts_separate(index):
     assert "Увс аймгийн урлагийн байгууллагууд" in answer.short
     assert "+50" in answer.short and "өмнөх ба дараах ижил сарууд" in answer.details
     assert len(answer.sources) == 2 and all("#page=12" in source for source in answer.sources)
+
