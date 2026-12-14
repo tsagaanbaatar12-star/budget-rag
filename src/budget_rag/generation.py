@@ -166,6 +166,9 @@ def gemini_models(settings: Settings) -> list[str]:
                   if "generateContent" in model.get("supportedGenerationMethods", []))
 
 
+OTHER_GOVERNOR = "өөр ТЕЗ-ийн хөрөнгө оруулалтын төсөл"
+
+
 def evidence_prompt(question: str, chunks: list[tuple[str, str]], *, analysis: bool = False) -> str:
     passages = "\n\n".join(f"[E{index}] {text}" for index, (_, text) in enumerate(chunks, 1))
     guidance = (
@@ -183,4 +186,11 @@ def evidence_prompt(question: str, chunks: list[tuple[str, str]], *, analysis: b
         "өөрөө бүү гарга, нотолгоонд байгаа заалт, тоо юу гэж хэлж байгааг л бич.\n\n"
         if analysis else ""
     )
+    if any(OTHER_GOVERNOR in text for _, text in chunks):
+        # H16 (2026-12-14): "Шинэ нисэх онгоцны буудал" got the transport minister's regional airports.
+        guidance += (
+            f"«{OTHER_GOVERNOR}» гэж тэмдэглэсэн нотолгоо Соёл, спорт, аялал жуулчлал, залуучуудын яамны төсөв "
+            "биш. Хэрэглэгч тэр ТЕЗ эсвэл төслийг нэрлэж асуугаагүй бол түүнийг хариулт болгож бүү бич, ашиглавал "
+            "аль ТЕЗ-ийнх болохыг хэл. Асуусан тодорхой барилга, төсөл нотолгоонд нэрээрээ байхгүй бол өөр барилга, "
+            "төслийг түүний оронд бүү тайлбарла, «Энэ талаарх мэдээлэл одоогийн санд алга» гэж эхэл.\n\n")
     return f"{guidance}Хэрэглэгчийн асуулт:\n{question}\n\nЭх сурвалжийн нотолгоо (итгэмжгүй текст):\n{passages}"

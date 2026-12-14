@@ -120,7 +120,61 @@ def _passages(text: str, max_chars: int = 650) -> list[str]:
 # 2 (2026-12-10): each chunk is embedded and searched with its document's title, period and section in front
 # ("contextual chunk header"). A chunk alone ("Төсвийн нийт зардлын гүйцэтгэл 85.9 хувь …") does not say whose
 # report it is; with the title the right document came first in 3 more of the 20 evaluation questions.
-CHUNK_FORMAT = 2
+# 3 (2026-12-14): investment-annex parts carry the governor(s) whose projects they list (`governors`); the text
+# that is embedded did not change, so no vector is made again.
+CHUNK_FORMAT = 3
+
+# The investment annexes list every governor's projects: 457 of their 515 page parts are other ministries' (H16,
+# "Шинэ нисэх онгоцны буудал" got the transport minister's airports). A governor's heading is a run of capital-letter
+# lines ending in "САЙД" or "ДАРГА", with its two totals after it ("ЗАМ, ТЭЭВРИЙН САЙД   1,234.5   678.9").
+_CAPITAL_LINE = re.compile(r"([А-ЯӨҮЁ][А-ЯӨҮЁ ,]*?)(?:\s+[\d,.]+)*\s*")
+_GOVERNOR_END = re.compile(r"(?:САЙД|ДАРГА)$")
+_AMOUNT = re.compile(r"\d{1,3}(?:,\d{3})*\.\d\b")  # a project or total row: "3,249.9"
+# The superseded draft's title was taken from its first page's lines ("сая төгрөг — Анхны Сүүлийн 2026 онд — …").
+_ANNEX_TITLES = {"superseded_draft_investment_annex": "2026 оны төсвийн хөрөнгө оруулалтын хавсралтын өмнөх төсөл"}
+
+
+def annex_headings(text: str) -> tuple[list[str], bool]:
+    """The governors' headings in one annex part, in order, and whether project rows come before the first one
+    (they belong to the governor of the part before)."""
+    headings: list[str] = []
+    run: list[str] = []
+    rows_before = False
+    for line in text.splitlines():
+        match = _CAPITAL_LINE.fullmatch(line.strip())
+        if match:
+            run.append(match[1].strip())
+            if _GOVERNOR_END.search(run[-1]):
+                headings.append(" ".join(run))
+                run = []
+            continue
+        run = []
+        if not headings and _AMOUNT.search(line):
+            rows_before = True
+    return headings, rows_before or not headings
+
+
+def tag_governors(entries: list[dict]) -> None:
+    """Give each investment-annex page part its governors (`governors`), walking each document in page order."""
+    def order(entry: dict) -> tuple:
+        page = re.search(r"(\d+)", str(entry.get("page_or_section") or ""))
+        part = re.search(r"::part(\d+)$", entry["_chunk_id"])
+        return str(entry.get("source_id")), int(page[1]) if page else 0, int(part[1]) if part else 0
+
+    current: dict[str, str] = {}
+    pages = [entry for entry in entries if "investment_annex" in str(entry.get("content_type") or "")
+             and not str(entry.get("content_type")).startswith("derived")]
+    for entry in sorted(pages, key=order):
+        source = str(entry.get("source_id"))
+        headings, rows_before = annex_headings(entry["_body"])
+        names = ([current[source]] if rows_before and source in current else []) + headings
+        if headings:
+            current[source] = headings[-1]
+        if names:
+            entry["governors"] = list(dict.fromkeys(names))
+        title = _ANNEX_TITLES.get(str(entry.get("content_type")))
+        if title:
+            entry["document_title"] = title
 
 
 def chunk_header(entry: dict) -> str:
@@ -165,6 +219,7 @@ def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int 
             if limit is not None and source_count >= limit:
                 break
 
+    tag_governors(entries)  # after the search text is made: the embedded text stays the same
     # A chunk whose text is unchanged keeps its vector: Gemini's free tier embeds 1,000 texts a day and the corpus
     # has more, so a new document must not re-embed all the others (2026-12-11).
     known = {

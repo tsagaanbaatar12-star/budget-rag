@@ -26,6 +26,11 @@ _LOCAL_AUDIT = re.compile(r"хамрагдсан\s+байгууллага\s*:?\s
 _ASKS_LOCAL = re.compile(r"аймаг|аймг|орон\s+нутг(?!\w*\s+(?:төс|хөгж|бодлог))|сумын|дүүрг|дорнод|сүхбаатар",
                          re.IGNORECASE)
 LOCAL_PENALTY = 0.05
+# Investment-annex parts carry their governors (`ingestion.tag_governors`); other governors' parts are labelled in
+# the sources and in the model's excerpts, not ranked lower: a −0.03 / −0.05 penalty left H16's top 5 almost the same
+# (its best parts list both governors) and cost search Hit@1 73% → 70% (gemini) / 57% → 51% (e5) (2026-12-14).
+OUR_GOVERNOR = "ЗАЛУУЧУУДЫН САЙД"  # "СОЁЛ, СПОРТ, АЯЛАЛ ЖУУЛЧЛАЛ, ЗАЛУУЧУУДЫН САЙД", sometimes on two lines
+_TITLE_WORDS = {"монгол", "улсын", "тэргүүн", "сайд", "дарга", "бөгөөд", "газрын", "ерөнхий"}
 LEXICAL_WEIGHT = 0.18  # the rest (0.82) is the meaning-based (dense) score
 
 # Citizens' words -> the documents' words, added to the meaning-based (dense) query only. The ministry's own
@@ -46,6 +51,22 @@ class RetrievedChunk:
     metadata: dict
     score: float
     local: bool = False  # an aimag organization's audit: not the ministry's budget
+
+
+def other_governors(metadata: dict) -> list[str]:
+    """The other governors whose projects an annex part lists, as they are written ("Зам, тээврийн сайд")."""
+    return [name.lower().capitalize() for name in metadata.get("governors") or [] if OUR_GOVERNOR not in name]
+
+
+def only_other_governors(metadata: dict) -> bool:
+    names = metadata.get("governors") or []
+    return bool(names) and not any(OUR_GOVERNOR in name for name in names)
+
+
+def names_governor(question: str, governor: str) -> bool:
+    """The question names that governor: "Зам тээврийн яамны …" for "ЗАМ, ТЭЭВРИЙН САЙД"."""
+    words = [word for word in re.findall(r"[а-яөүё]+", governor.lower()) if word not in _TITLE_WORDS][:2]
+    return bool(words) and all(word[:5] in question.lower() for word in words)
 
 
 def expand_query(question: str) -> str:

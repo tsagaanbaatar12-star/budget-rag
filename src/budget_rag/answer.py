@@ -7,12 +7,13 @@ from dataclasses import dataclass, replace
 from .config import GLOSSARY_PATH, Settings
 from .culture_statistics import impact_context
 from .embeddings import create_embedder
-from .generation import evidence_prompt, generate
+from .generation import OTHER_GOVERNOR, evidence_prompt, generate
 from .glossary import cached_glossary, entry_layers, find_terms, format_related, is_definition_question
 from . import question_types
 from .policy_analysis import find_answer as find_policy_answer
 from .interpretation import asks_figure, interpret, keeps_subject, unclear_reason
-from .retrieval import WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, rank
+from .retrieval import (WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, names_governor,
+                        only_other_governors, other_governors, rank)
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql
 from .transliteration import index_vocabulary, is_latin, understand
@@ -59,6 +60,10 @@ def _source_label(chunk: RetrievedChunk, number: int) -> str:
     local = metadata.get("local_file_path")
     target = f"[эх сурвалж]({url})" if url else str(local or "линк байхгүй")
     scope = " (аймгийн байгууллагын аудит — яамны төсөвт хамаарахгүй)" if chunk.local else ""
+    others = ", ".join(other_governors(metadata))
+    if others:
+        scope = (f" ({OTHER_GOVERNOR}: {others} — яамны төсөвт хамаарахгүй)" if only_other_governors(metadata)
+                 else f" (хэсэг нь {OTHER_GOVERNOR}: {others})")
     return f"[E{number}] {title}{scope} — {location} — {target}"
 
 
@@ -146,6 +151,13 @@ def _evidence_text(chunk: RetrievedChunk) -> str:
         fields.append("OCR шалгалт шаардлагатай")
     if metadata.get("notes"):
         fields.append(f"Эх тэмдэглэл: {metadata['notes']}")
+    others = ", ".join(other_governors(metadata))
+    if others and only_other_governors(metadata):
+        fields.append(f"Хамрах хүрээ: {OTHER_GOVERNOR} ({others}), Соёл, спорт, аялал жуулчлал, залуучуудын яамны "
+                      "төсөвт хамаарахгүй")
+    elif others:
+        fields.append(f"Хамрах хүрээ: яамны болон {OTHER_GOVERNOR} ({others}) холилдсон. ТЕЗ бүрийн төсөл түүний "
+                      "их үсгээр бичсэн гарчгийн доор, эхний гарчгаас өмнөх мөрүүд өмнөх ТЕЗ-ийнх")
     return "\n".join(fields) + "\nЭх текст:\n" + _without_made_up_example(chunk)
 
 
@@ -164,11 +176,17 @@ def _rag_layers(
     """The model's explanation (or the first excerpt) first; the other excerpts in the details."""
     if not chunks:
         return Answer(NO_INFO)
+    # Only other governors' projects were found (H16): said first, whatever the model writes.
+    foreign = (f"Олдсон баримтууд бүгд {OTHER_GOVERNOR} бөгөөд Соёл, спорт, аялал жуулчлал, залуучуудын яамны "
+               "төсөвт хамаарахгүй.\n\n" if all(only_other_governors(chunk.metadata) for chunk in chunks)
+               and not any(names_governor(question, name) for chunk in chunks for name in chunk.metadata["governors"])
+               else "")
     numbered = [(chunk.chunk_id, _evidence_text(chunk)[:3000]) for chunk in chunks]
     excerpts = [f"[E{i}] {chunk.body[:850].strip()}" for i, chunk in enumerate(chunks, 1)]
     details, written_by = [], ""
     if settings.llm_provider == "none":
-        short = "Тохирох баримтын хэсгүүд олдлоо. Хиймэл оюун холбогдоогүй тул эх текстийг нь харуулав.\n\n" + excerpts[0]
+        short = (foreign + "Тохирох баримтын хэсгүүд олдлоо. Хиймэл оюун холбогдоогүй тул эх текстийг нь харуулав.\n\n"
+                 + excerpts[0])
         details = excerpts[1:]
     else:
         try:
@@ -189,7 +207,7 @@ def _rag_layers(
                 citations = {int(i) for i in re.findall(r"\[E(\d+)\]", written)}
                 if not citations or not citations <= set(range(1, len(chunks) + 1)):
                     raise RuntimeError("Дүгнэлтийн эх сурвалжийн эшлэлийг баталгаажуулж чадсангүй.")
-            short = written + "\n\n" + CHECK_SOURCES
+            short = foreign + written + "\n\n" + CHECK_SOURCES
             details, written_by = excerpts, settings.llm_model
         except RuntimeError as exc:
             short = (f"Хиймэл оюуны үйлчилгээ ажилласангүй ({exc}). Хариуг таамаглахгүйгээр олдсон эх текстийг "
