@@ -251,3 +251,10 @@ PYTHONPATH=src python -m budget_rag eval --questions eval/hard_questions.csv --l
 - [Google Gemini API үнэ](https://ai.google.dev/gemini-api/docs/pricing)
 - [Gemini embedding, оролтын төрөл ба PDF-ийн хязгаар](https://ai.google.dev/gemini-api/docs/embeddings)
 - [multilingual-e5-small model card, хэл ба лиценз](https://huggingface.co/intfloat/multilingual-e5-small)
+
+## Иргэдийн асуултын автомат үнэлгээ
+
+[500 асуултын сан, шалгуур, ажиллуулах заавар](eval/citizens500.md) · [Суурь хэмжилт](eval/citizens500-baseline.md)
+
+`PYTHONPATH=src python -m budget_rag.benchmark --split all` нь нийтлэх индекс дээр
+Gemini ашиглахгүй ажиллана. GitHub Actions үндсэн 350 асуултыг хэмжинэ.

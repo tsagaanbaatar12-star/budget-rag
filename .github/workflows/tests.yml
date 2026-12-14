@@ -26,3 +26,8 @@ jobs:
 
       - name: Run tests
         run: python -m pytest -q
+
+      - name: Measure citizen answers (offline, 350 development questions)
+        env:
+          PYTHONPATH: src
+        run: python -m budget_rag.benchmark --split dev

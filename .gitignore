@@ -13,3 +13,6 @@ data/*
 !eval/**/*.csv
 !data/glossary/*.csv
 .streamlit/secrets.toml
+
+# Generated local benchmark answers
+eval/results/citizens500/
