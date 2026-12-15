@@ -16,11 +16,10 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-INTRO = ("Энд бусдаас ялгаатай, эсвэл тайлагналт нь дутуу байж болзошгүй зүйлсийг нэг дор харуулна. "
-         "Энэ нь зөрчил гэсэн үг **биш**: шалтгаан нь ихэнхдээ хууль ёсны (урьдчилгаа, тушаалаар олгосон "
-         "санхүүжилт, бичилтийн алдаа, хоцорсон тайлан). Мөр бүрийн шалтгаан, эх холбоосоор нь нягтална уу. "
-         "Хувь хүний нэрийг нууцалсан.")
-ML_NOTE = ("Isolation Forest загвар Шилэн дансны 17,873 гүйлгээнээс төлсөн байгууллагын болон хүлээн авагчийн "
+INTRO = ("Энд нягтлах шаардлагатай гүйлгээ болон тайлагналтын мэдээллийг харуулна. Эдгээр нь зөрчил тогтоосон "
+         "гэсэн үг **биш**. Шалтгаан нь ихэнхдээ хууль ёсны байдаг (урьдчилгаа, тушаалаар олгосон санхүүжилт, "
+         "бичилтийн алдаа, хоцорсон тайлан). Хувь хүний нэрийг нууцалсан.")
+ML_NOTE = ("Машин сургалтын загвар Шилэн дансны 17,873 гүйлгээнээс төлсөн байгууллагын болон хүлээн авагчийн "
            "ердийн дүнгээс хэд дахин их, сар болон жилийн эцэс, богино хугацаанд давтагдсан эсэхээр нь бусдаас "
            "хамгийн ялгаатайг нь сонгосон. Шалгахдаа 20 зохиомол гүйлгээ нэмэхэд эхний 20-д тэдгээрийн 32%-ийг "
            "олсон, санамсаргүй сонголт 0.1%-ийг олдог (2026-12-10). Ялгаатай гэдэг нь буруу гэсэн үг биш.")
@@ -36,6 +35,7 @@ class ReviewItem:
     lines: tuple[str, ...]
     source: str = ""
     related_sources: tuple[str, ...] = ()
+    summary: str = ""  # the reason in a few words, shown before the item is opened; `lines` say all of it
 
 
 def readable_amount(mnt: float) -> str:
@@ -44,6 +44,34 @@ def readable_amount(mnt: float) -> str:
     if abs(mnt) >= 1e6:
         return f"{mnt / 1e6:,.1f} сая ₮"
     return f"{mnt:,.0f} ₮"
+
+
+def _gap_summary(item) -> str:
+    """Why an organization's year is on the list, from completeness.OrgYear's own fields (nothing new is judged)."""
+    reasons = []
+    if item.no_form:
+        reasons.append("төлбөрийн тайлангийн маягт алга")
+    if item.missing_months:
+        reasons.append(f"{len(item.missing_months)} сарын тайлан алга")
+    if item.code_gaps:
+        amount = readable_amount(sum(gap.executed_100th_mnt for gap in item.code_gaps) / 100)
+        reasons.append(f"{amount}-ийн зардалд тайлагнасан төлбөр алга")
+    if item.excess_100th_mnt:
+        reasons.append(f"гүйцэтгэлээс {readable_amount(item.excess_100th_mnt / 100)}-өөр их тайлагнасан")
+    if item.series_gaps:
+        reasons.append("тогтмол төлбөр зарим сард алга")
+    text = ", ".join(reasons)
+    return text[:1].upper() + text[1:]
+
+
+def has_source_rows(connection: sqlite3.Connection, name: str, year: int | None = None) -> bool:
+    """Whether the index holds the data a review list is made from: an empty list without it says nothing."""
+    tables = ("budget_execution", "report_months") if name == "reporting_gaps" else ("transactions",)
+    for table in tables:
+        where, params = ("WHERE report_month LIKE ?", (f"{year}-%",)) if year else ("", ())
+        if connection.execute(f"SELECT 1 FROM {table} {where} LIMIT 1", params).fetchone():
+            return True
+    return False
 
 
 def reporting_gaps(connection: sqlite3.Connection, year: int | None = None) -> list[ReviewItem]:
@@ -59,7 +87,8 @@ def reporting_gaps(connection: sqlite3.Connection, year: int | None = None) -> l
         lines = describe(item, display_name)
         source = next((line.removeprefix("Эх сурвалж: ") for line in lines if line.startswith("Эх сурвалж: ")), "")
         items.append(ReviewItem(f"{item.org_name} — {item.year}",
-                                tuple(line for line in lines if not line.startswith("Эх сурвалж: ")), source))
+                                tuple(line for line in lines if not line.startswith("Эх сурвалж: ")), source,
+                                summary=_gap_summary(item)))
     return items
 
 
@@ -85,7 +114,7 @@ def doubtful_payments(connection: sqlite3.Connection) -> list[ReviewItem]:
              f"Утга: {description or '(утга бичээгүй)'}",
              f"Нийтэлсэн дүн нь {reasons[int(row['csv_row'])]} тул бичилтийн алдаа байж болзошгүй. Хариултуудад "
              "нийтэлснээр нь тоолж, анхааруулдаг."),
-            row["source_url"]))
+            row["source_url"], summary="Бичилтийн алдаа байж болзошгүй"))
     return items
 
 
@@ -97,7 +126,8 @@ def _payment_items(frame, ranked_by: str = "") -> list[ReviewItem]:
                  f"Утга: {row['description_display'] or '(утга бичээгүй)'}", *row["reasons"]]
         items.append(ReviewItem(
             f"{rank}{row['transaction_date']} — {readable_amount(row['amount_mnt'])} — {row['recipient_display']}",
-            tuple(line for line in lines if line), row["source_url"]))
+            tuple(line for line in lines if line), row["source_url"],
+            summary=". ".join(part for part in (lines[0], *row["reasons"][:1]) if part)))
     return items
 
 
@@ -129,7 +159,8 @@ def repeat_variant_payments(connection: sqlite3.Connection, top: int = 10) -> tu
             lines += ("Өмнөх сарын тайлан дутуу тул хоцорсон тайлагнал байж болно.",)
         sources = list(dict.fromkeys(url for url in (first["source_url"], second["source_url"]) if url))
         items.append(ReviewItem(f"{readable_amount(first['amount_mnt'])} · {recipient}", lines,
-                                sources[0] if sources else "", tuple(sources[1:])))
+                                sources[0] if sources else "", tuple(sources[1:]),
+                                summary=f"{first['org_name']}, {first['transaction_date']} ба {second['transaction_date']}"))
     return items, len(pairs)
 
 

@@ -82,13 +82,16 @@ def test_rag_answer_says_the_llm_wrote_it(monkeypatch):
     assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in layers.details  # the excerpt, folded
 
 
-def test_rag_answer_falls_back_to_the_evidence_when_the_llm_fails(monkeypatch):
+def test_rag_answer_falls_back_to_the_evidence_when_the_llm_fails(monkeypatch, caplog):
     def fail(settings, prompt):
         raise LlmError("HTTP 429: үнэгүй хэрэглээний хязгаар")
 
     monkeypatch.setattr(answer, "generate", fail)
     layers = answer._rag_layers("асуулт", [CHUNK], GEMINI, verbose=False)
-    assert layers.short.startswith("Хиймэл оюуны үйлчилгээ ажилласангүй (HTTP 429") and not layers.written_by
+    assert layers.short.startswith("Хиймэл оюуны үйлчилгээ түр ажилласангүй.") and not layers.written_by
+    assert "HTTP 429" not in layers.text  # the reason is for the developer: the log and `ask --verbose`
+    assert "HTTP 429" in caplog.text
+    assert "HTTP 429" in answer._rag_layers("асуулт", [CHUNK], GEMINI, verbose=True).short
     assert "[E1] Яамны 2026 оны төсвийн танилцуулга." in layers.short
 
 

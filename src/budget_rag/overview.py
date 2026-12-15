@@ -62,6 +62,7 @@ class Figure:
     label: str
     value: str
     note: str
+    kind: str = ""  # "budget" | "share" | "payments": a law's figure and reported payments are shown apart
 
 
 def million(value_100th_mnt: int) -> float:
@@ -316,11 +317,11 @@ def key_figures(connection: sqlite3.Connection, budget_year: int = 2026) -> list
         others = [f"{status[:1].upper()}{status[1:]}: {billion_text(_total(facts[status])['amount_100th_mnt'])}"
                   for status in LAW_STATUSES if status != in_force and _total(facts.get(status, {}))]
         figures.append(Figure(f"Яамны {budget_year} оны төсөв", billion_text(total["amount_100th_mnt"]),
-                              ". ".join([f"{in_force}, {total['as_of']}", *others])))
+                              ". ".join([f"{in_force}, {total['as_of']}", *others]), "budget"))
         if in_force in shares:
             ministry, state = shares[in_force]
             figures.append(Figure("Улсын төсөвт эзлэх хувь", f"{ministry / state * 100:.2f}%",
-                                  f"улсын төсвийн нийт {billion_text(state)}-өөс ({in_force})"))
+                                  f"улсын төсвийн нийт {billion_text(state)}-өөс ({in_force})", "share"))
     sums, _, last_month = _by_year(connection)
     full = [year for year in sorted(sums, reverse=True) if last_month[year].endswith("-12")]
     if full:
@@ -328,7 +329,8 @@ def key_figures(connection: sqlite3.Connection, budget_year: int = 2026) -> list
         note = "Шилэн данс: цалин болон 5 саяас бага төлбөр ороогүй"
         if sums[year].parts["doubtful"]:
             note += ". ⚠ Бичилтийн алдаа бололтой дүнг хассан"
-        figures.append(Figure(f"{year} онд тайлагнасан төлбөр", billion_text(sums[year].without_doubtful), note))
+        figures.append(Figure(f"{year} онд тайлагнасан төлбөр", billion_text(sums[year].without_doubtful), note,
+                              "payments"))
     return figures
 
 

@@ -7,6 +7,7 @@ The app only reads the index (data/index/budget_rag.sqlite3, or BUDGET_RAG_INDEX
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sqlite3
@@ -19,23 +20,39 @@ import pandas as pd
 import streamlit as st
 
 from . import overview, review, usage
+from .answer import NO_INFO
 from .charts import SOURCE_HEADER, Chart, view_request
 from .conversation import ConversationContext, answer_turn
 from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
 from .completeness import DISCLAIMER
 from .db import connect_readonly
+from .sql_common import _readable
 from .transliteration import is_latin
+from .verification import RowClaim
 
-TITLE = "Соёл, спорт, аялал жуулчлал, залуучуудын яамны төсвийн туслах"
+LOGGER = logging.getLogger(__name__)
+TITLE = "Төсвийн туслах"
+SUBTITLE = "Соёл, спорт, аялал жуулчлал, залуучуудын яам болон харьяа байгууллагууд"
+# One centered column for the three tabs, so the title, the chat and the tables line up. In pixels: as wide as the
+# tables were beside the open sidebar, and short enough a line to read in the chat. A phone uses its whole width.
+PAGE_WIDTH = 960
 MAX_QUESTION = 500  # characters; keeps one question from using up the free LLM quota
 BAR_COLOR = "#2370cd"
+# Each one is checked to reach its kind of answer without an LLM (tests/test_webapp.py on the published index).
 EXAMPLES = (
     "Яамны 2026 оны төсөв хэд вэ?",
-    "2025 онд хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?",
+    "Яамны 2024, 2025, 2026 оны нийт төсвийг оноор харьцуулж графикаар харуул",
     "Төсвийн хязгаар гэж юу вэ?",
-    "Улсын төсвийн гол бүрдүүлэгчид хэн бэ?",
-    "Yamnii 2026 onii tusuv hed ve?",
 )
+MORE_EXAMPLES = (
+    "2025 онд хамгийн их мөнгө хүлээн авсан байгууллага аль вэ?",
+    "Яам болон харьяа байгууллагууд 2025 онд юунд хамгийн их мөнгө зарцуулсан бэ?",
+    "Улсын төсвийн гол бүрдүүлэгчид хэн бэ?",
+    "Таны санд ямар мэдээлэл байна?",
+)
+TYPING_GUIDE = "Кирилл эсвэл латинаар бичиж болно. Хувийн мэдээллээ бүү бичнэ үү."
+ANSWER_FAILED = "Уучлаарай, одоогоор хариу бэлдэж чадсангүй. Түр хүлээгээд дахин асууна уу."
+LIST_FAILED = "Мэдээллийг ачаалж чадсангүй. Түр хүлээгээд хуудсаа дахин нээнэ үү."
 # Shown under an answer. Answers computed from the tables get no line: "SQL" means nothing to a citizen
 # (owner, 2026-12-10), and their sources are listed in the answer itself.
 ROUTE_LABELS = {
@@ -65,14 +82,20 @@ def load_secrets() -> None:
         os.environ.setdefault(key, value)
 
 
+@st.cache_data(show_spinner=False, max_entries=4)
+def _index_models(path: Path, stamp: int) -> list[str]:
+    """Read the embedding metadata once for each version of the index."""
+    with closing(connect_readonly(path)) as connection:
+        return [row[0] for row in connection.execute("SELECT DISTINCT embedding_model FROM evidence_chunks")]
+
+
 def follow_index_embedding(path: Path) -> None:
     """The index decides which embedding model reads the questions (2026-12-11: gemini-embedding-001), so
     publishing a new index needs no change in the Secrets. A model named in the Secrets still wins; a wrong
     one is reported by `retrieval.rank` instead of answering every document question "санд алга"."""
     try:
-        with closing(connect_readonly(path)) as connection:
-            models = [row[0] for row in connection.execute("SELECT DISTINCT embedding_model FROM evidence_chunks")]
-    except (RuntimeError, sqlite3.Error):  # no index or an old one: main() and the answers say so
+        models = _index_models(path, path.stat().st_mtime_ns)
+    except (OSError, RuntimeError, sqlite3.Error):  # no index or an old one: main() and the answers say so
         return
     if len(models) == 1:
         os.environ.setdefault("EMBEDDING_PROVIDER", "gemini" if models[0].startswith("gemini-") else "local")
@@ -83,7 +106,14 @@ def to_markdown(text: str) -> str:
     """Answers break lines with a single newline, which Markdown would join into one paragraph;
     '$' and '~' would start a formula or strike-through."""
     text = text.replace("$", r"\$").replace("~", r"\~")
+    # a line right after a list would become part of its last item
+    text = re.sub(r"^([ ]*(?:-|\d+\.) .*)\n(?=[^\s])(?!(?:-|\d+\.) )", r"\1\n\n", text, flags=re.M)
     return re.sub(r"(?<!\n)\n(?!\n)", "  \n", text)
+
+
+def _explain(text: str) -> None:
+    """A secondary line that still has to be read (a limit, what a list is): darker than st.caption's grey."""
+    st.markdown(f":gray[{text}]")
 
 
 def ask(settings: Settings, question: str, *, context: ConversationContext | None = None) -> dict[str, object]:
@@ -98,7 +128,9 @@ def ask(settings: Settings, question: str, *, context: ConversationContext | Non
                  llm=bool(answer.written_by), reread=bool(answer.reread_by))
     return {"role": "assistant", "text": answer.short, "note": answer.note, "sources": answer.sources,
             "details": answer.details, "route": _how(route.kind, answer.written_by),
-            "charts": answer.charts, "view": answer.view, "_like_kind": (route.kind, answer.topic), "_conversation": next_context}
+            "charts": answer.charts, "view": answer.view, "claims": answer.claims, "parts": answer.parts,
+            "partial": answer.partially_answered,
+            "_like_kind": (route.kind, answer.topic), "_conversation": next_context}
 
 
 def _how(kind: str, written_by: str) -> str:
@@ -115,7 +147,7 @@ def reshow_last(messages: list[dict[str, object]], view: str) -> dict[str, objec
     last = next((m for m in reversed(messages) if m["role"] == "assistant"), None)  # the answer just above, no older one
     if last is None or not last.get("charts"):
         return {"role": "assistant", "text": "Харуулах график, хүснэгт одоогийн хариултад алга. Эхлээд хоорондоо "
-                "харьцуулах дүнтэй асуулт асууна уу (жишээ нь «Яамны төсвийг оноор харьцуул»)."}
+                "харьцуулах дүнтэй асуулт асууна уу (жишээ нь «Яамны 2024, 2025, 2026 оны нийт төсвийг оноор харьцуул»)."}
     return {"role": "assistant", "text": "Өмнөх хариултын дүнг эндээс харна уу:", "charts": last["charts"], "view": view,
             "sources": last.get("sources", ())}
 
@@ -129,16 +161,90 @@ def _like_answer(index: int) -> None:
     message["_like_failed"] = not message["_liked"]
 
 
+AVATARS = {"user": ":material/person:", "assistant": ":material/account_balance_wallet:"}
+VISIBLE_SOURCES = 3  # the rest are one click away
+
+
+def answer_blocks(text: str) -> list[tuple[str, str]]:
+    """The answer cut into (kind, text) at the marks the fixed answers themselves put at the start of a line, in
+    their own order and with nothing left out: "warning" (⚠), "note" (ℹ), "missing" (rule 3's sentence), "text".
+    A list right under a marked line stays with it."""
+    blocks: list[tuple[str, str]] = []
+    for line in text.split("\n"):
+        kind = ("warning" if line.startswith("⚠ ") else "note" if line.startswith("ℹ ")
+                else "missing" if line.startswith(NO_INFO) else "text")
+        if blocks and kind == "text" and (blocks[-1][0] == "text" or re.match(r"\s*(?:-|\d+\.) ", line)):
+            blocks[-1] = (blocks[-1][0], f"{blocks[-1][1]}\n{line}")
+        else:
+            blocks.append((kind, line))
+    return [(kind, block.strip("\n")) for kind, block in blocks if block.strip()]
+
+
+def _show_text(text: str) -> None:
+    """The answer's words: what changes the meaning of a figure (⚠, «санд алга») stands out, also without color."""
+    for kind, block in answer_blocks(text):
+        if kind == "warning":
+            st.warning(to_markdown(block.removeprefix("⚠ ")), icon=":material/warning:")
+        elif kind == "missing":
+            st.info(to_markdown(block), icon=":material/search_off:")
+        elif kind == "note":
+            st.markdown(":material/info: " + to_markdown(block.removeprefix("ℹ ")))
+        else:
+            st.markdown(to_markdown(block))
+
+
+def headline_figures(claims: tuple[RowClaim, ...]) -> list[tuple[str, str]]:
+    """(year and law version, amount) of an answer that rests on one or two budget figures. The values are the
+    verified ones of the calculation, never read back from its text. Payments are left out on purpose: their
+    published total can hold amounts that may be wrong, so it is only shown with the words around it."""
+    budget = [claim for claim in claims
+              if claim.table in ("national_budget", "budget_facts") and claim.field == "amount_100th_mnt"]
+    labels = [f"{claim.year} он · {overview.STATUS_LABELS.get(claim.version, claim.version)}" for claim in budget]
+    if not 1 <= len(budget) <= 2 or len(budget) != len(claims) or len(set(labels)) != len(labels):
+        return []
+    return [(label, _readable(claim.value).replace("төгрөг", "₮")) for label, claim in zip(labels, budget)]
+
+
+def _show_sources(sources) -> None:
+    sources = list(sources or ())
+    if not sources:
+        return
+    st.markdown("**Эх сурвалж**\n" + "\n".join(f"- {line}" for line in sources[:VISIBLE_SOURCES]))
+    if len(sources) > VISIBLE_SOURCES:
+        with st.expander(f"Бусад эх сурвалж ({len(sources) - VISIBLE_SOURCES})"):
+            st.markdown("\n".join(f"- {line}" for line in sources[VISIBLE_SOURCES:]))
+
+
+def _show_answer(text: str, charts, sources, key: str, view: str = "") -> None:
+    _show_text(text)
+    for number, chart in enumerate(charts or ()):
+        _show_chart(chart, f"{key}-{number}", view)
+    _show_sources(sources)
+
+
 def _show_message(message: dict[str, object], index: int | None = None) -> None:
-    """The short answer, its sources, then the details folded ("Дэлгэрэнгүй")."""
-    with st.chat_message(str(message["role"])):
+    """The main figure, the short answer, its sources, then the details folded ("Дэлгэрэнгүй"). A message with
+    several requests shows each answer with its own charts and sources."""
+    role = str(message["role"])
+    with st.chat_message(role, avatar=AVATARS.get(role)):
+        if role == "user":
+            st.markdown(plain(str(message["text"])))
+            return
         if message.get("note"):
             st.markdown(to_markdown(str(message["note"])))
-        st.markdown(to_markdown(str(message["text"])))
-        for number, chart in enumerate(message.get("charts") or ()):
-            _show_chart(chart, f"chat-{index}-{number}", str(message.get("view") or ""))
-        if message.get("sources"):
-            st.markdown("**Эх сурвалж:**\n" + "\n".join(f"- {line}" for line in message["sources"]))
+        view = str(message.get("view") or "")
+        if message.get("parts"):
+            for number, part in enumerate(message["parts"]):
+                if number:
+                    st.divider()
+                _show_answer(part.short, part.charts, part.sources, f"chat-{index}-{number}", view)
+            if message.get("partial"):
+                _explain("Асуултын зарим хэсэгт л хариулав. Үлдсэн хэсгийн мэдээлэл санд алга.")
+        else:
+            figures = headline_figures(message.get("claims") or ())
+            for column, (label, value) in zip(st.columns(len(figures)) if figures else (), figures):
+                column.metric(label, value)
+            _show_answer(str(message["text"]), message.get("charts"), message.get("sources"), f"chat-{index}", view)
         if message.get("details"):
             with st.expander("Дэлгэрэнгүй"):
                 st.markdown(to_markdown(str(message["details"])))
@@ -146,153 +252,266 @@ def _show_message(message: dict[str, object], index: int | None = None) -> None:
             st.caption(str(message["route"]))
         if index is not None and message.get("_like_kind") and usage.usage_path() is not None:
             liked = bool(message.get("_liked"))
-            st.button("👍", key=f"answer-like-{index}", help="Үнэлгээ хадгалагдсан" if liked else "Хариулт тустай байсан",
-                      disabled=liked, type="tertiary", on_click=_like_answer, args=(index,))
+            st.button("Үнэлгээ хадгалагдсан" if liked else "Хариулт тустай байсан", key=f"answer-like-{index}",
+                      icon=":material/check:" if liked else ":material/thumb_up:", disabled=liked, type="tertiary",
+                      on_click=_like_answer, args=(index,))
             if message.get("_like_failed"):
                 st.caption("Үнэлгээг хадгалж чадсангүй. Дахин дарж болно.")
 
 
-LIGHT_COLOR = "#9bb8d3"  # the first series (the budget, the first-enacted law), the second one is BAR_COLOR
-LABEL_WIDTH = 26         # characters of an organization's name per line on the bars' axis
+LIGHT_COLOR = "#85b7d9"
 
 
 def _wrapped(label: str) -> str:
-    """A long name over several lines, so that on a phone the bars keep their width and no name is cut."""
-    return "\n".join(textwrap.wrap(label, LABEL_WIDTH, break_long_words=False)) or label
+    """Leave room for the chat avatar and margins even at 360 px."""
+    return "\n".join(textwrap.wrap(label, 27)) or label
 
 
-def _chart_figure(chart: Chart) -> alt.Chart | alt.LayerChart:
-    """Bars of the answer's own figures (`chart.points()`): columns by year, or a horizontal ranking whose order is
-    the text's and the table's."""
-    frame = pd.DataFrame(chart.points())
-    frame["name"] = frame["label"].map(_wrapped)
-    order = list(dict.fromkeys(frame["name"]))
+def _ranking_figure(points: list[dict], label_header: str) -> alt.LayerChart:
+    """Place each name and value above its bar. Long labels use vertical space, never the plot's width."""
+    rows = []
+    top = 0
+    for point in points:
+        name = _wrapped(point["label"])
+        value_y = top + 16 * (1 + name.count("\n")) + 5
+        rows.append({**point, "name": name, "top": top, "value_y": value_y, "bar_y": value_y + 24})
+        top = value_y + 44
+
+    base = alt.Chart(pd.DataFrame(rows)).encode(
+        tooltip=[alt.Tooltip("label:N", title=label_header), alt.Tooltip("text:N", title="Дүн")])
+    vertical = alt.Scale(domain=[0, top], reverse=True, nice=False)
+    bars = base.mark_bar(orient="horizontal", size=10, color=BAR_COLOR, cornerRadiusEnd=3).encode(
+        x=alt.X("value:Q", axis=None), x2=alt.datum(0), y=alt.Y("bar_y:Q", scale=vertical, axis=None))
+    # Shift a single-line label down to its value when the full name fits the container.
+    names = base.transform_calculate(
+        line="width > 8 * length(datum.label) ? datum.label : datum.name",
+        start="width > 8 * length(datum.label) ? datum.value_y - 21 : datum.top",
+    ).mark_text(align="left", baseline="top", color="currentColor", fontSize=13, lineBreak="\n", lineHeight=16).encode(
+        x=alt.value(0), y=alt.Y("start:Q", scale=vertical, axis=None),
+        text="line:N")
+    values = base.mark_text(align="left", baseline="top", color="currentColor", fontSize=13, fontWeight="bold").encode(
+        x=alt.value(0), y=alt.Y("value_y:Q", scale=vertical, axis=None), text="text:N")
+    return (bars + names + values).properties(height=top).configure_view(stroke=None)
+
+
+def _chart_figure(chart: Chart) -> alt.LayerChart:
+    points = chart.points()
+    if chart.kind == "bars":
+        return _ranking_figure(points, chart.label_header)
+
+    # Only the number belongs on each column. The unit is shared, and the tooltip keeps the full text.
     many = len(chart.series) > 1
-    colors = alt.Color("series:N", title=None, sort=list(chart.series), legend=alt.Legend(orient="bottom") if many else None,
-                       scale=alt.Scale(domain=list(chart.series), range=[LIGHT_COLOR, BAR_COLOR][-len(chart.series):]
-                                       if many else [BAR_COLOR]))
-    tooltip = [alt.Tooltip("label:N", title=chart.label_header), alt.Tooltip("series:N", title="Үзүүлэлт"),
-               alt.Tooltip("text:N", title="Дүн")]
-    unit = chart.unit_label
-    if chart.kind == "columns":
-        base = alt.Chart(frame).encode(
-            x=alt.X("name:N", sort=order, title=None, axis=alt.Axis(labelAngle=0, labelLimit=120)),
-            y=alt.Y("value:Q", title=unit), color=colors, tooltip=tooltip, **({"xOffset": "series:N"} if many else {}))
-        figure = base.mark_bar(cornerRadiusEnd=3) + base.mark_text(dy=-6, fontSize=11).encode(text="text:N", color=alt.value("#8a8f98"))
-        return figure.properties(height=260)
-    base = alt.Chart(frame).encode(
-        y=alt.Y("name:N", sort=order, title=None, axis=alt.Axis(labelLimit=1000, labelLineHeight=14, labelOverlap=False, labelExpr="split(datum.label, '\\n')")),
-        x=alt.X("value:Q", title=unit), color=colors, tooltip=tooltip, **({"yOffset": "series:N"} if many else {}))
-    figure = base.mark_bar(cornerRadiusEnd=3) + base.mark_text(align="left", dx=4, fontSize=11).encode(
-        text="text:N", color=alt.value("#8a8f98"))
-    # room for every name's lines (13 px each), or Vega drops the labels that would overlap
-    rows_height = sum(max(2, name.count("\n") + 1) * 14 + 24 for name in order) * (len(chart.series) if many else 1)
-    return figure.properties(height=max(80, rows_height))
+    labels = [row.label for row in chart.rows]
+    base = alt.Chart(pd.DataFrame(points)).encode(
+        x=alt.X("label:N", sort=labels, title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("value:Q", title=None, axis=alt.Axis(tickCount=5)),
+        color=alt.Color("series:N", title=None, sort=list(chart.series),
+                        legend=alt.Legend(orient="bottom", columns=1) if many else None,
+                        scale=alt.Scale(domain=list(chart.series), range=[LIGHT_COLOR, BAR_COLOR] if many else [BAR_COLOR])),
+        tooltip=[alt.Tooltip("label:N", title=chart.label_header), alt.Tooltip("series:N", title="Үзүүлэлт"),
+                 alt.Tooltip("text:N", title="Дүн")],
+        **({"xOffset": alt.XOffset("series:N", sort=list(chart.series))} if many else {}))
+    bars = base.mark_bar(cornerRadiusEnd=3)
+    # When a slot is too narrow for its digits, keep the numbers available in the tooltip and table.
+    slot_count = len(labels) * len(chart.series)
+    numbers = base.mark_text(dy=-8, fontSize=11).encode(
+        text=alt.Text("value:Q", format=",.1f"), color=alt.value("currentColor"),
+        opacity=alt.condition(f"width >= {slot_count} * (6 * length(format(datum.value, ',.1f')) + 4)",
+                              alt.value(1), alt.value(0)))
+    return (bars + numbers).properties(height=250)
 
 
 def _show_chart(chart: Chart, key: str, view: str = "") -> None:
-    """The chart, and under it the same figures as a table (folded, opened when the citizen asked for a table).
-    Unit, version, report month and what is left out are said in words; nothing here calculates a number."""
+    """Use the same verified rows for both views, leading with the requested one."""
     st.markdown(f"**{chart.title}**")
-    st.caption(f"{chart.subtitle} · дүнг {chart.unit_label}-өөр" if chart.unit_label != "%" else chart.subtitle)
-    st.altair_chart(_chart_figure(chart), width="stretch", key=f"{key}-figure")
+    st.caption(" · ".join(filter(None, [chart.subtitle, chart.unit_label])))
     for note in chart.notes:
         st.caption(note)
+    if view != "table":
+        st.altair_chart(_chart_figure(chart), width="stretch", key=f"{key}-figure")
     with st.expander("Хүснэгтээр харах", expanded=view in ("table", "both")):
-        config = {column: st.column_config.NumberColumn(format="%.1f") for column in chart.table()[0]
-                  if column not in (chart.label_header, SOURCE_HEADER) and column in _number_columns(chart)}
-        if chart.has_sources:
-            config[SOURCE_HEADER] = st.column_config.LinkColumn(SOURCE_HEADER, display_text="нээх")
-        st.dataframe(pd.DataFrame(chart.table()), hide_index=True, column_config=config, width="stretch")
+        rows = chart.table()
+        if not chart.has_sources:
+            for row in rows:
+                row.pop(SOURCE_HEADER)
+        _responsive_table(rows, key, link_column=SOURCE_HEADER if chart.has_sources else None, chart=chart)
         st.caption(f"Эх сурвалж: {chart.source}. Хүснэгт, график хоёр дээрх хариултын нэг үр дүнгээс гарсан.")
+    if view == "table":
+        with st.expander("Графикаар харах"):
+            st.altair_chart(_chart_figure(chart), width="stretch", key=f"{key}-figure")
 
 
-def _number_columns(chart: Chart) -> set[str]:
-    unit = f" ({chart.unit_label})" if chart.unit_label != "%" else ""
-    return {name + unit for name in chart.series}
+def _ask_example(question: str) -> None:
+    st.session_state["pending"] = question
+
+
+def clear_chat() -> None:
+    """A new conversation: the messages, the typed context of follow-ups and a question still waiting."""
+    st.session_state["messages"] = []
+    st.session_state.pop("conversation", None)
+    st.session_state.pop("pending", None)
+
+
+def _show_start() -> None:
+    """Under the question box before the first question: examples, and what the answers are made from."""
+    st.markdown("**Жишээ асуулт**")
+    for example in EXAMPLES:
+        st.button(example, key=f"example:{example}", width="stretch", on_click=_ask_example, args=(example,))
+    with st.expander("Бусад жишээ асуулт"):
+        for example in MORE_EXAMPLES:
+            st.button(example, key=f"example:{example}", width="stretch", on_click=_ask_example, args=(example,))
+    with st.expander("Ямар мэдээлэлд тулгуурладаг вэ?"):
+        st.markdown(
+            "- Улсын төсвийн тухай хууль, тодотгол\n"
+            "- Шилэн дансны төлбөрийн болон төсвийн гүйцэтгэлийн тайлан\n"
+            "- Хөрөнгө оруулалтын төслийн жагсаалт, аудитын тайлан, холбогдох хууль, бодлого\n"
+            "- Төсвийн нэр томьёоны тайлбар\n\n"
+            "Аль оны мэдээлэл байгааг «Таны санд ямар мэдээлэл байна?» гэж асууж болно.")
 
 
 def chat_tab(settings: Settings) -> None:
+    """First the conversation, then the question box under it (at the top while there is no conversation)."""
     messages: list[dict[str, object]] = st.session_state.setdefault("messages", [])
-    history = st.container()  # new messages go above the input box
+    history = st.container()
     with history:
-        if not messages:
-            st.write("Яамны төсөв, зарцуулалт, нэр томьёоны талаар асуугаарай. Жишээ:")
-            for example in EXAMPLES:
-                if st.button(example, key=f"example:{example}"):
-                    st.session_state["pending"] = example
         for index, message in enumerate(messages):
             _show_message(message, index)
-    typed = st.chat_input("Асуултаа бичнэ үү (кирилл эсвэл латин үсгээр)", max_chars=MAX_QUESTION)
+    typed = st.chat_input("Асуултаа бичээрэй", key="question", max_chars=MAX_QUESTION)
     question = typed or st.session_state.pop("pending", None)
+    below = st.empty()  # left empty while an answer is prepared, so the examples disappear at once
     if not question:
+        with below.container():
+            _explain(TYPING_GUIDE)
+            if messages:
+                st.button("Чатыг цэвэрлэх", key="clear-chat", icon=":material/add_comment:", on_click=clear_chat,
+                          help="Энэ ярианы асуулт, хариултыг арилгаад шинээр эхэлнэ")
+            else:
+                _show_start()
         return
     with history:
         user = {"role": "user", "text": question}
         _show_message(user)
         asked, view = view_request(question)
-        with st.chat_message("assistant"), st.spinner("Хариу бэлдэж байна…"):
+        with st.chat_message("assistant", avatar=AVATARS["assistant"]), st.spinner("Хариу бэлдэж байна…"):
             try:
                 reply = reshow_last(messages, view) if view and not asked else ask(settings, question, context=st.session_state.get("conversation"))
                 if "_conversation" in reply:  # showing the last answer again leaves the context as it was
                     st.session_state["conversation"] = reply.pop("_conversation")
-            except RuntimeError as error:  # missing or outdated index
+            except (RuntimeError, sqlite3.Error):  # missing or outdated index: the reason is for the server's log
+                LOGGER.exception("Хариулт бэлдэж чадсангүй")
                 usage.record("none", usage.ERROR)
-                reply = {"role": "assistant", "text": f"Алдаа: {error}"}
+                reply = {"role": "assistant", "text": ANSWER_FAILED}
         messages.extend([user, reply])
         st.rerun()
 
 
 @st.cache_data(show_spinner=False)
-def _table(name: str, year: int | None, path: str, stamp: int) -> overview.Table | list[overview.Figure]:
+def _table(name: str, year: int | None, path: str, stamp: int) -> overview.Table | list[overview.Figure] | list[int]:
     """An overview table (or the headline figures), cached until the index file changes (`stamp`)."""
     with closing(connect_readonly(Path(path))) as connection:
         function = getattr(overview, name)
         return function(connection) if year is None else function(connection, year)
 
 
-def _show_table(table: overview.Table, *, link_column: str | None = None) -> None:
-    if not table.rows:
-        st.info("Энэ талаарх мэдээлэл одоогийн санд алга.")
+def _responsive_table(rows: list[dict], key: str, *, link_column: str | None = None,
+                      chart: Chart | None = None) -> None:
+    """Keep sorting and downloads. A selected row can also be read vertically on a narrow screen."""
+    frame = pd.DataFrame(rows)
+    if key.startswith("report_status-"):
+        # These two columns contain only fixed filing states and counts. Wrap the state label on phones.
+        st.table(frame, hide_index=True, border="horizontal")
         return
-    # Billions always with one decimal (457.5, 554.0); millions can be large, so with thousands separators.
-    config = {column: st.column_config.NumberColumn(format="%.1f" if "тэрбум" in column else "localized")
-              for column, value in table.rows[0].items() if isinstance(value, float)}
-    if link_column:
-        config[link_column] = st.column_config.LinkColumn(link_column, display_text="нээх")
-    st.dataframe(pd.DataFrame(table.rows), hide_index=True, column_config=config, width="stretch")
+
+    config = {}
+    # Show the key and the main amount together first. The original headers stay in the row reader.
+    short = {"Нийт (тэрбум ₮)": "Нийт, тэрбум ₮",
+             "Тайлагнасан төлбөр (тэрбум ₮)": "Төлбөр, тэрбум ₮",
+             overview.PUBLISHED: "Нийтэлсэн, сая ₮"}
+    if chart:
+        # The chart caption carries the shared unit. Keep both law versions in view at 360 px.
+        for header, series in zip(frame.columns[1:], chart.series):
+            if chart.kind == "bars" and len(chart.series) == 1:
+                short[header] = "Хувь" if chart.unit_label == "%" else "Дүн"
+            else:
+                short[header] = {"Анх баталсан хууль": "Анхны", "Тодотгосон хууль": "Тодотгосон",
+                                 "Батлагдсан төсөв": "Төсөв", "Зарцуулсан": "Зарлага"}.get(series, series)
+        st.caption(f"Дүнгийн нэгж · {chart.unit_label}")
+    order = list(frame)
+    for name in frame:
+        if name == link_column:
+            config[name] = st.column_config.LinkColumn(display_text="Нээх")
+        elif name == "Он":
+            config[name] = st.column_config.TextColumn(width=52, pinned=True)
+        elif chart and name == chart.label_header:
+            config[name] = st.column_config.TextColumn(width=113)
+        elif name in ("Төлөв", "Төлсөн байгууллага", "Зориулалт"):
+            config[name] = st.column_config.TextColumn(width=155)
+        elif pd.api.types.is_float_dtype(frame[name]):
+            if not chart and name in short:
+                order.remove(name)
+                order.insert(1, name)
+            width = {"Анхны": 63, "Тодотгосон": 90, "Хувь": 90, "Дүн": 90,
+                     "Төсөв": 74, "Зарлага": 79}.get(short.get(name))
+            config[name] = st.column_config.NumberColumn(
+                short.get(name), help=name, width=width, format="%.1f" if chart or "тэрбум" in name else "localized")
+
+    st.caption("Мөрийг бүтнээр нь унших бол зүүн талын нүдийг сонгоорой.")
+    selection = st.dataframe(frame, hide_index=True, column_order=order, column_config=config, width="stretch",
+                             on_select="rerun", selection_mode="single-row", placeholder="—", key=f"rows-{key}")
+    if not selection.selection.rows or not 0 <= selection.selection.rows[0] < len(rows):
+        return
+    row = rows[selection.selection.rows[0]]
+    with st.container(border=True):
+        for name, value in row.items():
+            if name == link_column and str(value).startswith(("https://", "http://")):
+                st.link_button(f"{name} нээх", str(value))
+                continue
+            if value is None or value == "":
+                text = "—"
+            elif isinstance(value, float):
+                text = f"{value:,.1f}"
+            else:
+                text = plain(str(value))
+            st.markdown(f"**{plain(name)}**　{text}")
+
+
+def _show_table(table: overview.Table, key: str, *, link_column: str | None = None) -> None:
+    if not table.rows:
+        st.info(NO_INFO)
+        return
+    _responsive_table(table.rows, key, link_column=link_column)
     for note in table.notes:
         st.caption(note)
     if table.sources:
         st.caption("Эх сурвалж: " + ", ".join(table.sources))
-    if table.details:  # never shown inside another expander (Streamlit does not nest them)
+    if table.details:
         with st.expander(table.details.title or "Дэлгэрэнгүй"):
-            _show_table(table.details)
+            _show_table(table.details, f"{key}-details")
 
 
-def _show_figures(figures: list[overview.Figure]) -> None:
-    for column, figure in zip(st.columns(len(figures)), figures):
-        with column:
-            st.metric(figure.label, figure.value)
-            st.caption(figure.note)
+def _show_figure(figure: overview.Figure) -> None:
+    st.metric(figure.label, figure.value)
+    st.markdown(figure.note[:1].upper() + figure.note[1:] + ".")
 
 
-def _bar_chart(table: overview.Table, label: str, title: str, top: int = 15) -> None:
-    """Horizontal bars of the published amount without the amounts that may be wrong (these can be
-    thousands of times larger than everything else and would hide every other bar), in billions."""
-    frame = pd.DataFrame(table.rows[:top])
-    if frame.empty:
+def _bar_chart(table: overview.Table, label: str, top: int = 15) -> None:
+    """Same published top rows and same exclusions as the overview table, ordered by the plotted value."""
+    if not table.rows:
+        st.info(NO_INFO)
         return
-    frame["Дүн (тэрбум ₮)"] = (frame[overview.PUBLISHED] - frame[overview.DOUBTFUL]) / 1000
-    chart = alt.Chart(frame, title=title).mark_bar(color=BAR_COLOR, size=18, cornerRadiusEnd=4).encode(
-        x=alt.X("Дүн (тэрбум ₮):Q", title="тэрбум төгрөг"),
-        y=alt.Y(f"{label}:N", sort="-x", title=None, axis=alt.Axis(labelLimit=1000)),  # never cut a name
-        tooltip=[alt.Tooltip(f"{label}:N"), alt.Tooltip("Дүн (тэрбум ₮):Q", format=",.2f"),
-                 alt.Tooltip(f"{overview.COUNT}:Q")],
-    ).properties(height=26 * len(frame) + 40)
-    st.altair_chart(chart, width="stretch")
-    if (frame[overview.DOUBTFUL] > 0).any():
+    rows = table.rows[:top]
+    points = []
+    for row in rows:
+        value = (row[overview.PUBLISHED] - row[overview.DOUBTFUL]) / 1000
+        amount = f"{value:,.2f} тэрбум ₮" if abs(value) >= 1 else f"{value * 1000:,.1f} сая ₮"
+        points.append({"label": row[label], "value": value, "text": f"{amount} · {row[overview.COUNT]:,} төлбөр"})
+    points.sort(key=lambda point: point["value"], reverse=True)
+    st.caption(overview.FORM_1116_NOTE)
+    if len(points) > 5 and not st.toggle(f"Эхний {len(points)} мөрийг харуулах", key=f"more-{label}"):
+        points = points[:5]
+    if any(row[overview.DOUBTFUL] > 0 for row in rows):
         st.caption("Графикт ⚠ бичилтийн алдаа бололтой дүнг хассан. Хүснэгтэд Шилэн дансанд бичигдсэнээр нь байна.")
+    st.altair_chart(_ranking_figure(points, label), width="stretch")
 
 
 def _budget_chart(table: overview.Table) -> None:
@@ -302,55 +521,97 @@ def _budget_chart(table: overview.Table) -> None:
                           for row in rows for kind in ("Урсгал", "Хөрөнгө оруулалт") if row[f"{kind} (тэрбум ₮)"] is not None])
     if frame.empty:
         return
-    chart = alt.Chart(frame).mark_bar(size=48).encode(
+    # Use the middle of each stacked segment for its label. The amount itself comes from the table.
+    base = alt.Chart(frame).transform_stack(
+        stack="Тэрбум ₮", as_=["lower", "upper"], groupby=["Он"], sort=[alt.SortField("Зардал")]
+    ).encode(
         x=alt.X("Он:N", title=None, axis=alt.Axis(labelAngle=0)),
-        y=alt.Y("Тэрбум ₮:Q", title="тэрбум төгрөг", stack="zero"),
-        color=alt.Color("Зардал:N", scale=alt.Scale(range=[BAR_COLOR, "#9bb8d3"]), legend=alt.Legend(orient="bottom", title=None)),
-        tooltip=["Он:N", "Зардал:N", alt.Tooltip("Тэрбум ₮:Q", format=",.1f")],
-    ).properties(height=260)
-    st.altair_chart(chart, width="stretch")
+        tooltip=["Он:N", "Зардал:N", alt.Tooltip("Тэрбум ₮:Q", format=",.1f")])
+    bars = base.mark_bar(width=alt.RelativeBandSize(band=0.65)).encode(
+        y=alt.Y("upper:Q", title="тэрбум төгрөг"), y2="lower:Q",
+        color=alt.Color("Зардал:N", title=None,
+                        scale=alt.Scale(domain=["Урсгал", "Хөрөнгө оруулалт"], range=[BAR_COLOR, LIGHT_COLOR]),
+                        legend=alt.Legend(orient="bottom", columns=1)))
+    numbers = base.transform_calculate(mid="(datum.lower + datum.upper) / 2").mark_text(fontSize=12).encode(
+        y=alt.Y("mid:Q", title="тэрбум төгрөг"), text=alt.Text("Тэрбум ₮:Q", format=",.1f"),
+        color=alt.condition(alt.datum["Зардал"] == "Урсгал", alt.value("white"), alt.value("#172F4B")),
+        opacity=alt.condition("abs(scale('y', datum.upper) - scale('y', datum.lower)) > 18",
+                              alt.value(1), alt.value(0)))
+    st.altair_chart((bars + numbers).properties(height=260), width="stretch")
+
+
+BUDGET_YEAR = 2026  # the year whose budget heads the Overview
+BY_PAYER, BY_PURPOSE, REPORTING, NOT_SPENDING = "Байгууллагаар", "Зориулалтаар", "Тайлагналт", "Зарлага биш гүйлгээ"
 
 
 def overview_tab() -> None:
+    """Two parts that must not be mixed up: the budget in the law, then the payments reported to Shilendans."""
     path = str(index_path())
     stamp = index_path().stat().st_mtime_ns
-    figures = _table("key_figures", None, path, stamp)
-    if figures:
-        _show_figures(figures)
-    st.subheader("Яамны 2026 оны төсөв")
-    _show_table(_table("ministry_budget", 2026, path, stamp))
+    figures = {figure.kind: figure for figure in _table("key_figures", None, path, stamp)}
+    _budget_part(figures, path, stamp)
+    st.divider()
+    _payments_part(figures, path, stamp)
 
-    st.subheader("Яамны төсөв оноор (төсвийн тухай хуулиар)")
+
+def _budget_part(figures: dict[str, overview.Figure], path: str, stamp: int) -> None:
+    st.subheader("Хуулиар баталсан төсөв", anchor=False)
+    shown = [figures[kind] for kind in ("budget", "share") if kind in figures]
+    for column, figure in zip(st.columns(len(shown)) if shown else (), shown):
+        with column:
+            _show_figure(figure)
+    st.markdown(f"**{BUDGET_YEAR} оны төсөв, хязгаараас тодотгосон хууль хүртэл**")
+    _show_table(_table("ministry_budget", BUDGET_YEAR, path, stamp), "ministry_budget")
+
+    st.subheader("Төсөв жил бүр хэрхэн өөрчлөгдсөн бэ?", anchor=False)
     by_law = _table("budget_by_year", None, path, stamp)
+    if not by_law.rows:
+        _show_table(by_law, "by-law")
+        return
+    _explain("График нь жил бүрийн төсвийн хуулийн эцсийн хувилбар. Үнийн өсөлтийг тооцоогүй.")
     _budget_chart(by_law)
-    _show_table(by_law)
+    with st.expander("Оноор харьцуулсан хүснэгт, эх сурвалж"):
+        _show_table(by_law, "by-law")
 
-    st.subheader("Шилэн дансанд тайлагнасан төлбөр, оноор")
-    _show_table(_table("payments_by_year", None, path, stamp))
 
-    with closing(connect_readonly(index_path())) as connection:
-        years = overview.years(connection)
+def _payments_part(figures: dict[str, overview.Figure], path: str, stamp: int) -> None:
+    st.subheader("Шилэн дансанд тайлагнасан төлбөр", anchor=False)
+    st.info("Энэ нь төсвийн бүрэн гүйцэтгэл биш тул дээрх хуулийн төсөвтэй шууд харьцуулж болохгүй.",
+            icon=":material/info:")
+    if "payments" in figures:
+        _show_figure(figures["payments"])
+    _show_table(_table("payments_by_year", None, path, stamp), "payments_by_year")
+
+    years = _table("years", None, path, stamp)
     if not years:
         return
-    year = st.selectbox("Он сонгох", years, index=min(1, len(years) - 1))  # the last full year by default
-    by_payer = _table("payments_by_payer", year, path, stamp)
-    # "зарцуулсан", not "төлсөн": the owner read "who paid" as paying the Ministry of Finance (2026-12-11)
-    st.subheader(f"{year} онд аль байгууллага хэдийг зарцуулсан бэ")
-    _bar_chart(by_payer, "Төлсөн байгууллага",
-               f"{year}: хамгийн их зарцуулсан 15 байгууллага (Шилэн дансанд тайлагнасан 5 саяас дээш төлбөр)")
-    with st.expander(f"Бүх {len(by_payer.rows)} байгууллагын хүснэгт"):
-        _show_table(by_payer, link_column="Шилэн данс")
-
-    by_category = _table("payments_by_category", year, path, stamp)
-    st.subheader(f"{year} онд мөнгийг юунд зарцуулсан бэ")
-    _bar_chart(by_category, "Зориулалт", f"{year}: эдийн засгийн ангиллаар, эхний 15")
-    with st.expander("Ангиллын хүснэгт (код, нийтэлсэн дүн)"):
-        _show_table(by_category)
-
-    st.subheader(f"{year} оны тайлагналт")
-    _show_table(_table("report_status", year, path, stamp))
-    st.subheader(f"{year} оны зарлага биш гүйлгээ")
-    _show_table(_table("non_spending", year, path, stamp))
+    st.subheader("Тайлагнасан төлбөрийг задалж харах", anchor=False)
+    if st.session_state.get("overview_year") not in years:
+        st.session_state["overview_year"] = years[min(1, len(years) - 1)]
+    year = st.selectbox("Төлбөрийн тайлангийн он", years, key="overview_year", width=260)
+    _explain("Он солиход зөвхөн доорх хэсэг өөрчлөгдөнө. Дээрх хуулийн төсөв хэвээр байна.")
+    st.session_state.setdefault("overview_view", BY_PAYER)
+    view = st.segmented_control("Юуг харах вэ?", (BY_PAYER, BY_PURPOSE, REPORTING, NOT_SPENDING),
+                                required=True, key="overview_view")
+    if view == BY_PAYER:
+        by_payer = _table("payments_by_payer", year, path, stamp)
+        # "зарцуулсан", not "төлсөн": the owner read "who paid" as paying the Ministry of Finance (2026-12-11)
+        st.markdown(f"#### {year} онд аль байгууллага хэдийг зарцуулсан бэ?")
+        _bar_chart(by_payer, "Төлсөн байгууллага")
+        with st.expander(f"Бүх {len(by_payer.rows)} байгууллагын хүснэгт"):
+            _show_table(by_payer, f"payer-{year}", link_column="Шилэн данс")
+    elif view == BY_PURPOSE:
+        by_category = _table("payments_by_category", year, path, stamp)
+        st.markdown(f"#### {year} онд мөнгийг юунд зарцуулсан бэ?")
+        _bar_chart(by_category, "Зориулалт")
+        with st.expander("Зориулалтын хүснэгт (код, нийтэлсэн дүн)"):
+            _show_table(by_category, f"purpose-{year}")
+    elif view == REPORTING:
+        st.markdown(f"#### {year} оны төлбөрийн тайлан бүрэн ирсэн үү?")
+        _show_table(_table("report_status", year, path, stamp), f"report_status-{year}")
+    else:
+        st.markdown(f"#### {year} онд зарлагад тооцоогүй гүйлгээ")
+        _show_table(_table("non_spending", year, path, stamp), f"non_spending-{year}")
 
 
 @st.cache_data(show_spinner="Жагсаалтыг бэлтгэж байна…")
@@ -367,8 +628,10 @@ def plain(text: str) -> str:
 
 
 def _show_items(items: list[review.ReviewItem]) -> None:
+    """Who, when, how much and why on the closed line; the explanation and the source links inside."""
     for item in items:
-        with st.expander(item.title):
+        label = f"**{plain(item.title)}**" + (f"  \n{plain(item.summary)}" if item.summary else "")
+        with st.expander(label):
             for line in item.lines:  # describe() indents a line that belongs to the one above it
                 st.markdown(("    - " if line.startswith("  ") else "- ") + plain(line.strip()))
             if item.source:
@@ -377,103 +640,203 @@ def _show_items(items: list[review.ReviewItem]) -> None:
                 st.markdown(f"[Эх сурвалж {number} — Шилэн данс]({source})")
 
 
-def review_tab() -> None:
-    path = str(index_path())
-    stamp = index_path().stat().st_mtime_ns
-    st.info(review.INTRO)
+PAGE = 10  # reporting gaps shown at first, and added by each click
 
-    st.subheader("Тайлагналт дутуу байж болзошгүй байгууллагууд")
-    st.caption("Төсвийн гүйцэтгэлийн тайланд (маягт 1590) их зардал байгаа ч Шилэн дансны гүйлгээний тайланд "
-               "(маягт 1116) харагдахгүй, тайлангүй сар, сар бүрийн төлбөр алга болсон сар. " + DISCLAIMER)
+
+def _show_more() -> None:
+    st.session_state["review_shown"] = st.session_state.get("review_shown", PAGE) + PAGE
+
+
+def _first_page() -> None:
+    st.session_state["review_shown"] = PAGE
+
+
+def _load_review(name: str, year: int | None = None):
+    """The list, or None after saying that it could not be read (never shown as "nothing to review")."""
+    path = index_path()
+    try:
+        return _review(name, year, str(path), path.stat().st_mtime_ns)
+    except (RuntimeError, ValueError, OSError, sqlite3.Error):
+        LOGGER.exception("«%s» жагсаалтыг бэлтгэж чадсангүй", name)
+        st.error(LIST_FAILED, icon=":material/error:")
+        return None
+
+
+def _nothing_found(name: str, year: int | None = None) -> None:
+    """Why a list is empty: no data to look at, or data with nothing that meets the conditions."""
     with closing(connect_readonly(index_path())) as connection:
-        years = overview.years(connection)
-    choice = st.selectbox("Он", ["Бүх он", *years], key="review_year")
-    gaps = _review("reporting_gaps", None if choice == "Бүх он" else int(choice), path, stamp)
-    st.caption(f"{len(gaps)} байгууллага-жил. Хамгийн их мөнгөтэй нь эхэнд.")
-    _show_items(gaps[:30])
-    if len(gaps) > 30:
-        st.caption("Эхний 30-ыг харуулав. Бүгдийг `python -m budget_rag completeness` командаар харна.")
+        known = review.has_source_rows(connection, name, year)
+    if known:
+        st.info("Сонгосон нөхцөлд нягтлах мөр олдсонгүй. Энэ нь зөвхөн санд байгаа мэдээллээр шалгасан дүн бөгөөд "
+                "бүх зүйл зөв гэсэн баталгаа биш.", icon=":material/info:")
+    else:
+        st.warning(f"{NO_INFO}. Мэдээлэл дутуу тул нягтлах зүйл байгаа эсэхийг хэлэх боломжгүй.",
+                   icon=":material/search_off:")
 
-    st.subheader("Дүн нь алдаатай байж болзошгүй гүйлгээ")
-    st.caption("Шилэн дансанд нийтэлснээр нь тоолдог боловч бүхэл салбарын, эсвэл төлсөн байгууллагын жилийн бүх "
-               "төсвөөс их тул бичилтийн алдаа байж болзошгүй.")
-    _show_items(_review("doubtful_payments", None, path, stamp))
 
-    st.subheader("Бусдаас ялгаатай гүйлгээ (машин сургалт)")
-    st.caption(review.ML_NOTE)
-    _show_items(_review("unusual_payments", None, path, stamp))
+def _review_reporting() -> None:
+    _explain("Төсвийн гүйцэтгэлийн тайланд зардал байгаа ч төлбөрийн тайланд нь харагдахгүй, зарим сарын тайлан "
+             "алга, эсвэл сар бүрийн төлбөр тасарсан байгууллагууд. " + DISCLAIMER)
+    path = index_path()
+    years = _table("years", None, str(path), path.stat().st_mtime_ns)
+    if st.session_state.get("review_year", "Бүх он") not in ["Бүх он", *years]:
+        st.session_state["review_year"] = "Бүх он"
+        _first_page()
+    choice = st.selectbox("Тайлангийн он (зөвхөн энэ жагсаалтад)", ["Бүх он", *years], key="review_year",
+                          on_change=_first_page, width=320)
+    year = None if choice == "Бүх он" else int(choice)
+    gaps = _load_review("reporting_gaps", year)
+    if gaps is None:
+        return
+    if not gaps:
+        _nothing_found("reporting_gaps", year)
+        return
+    shown = min(st.session_state.get("review_shown", PAGE), len(gaps))
+    st.markdown(f"**Нийт {len(gaps)} мөр.** Нэг мөр нь нэг байгууллагын нэг он. Их дүнтэй нь эхэнд.")
+    _show_items(gaps[:shown])
+    st.caption(f"{len(gaps)} мөрөөс эхний {shown} харагдаж байна." if shown < len(gaps)
+               else f"Бүх {len(gaps)} мөр харагдаж байна.")
+    if shown < len(gaps):
+        st.button(f"Дараагийн {min(PAGE, len(gaps) - shown)} мөрийг харах", key="review-more", icon=":material/expand_more:",
+                  on_click=_show_more)
 
-    st.subheader("Ижил дүнтэй төлбөрийн хосыг нягтлах")
-    st.caption("Долоо хоногийн доторх гүйлгээнээс тушаалын дугаарын бичлэг өөр боловч бусад утга нь таарсан "
-               "хосыг харуулав. Хос бүрийг баримттай тулгаж нягтална.")
-    repeats, pair_count = _review("repeat_variant_payments", None, path, stamp)
-    st.caption(f"{pair_count:,} хос олдов. Дүнгээр эрэмбэлж эхний 10 хүртэлхийг харуулав.")
+
+def _review_doubtful() -> None:
+    _explain("Шилэн дансанд нийтэлснээр нь тоолдог боловч бүхэл салбарын, эсвэл төлсөн байгууллагын жилийн бүх "
+             "төсвөөс их тул бичилтийн алдаа байж болзошгүй.")
+    items = _load_review("doubtful_payments")
+    if items:
+        _show_items(items)
+    elif items is not None:
+        _nothing_found("doubtful_payments")
+
+
+def _review_unusual() -> None:
+    _explain("Төлсөн байгууллага, хүлээн авагчийнхаа ердийн төлбөрөөс хамгийн их ялгаатай эхний 20 гүйлгээ. "
+             "Ялгаатай гэдэг нь буруу гэсэн үг биш. Бүх ялгаатай гүйлгээний жагсаалт биш.")
+    items = _load_review("unusual_payments")
+    if items:
+        _show_items(items)
+    elif items is not None:
+        _nothing_found("unusual_payments")
+    with st.expander("Эдгээрийг хэрхэн сонгосон бэ?"):
+        st.markdown(plain(review.ML_NOTE))
+
+
+def _review_repeats() -> None:
+    _explain("Долоо хоногийн доторх гүйлгээнээс тушаалын дугаарын бичлэг өөр боловч бусад утга нь таарсан "
+             "хосыг харуулав. Хос бүрийг баримттай тулгаж нягтална.")
+    result = _load_review("repeat_variant_payments")
+    if result is None:
+        return
+    repeats, pair_count = result
+    if not repeats:
+        _nothing_found("repeat_variant_payments")
+        return
+    _explain(f"{pair_count:,} хос олдов. Дүнгээр эрэмбэлж эхний 10 хүртэлхийг харуулав.")
     _show_items(repeats)
 
-    st.subheader("Худалдан авалтын дээд хязгаараас яг доогуур, хувааж төлсөн байж болзошгүй")
-    st.caption(review.CEILING_NOTE)
-    items, summary = _review("ceiling_payments", None, path, stamp)
-    st.caption(summary)
+
+def _review_ceilings() -> None:
+    _explain("Худалдан авалтын дээд хязгаараас яг доогуур, хувааж төлсөн байж болзошгүй төлбөр. " + review.CEILING_NOTE)
+    result = _load_review("ceiling_payments")
+    if result is None:
+        return
+    items, summary = result
+    if not items:
+        _nothing_found("ceiling_payments")
+        return
+    _explain(summary)
     _show_items(items)
 
 
-def sidebar(settings: Settings) -> None:
+# label on the selector -> (heading, what is drawn under it)
+REVIEW_CATEGORIES = {
+    "Тайлагналт": ("Тайлагналт дутуу байж болзошгүй байгууллагууд", _review_reporting),
+    "Алдаатай байж болзошгүй дүн": ("Дүн нь алдаатай байж болзошгүй гүйлгээ", _review_doubtful),
+    "Бусдаас ялгаатай гүйлгээ": ("Бусдаас ялгаатай гүйлгээ", _review_unusual),
+    "Ижил дүнтэй төлбөр": ("Ижил дүнтэй төлбөрийн хосыг нягтлах", _review_repeats),
+    "Худалдан авалт": ("Худалдан авалтын хязгаарт ойр төлбөр", _review_ceilings),
+}
+
+
+def review_tab() -> None:
+    st.info(review.INTRO, icon=":material/fact_check:")
+    st.session_state.setdefault("review_category", "Тайлагналт")
+    category = st.pills("Юуг нягтлах вэ?", list(REVIEW_CATEGORIES), required=True,
+                        key="review_category")
+    heading, show = REVIEW_CATEGORIES[category]
+    st.subheader(heading, anchor=False)
+    show()
+
+
+def _usage_statistics() -> None:
+    """The owner's view (?usage=1): counts only, nothing personal."""
+    with st.expander("Хэрэглээ (өдрөөр)", expanded=True):
+        counts = usage.daily(days=30)
+        if counts:
+            st.dataframe(pd.DataFrame(counts), hide_index=True)
+            kinds = usage.kinds(days=30)
+            for key, title in (("topics", "Асуултын төрөл"), ("needs", "Хариулаагүй асуулт юу хүссэн"),
+                               ("years", "Асуусан он")):
+                if kinds[key]:
+                    st.caption(title)
+                    st.dataframe(pd.DataFrame(kinds[key]), hide_index=True)
+        else:
+            st.caption("Одоогоор тоолсон асуулт алга (сервер дахин эхлэхэд тоо арилна).")
+    with st.expander("Хариултын үнэлгээ · сүүлийн 30 хоног"):
+        likes = usage.like_statistics(days=30)
+        if likes["days"]:
+            st.metric("Нийт 👍", sum(row["Таалагдсан"] for row in likes["days"]))
+            st.dataframe(pd.DataFrame(likes["days"]), hide_index=True)
+            st.caption("Хариултын төрлөөр")
+            st.dataframe(pd.DataFrame(likes["topics"]), hide_index=True)
+        else:
+            st.caption("Одоогоор үнэлгээ бүртгэгдээгүй.")
+
+
+def sidebar() -> None:
     with st.sidebar:
-        st.markdown("### Энэ туслах юу хийдэг вэ")
-        st.markdown(
-            "- Яамны багцын (соёл, спорт, аялал жуулчлал, залуучууд, харьяа байгууллагууд) төсөв, Шилэн дансны "
-            "төлбөрийн талаар асуултад эх сурвалжтай хариулна.\n"
-            "- Тоог эх сурвалжаас нь шууд тооцдог, хиймэл оюун тоо зохиохгүй.\n"
-            "- Мэдээлэл байхгүй бол «Энэ талаарх мэдээлэл одоогийн санд алга» гэж хэлнэ."
-        )
-        st.markdown("### Анхааруулга")
-        # Two lines only (owner, 2026-12-11): the Google and question-count notes were cut as too long.
-        st.caption("Тоо, нэрийг эх сурвалжтай нь тулгана уу. Шилэн дансанд 5 сая төгрөгөөс дээш төлбөрийг л "
-                   "заавал тайлагнадаг, цалин ордоггүй.")
-        st.caption("Хувийн мэдээллээ бүү бичнэ үү.")
-        if st.query_params.get("usage"):  # the owner's view: ?usage=1 (counts only, nothing personal)
-            with st.expander("Хэрэглээ (өдрөөр)", expanded=True):
-                counts = usage.daily(days=30)
-                if counts:
-                    st.dataframe(pd.DataFrame(counts), hide_index=True)
-                    kinds = usage.kinds(days=30)
-                    for key, title in (("topics", "Асуултын төрөл"), ("needs", "Хариулаагүй асуулт юу хүссэн"),
-                                       ("years", "Асуусан он")):
-                        if kinds[key]:
-                            st.caption(title)
-                            st.dataframe(pd.DataFrame(kinds[key]), hide_index=True)
-                else:
-                    st.caption("Одоогоор тоолсон асуулт алга (сервер дахин эхлэхэд тоо арилна).")
-            with st.expander("Хариултын үнэлгээ · сүүлийн 30 хоног"):
-                likes = usage.like_statistics(days=30)
-                if likes["days"]:
-                    st.metric("Нийт 👍", sum(row["Таалагдсан"] for row in likes["days"]))
-                    st.dataframe(pd.DataFrame(likes["days"]), hide_index=True)
-                    st.caption("Хариултын төрлөөр")
-                    st.dataframe(pd.DataFrame(likes["topics"]), hide_index=True)
-                else:
-                    st.caption("Одоогоор үнэлгээ бүртгэгдээгүй.")
-        if st.session_state.get("messages") and st.button("Чатыг цэвэрлэх"):
-            st.session_state["messages"] = []
-            st.session_state.pop("conversation", None)
-            st.session_state.pop("pending", None)
-            st.rerun()
+        st.markdown(f"**{TITLE}**")
+        st.markdown("Тоо, нэрийг эх сурвалжтай нь тулгана уу. Хувийн мэдээллээ бүү бичнэ үү.")
+        with st.expander("Энэ туслахын тухай"):
+            st.markdown(
+                "- Яам болон харьяа байгууллагуудын төсөв, Шилэн дансны төлбөрийн талаарх асуултад эх сурвалжтай "
+                "хариулна.\n"
+                "- Тоог эх сурвалжаас нь шууд тооцдог, хиймэл оюун тоо зохиохгүй.\n"
+                f"- Мэдээлэл байхгүй бол «{NO_INFO}» гэж хэлнэ.\n"
+                "- Шилэн дансанд 5 сая төгрөгөөс дээш төлбөрийг л заавал тайлагнадаг, цалин ордоггүй.\n"
+                "- Яамны албан ёсны цахим хуудас биш.")
+        if st.query_params.get("usage"):
+            _usage_statistics()
 
 
 def main() -> None:
-    st.set_page_config(page_title="Яамны төсвийн туслах", page_icon="📊", layout="wide")
-    st.title(TITLE)
+    # The sidebar only explains, so it starts closed; the owner's statistics (?usage=1) open it.
+    st.set_page_config(page_title=TITLE, page_icon="📊", layout="wide",
+                       initial_sidebar_state="expanded" if st.query_params.get("usage") else "collapsed")
     load_secrets()
-    follow_index_embedding(index_path())
-    settings = Settings.load()
-    sidebar(settings)
-    if not index_path().is_file():
-        st.error(f"Индекс олдсонгүй ({index_path()}). `python -m budget_rag ingest`-ийг ажиллуулна уу.")
-        return
-    chat, summary, check = st.tabs(["Асуулт хариулт", "Тойм", "Нягтлах"])
-    with chat:
-        chat_tab(settings)
-    with summary:
-        overview_tab()
-    with check:
-        review_tab()
+    sidebar()
+    with st.container(horizontal_alignment="center"), st.container(width=PAGE_WIDTH):
+        st.title(TITLE, anchor=False)
+        st.markdown(SUBTITLE)
+        if not index_path().is_file():
+            LOGGER.error("Индекс олдсонгүй (%s). `python -m budget_rag ingest`-ийг ажиллуулна уу.", index_path())
+            st.error("Мэдээллийн сан одоогоор бэлэн биш байна. Түр хүлээгээд дахин орно уу.", icon=":material/error:")
+            return
+        # Streamlit normally discards controls omitted from a rerun. Retain the filters when their
+        # tab or category is hidden. Never copy a submitted question, button or feedback event.
+        for key in ("overview_year", "overview_view", "review_year", "review_category"):
+            if key in st.session_state:
+                st.session_state[key] = st.session_state[key]
+        chat, summary, check = st.tabs(["Асуух", "Тойм", "Нягтлах"], key="main_tab", on_change="rerun")
+        if chat.open:
+            with chat:
+                follow_index_embedding(index_path())
+                chat_tab(Settings.load())
+        elif summary.open:
+            with summary:
+                overview_tab()
+        elif check.open:
+            with check:
+                review_tab()

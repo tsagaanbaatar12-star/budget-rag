@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sqlite3
 import re
 from dataclasses import dataclass, replace
@@ -24,7 +25,9 @@ from .sql_answers import SqlResult, answer_sql, execute_plan
 from .sql_budget import version_difference
 from .sql_common import organizations_asked
 from .transliteration import index_vocabulary, is_latin, understand
+from .verification import RowClaim
 
+LOGGER = logging.getLogger(__name__)
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
 # Unknown words can signal a missing subject, but often just express how the user wants the answer.
@@ -99,6 +102,10 @@ class Answer:
     partially_answered: bool = False
     charts: tuple[Chart, ...] = ()  # drawn under the answer from the verified result's own figures (charts.py)
     view: str = ""  # "chart" | "table" | "both": the citizen asked to see the figures that way (opened at once)
+    # For the web app's layout only (never in `text`): the verified figures of one table answer, and the answers
+    # of a message with several requests, each with its own sources and charts.
+    claims: tuple[RowClaim, ...] = ()
+    parts: tuple[Answer, ...] = ()
 
     @property
     def text(self) -> str:
@@ -142,7 +149,8 @@ def _sql_layers(result: SqlResult, connection: sqlite3.Connection | None = None)
         details.append(all_sources)
     # a chart only beside a real figure: never under an answer that says the information is missing
     chart = result.chart if result.chart and NO_INFO not in (result.summary or result.text)[:120] else None
-    return Answer(result.summary or result.text, "\n\n".join(details), sources, charts=(chart,) if chart else ())
+    return Answer(result.summary or result.text, "\n\n".join(details), sources, charts=(chart,) if chart else (),
+                  claims=result.claims)
 
 
 def _join(*answers: Answer) -> Answer:
@@ -233,7 +241,10 @@ def _rag_layers(
                          f"Олдсон эх бичвэрийг харуулав.\n\n{excerpts[0]}")
                 details = excerpts[1:]
         except RuntimeError as exc:
-            short = (f"Хиймэл оюуны үйлчилгээ ажилласангүй ({exc}). Хариуг таамаглахгүйгээр олдсон эх текстийг "
+            # The reason (HTTP 429, a missing key …) is for the developer: the server log and `ask --verbose`.
+            LOGGER.warning("Хиймэл оюуны үйлчилгээ ажилласангүй: %s", exc)
+            reason = f" ({exc})" if verbose else ""
+            short = (f"Хиймэл оюуны үйлчилгээ түр ажилласангүй{reason}. Хариуг таамаглахгүйгээр олдсон эх текстийг "
                      f"харуулав.\n\n{excerpts[0]}")
             details = excerpts[1:]
     details = ["**Баримтын эх текст**\n\n" + "\n\n".join(details)] if details else []
@@ -334,13 +345,16 @@ def _answer_parts(connection: sqlite3.Connection, settings: Settings, parts: lis
     )))
     if extra_sources:
         details.append(extra_sources)
+    charts = [tuple(chart.with_title(f"{n}-р хэсэг · {chart.title}") if len(sections) > 1 else chart
+                    for chart in section.charts) for n, section in enumerate(sections, 1)]
     answer = Answer("\n\n---\n\n".join(short), "\n\n".join(details), sources,
                     written_by=next((x.written_by for x in sections if x.written_by), ""),
                     evidence=tuple(dict.fromkeys(chunk for x in sections for chunk in x.evidence)),
                     reread_by=next((x.reread_by for x in sections if x.reread_by), ""),
                     partially_answered=0 < completed < len(sections),
-                    charts=tuple(chart.with_title(f"{n}-р хэсэг · {chart.title}") if len(sections) > 1 else chart
-                                 for n, section in enumerate(sections, 1) for chart in section.charts))
+                    charts=tuple(chart for of_part in charts for chart in of_part),
+                    parts=tuple(Answer(text, sources=section.sources, charts=of_part)
+                                for text, section, of_part in zip(short, sections, charts)))
     return _with_kind(connection, answer, route, lead, None), route
 
 

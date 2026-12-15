@@ -182,14 +182,17 @@ def app(index, monkeypatch, tmp_path):
 def test_app_starts_with_its_tabs_and_examples(app):
     assert not app.exception
     assert app.title[0].value == TITLE
-    assert [tab.label for tab in app.tabs] == ["Асуулт хариулт", "Тойм", "Нягтлах"]
-    review_tab = app.tabs[2]
-    assert any(header.value == "Ижил дүнтэй төлбөрийн хосыг нягтлах" for header in review_tab.subheader)
-    assert any("зөрчил гэсэн үг **биш**" in info.value for info in review_tab.info)  # rule 4, said first
-    assert [header.value for header in review_tab.subheader][:2] == [
-        "Тайлагналт дутуу байж болзошгүй байгууллагууд", "Дүн нь алдаатай байж болзошгүй гүйлгээ"]
+    assert [tab.label for tab in app.tabs] == ["Асуух", "Тойм", "Нягтлах"]
     assert any(button.label == "Яамны 2026 оны төсөв хэд вэ?" for button in app.button)
-    assert len(app.dataframe) >= 4  # overview tables
+    assert not app.dataframe
+    app.session_state["main_tab"] = "Нягтлах"
+    app.run()
+    review_tab = app.tabs[2]
+    assert "зөрчил тогтоосон гэсэн үг **биш**" in review_tab.info[0].value  # rule 4, said first
+    assert [header.value for header in review_tab.subheader] == ["Тайлагналт дутуу байж болзошгүй байгууллагууд"]
+    app.session_state["main_tab"] = "Тойм"
+    app.run()
+    assert len(app.dataframe) >= 2  # overview tables: payments by year, by organization
     assert [metric.label for metric in app.metric] == ["2025 онд тайлагнасан төлбөр"]  # no budget law in the test index
 
 
@@ -268,23 +271,23 @@ def test_optional_answer_like_is_saved_once_and_shown_in_usage(app, tmp_path, mo
     app.chat_input[0].set_value(question).run()
     path = tmp_path / "usage.sqlite3"
     assert usage.like_statistics(path)["days"] == []
-    like = next(button for button in app.chat_message[-1].button if button.label == "👍")
+    like = next(button for button in app.chat_message[-1].button if button.label == "Хариулт тустай байсан")
     assert not like.disabled
     saved = usage.record_like
     monkeypatch.setattr(usage, "record_like", lambda route, topic: False)
     like.click().run()
-    like = next(button for button in app.chat_message[-1].button if button.label == "👍")
+    like = next(button for button in app.chat_message[-1].button if button.label == "Хариулт тустай байсан")
     assert not like.disabled and usage.like_statistics(path)["days"] == []
     assert any("Дахин дарж болно" in item.value for item in app.chat_message[-1].caption)
 
     monkeypatch.setattr(usage, "record_like", saved)
     like.click().run()
     assert not app.exception
-    assert next(button for button in app.chat_message[-1].button if button.label == "👍").disabled
+    assert next(button for button in app.chat_message[-1].button if button.label == "Үнэлгээ хадгалагдсан").disabled
     assert next(metric for metric in app.metric if metric.label == "Нийт 👍").value == "1"
 
     app.chat_input[0].set_value(question).run()
-    assert not next(button for button in app.chat_message[-1].button if button.label == "👍").disabled
+    assert not next(button for button in app.chat_message[-1].button if button.label == "Хариулт тустай байсан").disabled
     next(button for button in app.button if button.label == "Чатыг цэвэрлэх").click().run()
     assert not app.chat_message
     assert usage.like_statistics(path)["days"] == [{"Өдөр": usage.today(), "Таалагдсан": 1}]
