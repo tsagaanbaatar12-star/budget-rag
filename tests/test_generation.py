@@ -72,10 +72,10 @@ CHUNK = RetrievedChunk("C1", "Яамны 2026 оны төсвийн танилц
 
 
 def test_rag_answer_says_the_llm_wrote_it(monkeypatch):
-    monkeypatch.setattr(answer, "generate", lambda settings, prompt: "Тайлбар [E1].")
+    monkeypatch.setattr(answer, "generate", lambda settings, prompt: "Яамны 2026 оны төсвийн танилцуулга [E1].")
     layers = answer._rag_layers("асуулт", [CHUNK], GEMINI, verbose=False)
     # the answer asks to check the sources; the model is named under the answer, not inside it (owner, 2026-12-10)
-    assert layers.short == "Тайлбар [E1].\n\nТа доорх эх сурвалжаас нягтална уу."
+    assert layers.short == "Яамны 2026 оны төсвийн танилцуулга [E1].\n\nТа доорх эх сурвалжаас нягтална уу."
     assert layers.written_by == "gemini-3.5-flash-lite"
     assert webapp._how("rag", layers.written_by) == "Баримт бичгээс хайв, тайлбарыг хиймэл оюун бичив"
     assert layers.sources[0].startswith("[E1] Танилцуулга")
@@ -101,7 +101,7 @@ def test_when_the_model_finds_no_answer_the_reply_is_rule_3_without_sources(monk
 
 def test_the_model_never_sees_a_glossary_entrys_made_up_example(monkeypatch):
     prompts = []
-    monkeypatch.setattr(answer, "generate", lambda settings, prompt: prompts.append(prompt) or "Тайлбар [E1].")
+    monkeypatch.setattr(answer, "generate", lambda settings, prompt: prompts.append(prompt) or "Олон улсын байгууллагаас авсан зээл [E1].")
     entry = RetrievedChunk("GLOSSARY::32", "гадаад зээл: Олон улсын байгууллагаас авсан зээл.\n"
                            "Жишээ (хийсвэр): Соёлын өвийг дижитал хэлбэрт оруулах төсөл.", {}, 0.8)
     layers = answer._rag_layers("Гадаадын зээлээр ямар төсөл байна?", [entry], GEMINI, verbose=False)

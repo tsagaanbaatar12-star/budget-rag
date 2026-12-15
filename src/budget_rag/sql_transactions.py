@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from .ingestion import is_financing_received, is_repayable_loan
 from .months import missing_months
+from .verification import PaymentClaim
 from .sql_common import SqlResult, _PORTFOLIO, _YEAR, _format_mnt, _match_parties, _readable
 
 MAX_SOURCE_MONTHS = 12  # longer periods list the first 12 monthly reports, then a count
@@ -81,6 +82,15 @@ def _has_named_recipient(question: str) -> bool:
 
 def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     years = [int(match) for match in _YEAR.findall(question)]
+    count_requested = bool(re.search(r"хэдэн\s+гүйлгээ|гүйлгээний\s+тоо|тоо\s+хэд", question, re.I))
+    total_requested = bool(re.search(
+        r"хэд(?:эн)?\s+(?:төгрөг|сая|тэрбум)\b(?!\s+тутам)|нийлбэр|нийт\s+(?:мөнгөн\s+)?дүн", question, re.I,
+    ))
+    count_and_total = count_requested and total_requested
+    count_only = count_requested and not total_requested
+    if count_and_total and len(set(years)) > 1:
+        return SqlResult("Тайлагнасан төлбөрийн тоо, нийлбэрийг аль оноор харуулах вэ? Нэг оныг бичнэ үү.",
+                         (TRANSACTION_SOURCE,))
     year = years[0] if years else None  # no year in the question -> the whole period in the data
     available = sorted(row[0] for row in connection.execute("SELECT DISTINCT report_month FROM transactions"))
     if not available:
@@ -185,15 +195,16 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
              and row not in financing and is_repayable_loan(row["transaction_description"])]
     month_mismatches = sum(int(row["date_month_mismatch"]) for row in matched)
     amount_question = re.search(r"дундаж|average", question, re.I)
-    count_question = re.search(r"хэдэн\s+гүйлгээ|гүйлгээний\s+тоо|тоо\s+хэд", question, re.I)
     scope = f"{period} Шилэн дансны {len(matched)} гүйлгээний"
     if recipient:
         scope += f" {recipient} хүлээн авагчийн"
     if asked:
         text = (f"{period} {NON_SPENDING_LABELS[asked]}: {len(matched)} гүйлгээ, нийт {_format_mnt(total)}.\n"
                 + _by_org_year(matched, top=15))
-    elif count_question:
+    elif count_only:
         text = f"{scope} бүртгэлд давхардсан байж болзошгүй мөрийг хасаад {len(matched)} гүйлгээ байна."
+    elif count_and_total:
+        text = f"{period} Шилэн дансанд тайлагнасан **{len(matched)} гүйлгээ**, нийт **{_format_mnt(total)}**."
     elif amount_question:
         avg_100th_mnt = Decimal(total) / len(matched)  # _format_mnt converts hundredths to MNT
         text = f"{scope} нэг гүйлгээний дундаж дүн {_format_mnt(avg_100th_mnt)} байна."
@@ -228,7 +239,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             short.append("⚠ / ℹ тэмдгийн учрыг «Дэлгэрэнгүй» хэсгээс харна уу.")
     else:
         text = f"{scope} нийлбэр нь {_format_mnt(total)} байна."
-    if not count_question and not (rank_question and not recipient):
+    if not count_only and not (rank_question and not recipient):
         # The published figure stays the headline; the figure without each kind of row follows at once.
         def without(rows: list[sqlite3.Row]) -> str:
             part, rest = sum(int(row["amount_100th_mnt"]) for row in rows), len(matched) - len(rows)
@@ -260,14 +271,14 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if asked:
         amount = _format_mnt(total) if asked == "balance_return" and payer else _readable(total)
         short = [f"{period} {NON_SPENDING_LABELS[asked]}: {len(matched)} гүйлгээ, нийт {amount}."]
-    elif count_question:
+    elif count_requested:
         short = [text.split("\n", 1)[0]]
     elif amount_question:
         short = [f"{scope} нэг гүйлгээний дундаж дүн {_readable(Decimal(total) / len(matched))} байна."]
     elif not (rank_question and not recipient):
         short = [f"{scope} нийлбэр нь {_readable(total)} байна."]
     unsure = flagged + financing + loans
-    if rent and not (asked or count_question or amount_question or rank_question):
+    if rent and not (asked or count_requested or amount_question or rank_question):
         monthly: dict[str, int] = defaultdict(int)
         for row in matched:
             monthly[row["report_month"]] += int(row["amount_100th_mnt"])
@@ -276,7 +287,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         by_month = "\n".join(f"- {month} — {_format_mnt(amount)}" for month, amount in monthly.items())
         short = [heading, "Тайлангийн сарууд — " + ", ".join(monthly) + "."]
         text = heading + "\n\n**Сарын тайлангаар**\n\n" + by_month + "\n\n" + text
-    if unsure and not count_question and not (rank_question and not recipient):
+    if unsure and not count_only and not (rank_question and not recipient):
         kinds = [f"{label} {len(rows)}" for label, rows in (
             ("дүн нь алдаатай байж болзошгүй", flagged), ("код 122005-аар бүртгэсэн (төлбөр биш байж болзошгүй)", financing),
             ("эргэн төлөгдөх зээлийн", loans)) if rows]
@@ -405,9 +416,14 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             f"Эх сурвалжид энэ хүлээн авагчийг {len(spellings)} янзаар бичсэн ({', '.join(spellings)}). "
             "Нэг байгууллага гэж нэгтгэж тооцов."
         )
-    sources = (ranked_sources if category_limit is not None and not (asked or count_question or amount_question)
+    sources = (ranked_sources if category_limit is not None and not (asked or count_requested or amount_question)
                else _monthly_sources(matched, named_orgs=len(payers) > 1))
-    return SqlResult(text, sources, tuple(caveats), summary="\n".join(short))
+    claim = None
+    if asked or count_and_total or not (count_only or amount_question or category_limit is not None
+                                        or rank_question and not recipient):
+        claim = PaymentClaim(year, month, payer[0] if payer else None, recipient, asked, rent,
+                             tuple(row["csv_row"] for row in matched), total, text.splitlines()[0], short[0])
+    return SqlResult(text, sources, tuple(caveats), summary="\n".join(short), payment_claim=claim)
 
 
 def _rank_spending_categories(

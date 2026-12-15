@@ -6,9 +6,11 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .recipients import ALIASES, find_mention, is_receiver, loose_key, recipient_keys
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
+from .verification import PaymentClaim, RowClaim
 
 SHILENDANS_URL = "https://shilendans.gov.mn"
 _YEAR = re.compile(r"\b(20\d{2})\b")
@@ -29,6 +31,8 @@ class SqlResult:
     # The short answer a citizen reads first, in rounded amounts (answer.Answer.short); "" when `text`
     # is short already. `text` then goes to the folded details.
     summary: str = ""
+    claims: tuple[RowClaim, ...] = ()
+    payment_claim: PaymentClaim | None = None
 
 
 def _format_mnt(value_100th_mnt: int | Decimal) -> str:
@@ -93,3 +97,43 @@ def _match_parties(connection: sqlite3.Connection, question: str) -> tuple[str |
             received = None
     payer = (int(paid.name), orgs[int(paid.name)]) if paid else None
     return (received.name if received else None), payer
+
+
+def monthly_report_url(connection: sqlite3.Connection, org_id: int, year: int, month: int) -> str:
+    """The Shilendans page of one month's form 1116. A month without rows has no stored link, so it is built
+    from another month of the same organization and year; else the organization's page."""
+    url = f"https://shilendans.gov.mn/organization/{org_id}"
+    path = f"/organization/{org_id}"
+    forms = connection.execute(
+        "SELECT DISTINCT source_url, report_month FROM transactions WHERE org_id = ? AND report_month LIKE ? "
+        "AND source_url LIKE ? ORDER BY ABS(CAST(substr(report_month, 6) AS INTEGER) - ?), report_month, source_url",
+        (org_id, f"{year}-%", url + "?%", month),
+    )
+    for link, period in forms:
+        parts = urlsplit(link)
+        params = dict(parse_qsl(parts.query))
+        if (parts.hostname == "shilendans.gov.mn" and parts.path == path and params.get("rf") == "1116"
+                and params.get("ry") == str(year) and params.get("rm", "").isdecimal()
+                and int(params["rm"]) == int(period[5:]) and params.get("rfor", "").isdecimal()):
+            if int(params["rm"]) == month:
+                return link
+            params.update(rm=str(month))
+            return urlunsplit(parts._replace(query=urlencode(params)))
+    return url
+
+
+def payment_source(url: str) -> str:
+    """A form 1116 citation labelled by what the link really opens: one month's form, else (a month with no link
+    of its own) the organization's page."""
+    parts = urlsplit(url)
+    params = dict(parse_qsl(parts.query))
+    year, month = params.get("ry", ""), params.get("rm", "")
+    if (parts.hostname == "shilendans.gov.mn" and parts.path.startswith("/organization/")
+            and params.get("rf") == "1116" and len(year) == 4 and year.isdecimal()
+            and len(month) <= 2 and month.isdecimal() and 1 <= int(month) <= 12):
+        label = f"Шилэн данс, {year}-{int(month):02d}, маягт 1116"
+    elif parts.path.startswith("/organization/"):
+        label = "Шилэн данс — байгууллагын хуудас"
+    else:
+        label = "Шилэн данс"
+    return f"[{label}]({url})"

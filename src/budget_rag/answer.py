@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, replace
 
 from .config import GLOSSARY_PATH, Settings
+from .coverage_requests import statistics_limits
 from .culture_statistics import impact_context
 from .embeddings import create_embedder
 from .generation import LOCAL_AUDIT, OTHER_GOVERNOR, evidence_prompt, generate
@@ -12,10 +13,13 @@ from .glossary import cached_glossary, entry_layers, find_terms, format_related,
 from . import question_types
 from .policy_analysis import find_answer as find_policy_answer
 from .interpretation import asks_figure, interpret, keeps_subject, unclear_reason
+from .recipients import loose_key
 from .retrieval import (WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, names_governor,
                         only_other_governors, other_governors, rank)
+from .multipart import grouped_parts, resolve_part
+from .planner import execution_candidate, plan_question, plan_route
 from .routing import Route, route_question
-from .sql_answers import SqlResult, answer_sql
+from .sql_answers import SqlResult, answer_sql, execute_plan
 from .sql_budget import version_difference
 from .transliteration import index_vocabulary, is_latin, understand
 
@@ -90,6 +94,7 @@ class Answer:
     topic: str = ""
     need: str = ""
     year: int = 0
+    partially_answered: bool = False
 
     @property
     def text(self) -> str:
@@ -117,7 +122,12 @@ def _sources(lines: tuple[str, ...] | list[str]) -> tuple[tuple[str, ...], str]:
     return shown, "**Бүх эх сурвалж** (мөрийн дугаартай):\n" + "\n".join(f"- {line}" for line in lines)
 
 
-def _sql_layers(result: SqlResult) -> Answer:
+def _sql_layers(result: SqlResult, connection: sqlite3.Connection | None = None) -> Answer:
+    if result.claims or result.payment_claim:
+        from .verification import verify_payments, verify_rows
+
+        if connection is None or verify_rows(connection, result) or verify_payments(connection, result):
+            return Answer(f"{NO_INFO}. Мөнгөн дүн, он, хувилбар эсвэл эшлэл эх мөртэй таараагүй тул дүнг харуулахгүй.")
     sources, all_sources = _sources(result.source_lines)
     details = []
     if result.summary:
@@ -206,18 +216,19 @@ def _rag_layers(
                                   written_by=settings.llm_model, evidence=tuple(chunk.chunk_id for chunk in chunks))
                 return Answer(NO_INFO + ".", found, written_by=settings.llm_model,
                               evidence=tuple(chunk.chunk_id for chunk in chunks))
-            if analysis:
-                citations = {int(i) for i in re.findall(r"\[E(\d+)\]", written)}
-                if not citations or not citations <= set(range(1, len(chunks) + 1)):
-                    raise RuntimeError("Дүгнэлтийн эх сурвалжийн эшлэлийг баталгаажуулж чадсангүй.")
-            short = foreign + written + "\n\n" + CHECK_SOURCES
-            details, written_by = excerpts, settings.llm_model
+            from .verification import verify_rag
+
+            if verify_rag(written, [text for _, text in numbered]):
+                short = foreign + written + "\n\n" + CHECK_SOURCES
+                details, written_by = excerpts, settings.llm_model
+            else:
+                short = (foreign + "Тайлбарын ишлэл эсвэл баримтыг баталгаажуулж чадсангүй. "
+                         f"Олдсон эх бичвэрийг харуулав.\n\n{excerpts[0]}")
+                details = excerpts[1:]
         except RuntimeError as exc:
             short = (f"Хиймэл оюуны үйлчилгээ ажилласангүй ({exc}). Хариуг таамаглахгүйгээр олдсон эх текстийг "
                      f"харуулав.\n\n{excerpts[0]}")
             details = excerpts[1:]
-        if not any(f"[E{i}]" in short for i in range(1, len(chunks) + 1)):
-            short += "\n\nЭх сурвалжийн тэмдэглэгээ: " + ", ".join(f"[E{i}]" for i in range(1, len(chunks) + 1))
     details = ["**Баримтын эх текст**\n\n" + "\n\n".join(details)] if details else []
     if verbose:
         details.append("Хайлтын оноо:\n" + "\n".join(
@@ -251,8 +262,77 @@ def answer_layers(
     *,
     verbose: bool = False,
 ) -> tuple[Answer, Route]:
+    parts = grouped_parts(question)
+    if parts:
+        return _answer_parts(connection, settings, parts, verbose)
     layers, route, answered, reading = _read_and_answer(connection, settings, question, verbose)
     return _with_kind(connection, layers, route, answered, reading), route
+
+
+def _answer_parts(connection: sqlite3.Connection, settings: Settings, parts: list[str],
+                  verbose: bool) -> tuple[Answer, Route]:
+    """Answer each request from its own data and keep its sources beside the matching detail."""
+    sections: list[Answer] = []
+    short: list[str] = []
+    details: list[str] = []
+    routes: list[Route] = []
+    completed = 0
+    previous = ""
+    lead = ""
+    answered_queries: set[str] = set()
+    for text in parts:
+        part = resolve_part(connection, text, previous)
+        if part.plan is None and part.query and part.query != text:
+            if part.query in answered_queries:
+                continue
+            answered_queries.add(part.query)
+        number = len(sections) + 1
+        if part.plan:
+            layers, route = _sql_layers(execute_plan(connection, part.plan), connection), plan_route(part.plan)
+        elif part.query:
+            layers, route, _, _ = _read_and_answer(connection, settings, part.query, verbose)
+        else:
+            layers = Answer(f"{NO_INFO}. Аль байгууллага, хугацаа эсвэл үзүүлэлтийг хэлж байгаагаа тодруулна уу.")
+            route = Route("unsupported_sql", reason="Асуултын энэ хэсэгт тодруулах нөхцөл байна.")
+        routes.append(route)
+        if part.query:
+            previous = part.query
+            if not lead:
+                lead = part.query
+
+        def scoped_citations(value: str) -> str:
+            return re.sub(r"\[E(\d+)\]", lambda match: f"[{number}-E{match[1]}]", value)
+
+        sources = tuple(scoped_citations(line) for line in layers.sources)
+        sections.append(replace(layers, sources=sources))
+        title = f"**{number}-р хэсэг**"
+        body = scoped_citations(layers.short)
+        marker = "Тохирох баримтын хэсгүүд олдлоо"
+        excerpts_only = body.startswith(marker)
+        if excerpts_only:
+            body = "Холбогдох баримтын хэсгийг «Дэлгэрэнгүй»-д харуулав."
+        completed += bool(body.strip()) and "одоогийн санд алга" not in body and not excerpts_only
+        short.append("\n\n".join(filter(None, (title, layers.note, body))))
+        extra = scoped_citations(layers.details)
+        if excerpts_only:
+            extra = "\n\n".join(filter(None, (scoped_citations(layers.short), extra)))
+        if extra or sources:
+            detail_sources = "\n".join(f"- {source}" for source in sources)
+            details.append("\n\n".join(filter(None, (title, detail_sources, extra))))
+    route = routes[0]
+    if any((item.kind, item.dataset) != (route.kind, route.dataset) for item in routes[1:]):
+        route = Route("mixed", reason="Хүсэлт тус бүрийг тохирох эх сурвалжаас хариулав.")
+    sources, extra_sources = _sources(tuple(dict.fromkeys(
+        source for section in sections for source in section.sources
+    )))
+    if extra_sources:
+        details.append(extra_sources)
+    answer = Answer("\n\n---\n\n".join(short), "\n\n".join(details), sources,
+                    written_by=next((x.written_by for x in sections if x.written_by), ""),
+                    evidence=tuple(dict.fromkeys(chunk for x in sections for chunk in x.evidence)),
+                    reread_by=next((x.reread_by for x in sections if x.reread_by), ""),
+                    partially_answered=0 < completed < len(sections))
+    return _with_kind(connection, answer, route, lead, None), route
 
 
 def _with_kind(connection: sqlite3.Connection, layers: Answer, route: Route, answered: str, reading) -> Answer:
@@ -280,13 +360,32 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     if understood:
         question = understood.question
     route = route_question(question)
+    if route.dataset not in {"impact", "coverage"} and statistics_limits(question):
+        route = Route("sql", "coverage", reason="Статистикийн давтамж, хамрах хүрээг шалгав.")
+        return _sql_layers(answer_sql(connection, "coverage", question), connection), route, question, None
+    plan = plan_question(connection, question, route)
+    if plan is not None:
+        layers = _sql_layers(execute_plan(connection, plan), connection)
+        if understood:
+            layers = replace(layers, note=understood.note)
+        return layers, plan_route(plan), question, None
     # An unclear question is re-read by Gemini into one of the fixed templates (never a number, never SQL).
     # LLM_REREAD=always: every question is read; a clear one changes only when the reading picks another template.
     # Unknown words count only for document search: a table question often names a company the index never saw.
     unknown = unknown_words(question, vocabulary) if route.kind == "rag" else []
     reason = unclear_reason(question, route, unknown, bool(understood and understood.unsure))
-    asked = settings.reread == "always" or (settings.reread == "unclear" and bool(reason))
+    candidate = None
+    if settings.llm_provider == "gemini" and settings.reread != "off" and route.allow_reread:
+        candidate = execution_candidate(connection, question, route)
+    asked = settings.reread == "always" or (settings.reread == "unclear" and bool(reason or candidate))
     reading = _checked_reading(settings, original, question) if asked and route.allow_reread else None
+    if reading and reading.organization_execution and candidate:
+        year, name = reading.organization_execution
+        if year == candidate.year and loose_key(name) == loose_key(candidate.org_name):
+            result = _sql_layers(execute_plan(connection, candidate), connection)
+            if not result.short.startswith(NO_INFO):
+                note = f"Таны асуултыг ингэж ойлголоо. {candidate.org_name}, {candidate.year} оны төсвийн гүйцэтгэл."
+                return replace(result, note=note, reread_by=settings.llm_model), plan_route(candidate), question, reading
     # A table answer is replaced only by another template; a document search or a missing template by any reading.
     replaces = route.kind in {"rag", "unsupported_sql"} and bool(reason)
     if reading and reading.canonical and reading.canonical != question and (replaces or _elsewhere(reading, question, route)):
@@ -334,7 +433,7 @@ def _layers(connection: sqlite3.Connection, settings: Settings, question: str, v
     """The answer to a Cyrillic question: glossary, tables and/or documents."""
     route = route_question(question)
     if route.dataset in {"calculation", "project_metrics", "culture_statistics", "local_center", "place_projects"}:
-        return _sql_layers(answer_sql(connection, route.dataset, question)), route
+        return _sql_layers(answer_sql(connection, route.dataset, question), connection), route
     if route.dataset == "policy_analysis":
         return _answer_with_data(connection, settings, question, route, verbose)
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
@@ -344,7 +443,7 @@ def _layers(connection: sqlite3.Connection, settings: Settings, question: str, v
         layers, route = _glossary_layers(terms), Route("glossary", reason="Нэр томьёоны толиос шууд хариулав.")
         example = version_difference(connection, question)
         if example:  # "… анх баталсан төсвөөс юугаараа ялгаатай вэ?": the ministry's two figures after the definition
-            layers = _join(layers, _sql_layers(example))
+            layers = _join(layers, _sql_layers(example, connection))
     else:
         layers, route = _answer_with_data(connection, settings, question, route, verbose,
                                           defined=bool(terms and definition))
@@ -392,7 +491,7 @@ def _answer_with_data(
     if route.dataset and route.kind in {"sql", "mixed"}:
         sql_result = answer_sql(connection, route.dataset, question)
         if route.kind == "sql":
-            return _sql_layers(sql_result), route
+            return _sql_layers(sql_result, connection), route
 
     if route.analysis:
         policy = find_policy_answer(connection, question)
@@ -407,7 +506,7 @@ def _answer_with_data(
             if sql_result is None:
                 return prepared, route
             # a table answer keeps its table (investment_by_place); the prepared text explains it
-            return _join(_sql_layers(sql_result), replace(prepared, short="**Баримтын тайлбар**\n\n" + text)), route
+            return _join(_sql_layers(sql_result, connection), replace(prepared, short="**Баримтын тайлбар**\n\n" + text)), route
         if route.dataset == "policy_analysis":
             return Answer(NO_INFO), route
 
@@ -446,7 +545,7 @@ def _answer_with_data(
         # "no answer" (evaluation E05): the documents answer, the tables' gap is a note in the details.
         note = "**Хүснэгтээс:** " + sql_result.text
         return replace(rag, details="\n\n".join(p for p in (rag.details, note) if p)), route
-    figure = _sql_layers(sql_result)
+    figure = _sql_layers(sql_result, connection)
     if rag.short.startswith(NO_INFO):  # the documents add nothing to a table's answer (owner's test question 3)
         return figure, route
     if defined:

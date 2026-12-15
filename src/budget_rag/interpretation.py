@@ -39,6 +39,9 @@ INTENTS = {
     "governor": "яамны төсвийг хуулиар хэн захиран зарцуулдаг, хэн хариуцдаг",
     "budget_execution": "батлагдсан төсөв ба бодит зарцуулалт (гүйцэтгэл): зөрүү, хэдэн хувь, хэмнэсэн эсвэл "
                         "хэтрүүлсэн; name-д нэг байгууллага; гүйцэтгэл хамгийн бага/их байгууллага бол rank",
+    "organization_execution": "нэрлэсэн нэг байгууллагын жилийн төсвийн гүйцэтгэл буюу төсвөөс бодитоор "
+                              "зарцуулсан дүн эсвэл хувь. year-д асуултад ил бичсэн он, name-д бүтэн нэрийг тэр "
+                              "хэвээр нь тавина. Төлбөр, хөтөлбөр, олон он эсвэл олон байгууллага асуувал үүнийг бүү сонго.",
     "salary": "яам эсвэл name-д нэрлэсэн байгууллага ажилчдынхаа цалинд зарцуулсан нийт мөнгө (нэг хүний, албан "
               "тушаалын цалин биш)",
     "spending_kind": "яам эсвэл name-д нэрлэсэн байгууллага мөнгөө юунд, ямар төрлийн зардалд (цалин, халаалт, "
@@ -60,6 +63,7 @@ class Reading:
     intent: str
     canonical: str  # the question the router answers instead; "" = keep the original
     need: str = ""  # what a question no template answers asks for (question_types.NEEDS), for the counts only
+    organization_execution: tuple[int, str] | None = None  # resolved against the original question and the index
 
 
 def instructions(today: date) -> str:
@@ -91,14 +95,23 @@ def parse_reading(reply: str, glossary: tuple[GlossaryEntry, ...] | list[Glossar
         data = json.loads(text)
     except ValueError:
         return None
-    if not isinstance(data, dict) or data.get("intent") not in INTENTS:
+    if (not isinstance(data, dict) or not isinstance(data.get("intent"), str)
+            or data["intent"] not in INTENTS):
         return None
     intent = data["intent"]
     need = data["need"] if isinstance(data.get("need"), str) and data["need"] in NEEDS else ""
     if intent not in TEMPLATE_INTENTS:
         return Reading(intent, "", need)
     year = data.get("year")
-    if isinstance(year, str) and year.isdigit():
+    if intent == "organization_execution":
+        name = data.get("name")
+        if (type(year) is not int or not 2000 <= year <= 2099 or not isinstance(name, str)
+                or not _NAME.fullmatch(name)
+                or any(value is not None for key, value in data.items()
+                       if key not in {"intent", "year", "name", "need"})):
+            return None
+        return Reading(intent, "", need, (year, name))
+    if isinstance(year, str) and len(year) == 4 and year.isdecimal():
         year = int(year)
     year = year if isinstance(year, int) and 2000 <= year <= 2100 else None
     version = VERSIONS.get(str(data.get("version") or ""), "")
@@ -231,7 +244,7 @@ def interpret(settings: Settings, question: str, glossary, today: date | None = 
         return None
     reading = parse_reading(reply, glossary)
     if reading is None:
-        logging.getLogger(__name__).warning("Gemini-ийн уншлагыг ашиглах боломжгүй: %s", reply[:200])
+        logging.getLogger(__name__).warning("Gemini-ийн уншлагыг ашиглах боломжгүй.")
     if reading and reading.canonical and route_question(reading.canonical).kind not in {"sql", "mixed", "rag"}:
         return None
     return reading

@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from .investment_annex import AMENDMENT_STATUS, STATUS
 from .population import CAPITAL, COUNTRY
+from .verification import RowClaim
 from .sql_common import SqlResult, _YEAR, _format_mnt, _readable
 
 _MISSING = SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", ())
@@ -80,6 +81,39 @@ def _source(rows: list[sqlite3.Row]) -> tuple[str, ...]:
     source = "төсвийн тодотгол" if first["budget_status"] == AMENDMENT_STATUS else "төсвийн тухай хуулийн төсөл"
     return (f"[{first['fiscal_year']} оны {source}, {first['source_status']}, "
             f"2-р хавсралт, х. {location}{code}]({first['source_url']}#page={pages[0]})",)
+
+
+def project_fields(connection: sqlite3.Connection, year: int, version: str, project_id: str,
+                   measures: tuple[str, ...]) -> SqlResult:
+    """Read only the requested fields of one identified project and annex."""
+    rows = connection.execute(
+        "SELECT * FROM investments WHERE fiscal_year = ? AND budget_status = ? AND project_id = ? "
+        "AND record_type = 'project' AND source_page IS NOT NULL", (year, version, project_id)
+    ).fetchall()
+    if len(rows) != 1:
+        return _MISSING
+    row = rows[0]
+    place = ", ".join(part for part in (row["province_or_city"], row["soum_or_district"]) if part)
+    heading = f"**{row['project_name']}** ({place}, {project_id}) · {year} оны төсвийн {version}"
+    lines = [heading, ""]
+    fields = {
+        "funding": (f"{year} онд санхүүжүүлэхээр тусгасан дүн", "annual_funding_100th_mnt", _format_mnt),
+        "cost": ("Нийт төсөвт өртөг", "total_cost_100th_mnt", _format_mnt),
+        "end_year": ("Дуусахаар төлөвлөсөн он", "end_year", str),
+    }
+    claims = []
+    source, = _source(rows)
+    for measure in measures:
+        label, column, format_value = fields[measure]
+        value = row[column]
+        known = value is not None and (measure == "funding" or value > 0)
+        lines.append(f"- {label} — **{format_value(value)}**." if known else f"- {label} — {_MISSING.text}.")
+        if known:
+            claims.append(RowClaim("investments", row["id"], year, version, column, value,
+                                   source, (heading, lines[-1]), scope=heading))
+    if "end_year" in measures:
+        lines.append("Хавсралтад төлөвлөсөн оныг бичсэн. Ашиглалтад орох өдрийг тусгаагүй.")
+    return SqlResult("\n".join(lines), (source,), claims=tuple(claims))
 
 
 def _detail(row: sqlite3.Row) -> str:

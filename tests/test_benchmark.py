@@ -75,15 +75,17 @@ def test_missing_and_excerpt():
 def test_follow_up_unchanged_and_exceptions_counted(monkeypatch):
     seen = []
 
-    def ask(connection, settings, question):
-        seen.append(question)
+    token = object()
+
+    def ask(connection, settings, question, context=None):
+        seen.append((question, context))
         if question == "алдаа":
             raise RuntimeError("private")
-        return Answer("5.2 сая, 50%", sources=tuple(CASE.sources.split(";"))), ROUTE
+        return Answer("5.2 сая, 50%", sources=tuple(CASE.sources.split(";"))), ROUTE, token
 
-    monkeypatch.setattr("budget_rag.benchmark.answer_layers", ask)
+    monkeypatch.setattr("budget_rag.benchmark.answer_turn", ask)
     rows = run(None, [replace(CASE, context="өмнөх", category="D"), replace(CASE, question="алдаа")], None)
-    assert seen == ["өмнөх", CASE.question, "алдаа"]
+    assert seen == [("өмнөх", None), (CASE.question, token), ("алдаа", None)]
     assert "private" not in str(rows)
     assert summary(rows)["numeric_ok"] == [1, 2]
     assert summary(rows)["failed"] == 1

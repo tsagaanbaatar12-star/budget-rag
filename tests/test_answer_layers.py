@@ -17,7 +17,7 @@ def test_amounts_in_the_short_answer_are_rounded():
 def test_a_total_is_short_and_its_exact_figure_and_caveats_are_folded(load_transactions):
     connection = load_transactions([tx("2025-01", "1234567890.12", SHOP), tx("2025-02", "5000000.00", SHOP, row_no="2")])
     result = answer_sql(connection, "transactions", f"2025 онд {SHOP}-д нийт хэдэн төгрөг шилжүүлсэн бэ?")
-    layers = answer._sql_layers(result)
+    layers = answer._sql_layers(result, connection)
     assert layers.short.startswith("2025 оны Шилэн дансны 2 гүйлгээний Дэлгүүр ХХК хүлээн авагчийн нийлбэр нь "
                                    "1.2 тэрбум төгрөг байна.")
     assert "нийт зарлага биш" in layers.short  # what the figure is not, in one line

@@ -24,6 +24,48 @@ get approval before architectural changes.
 5. Do not merge conflicting figures into one number; show both with their status
    (анх баталсан / тодотгосон / төсвийн хязгаар / явцын мэдээ).
 
+## Structured Query Planner (2026-12-14)
+
+`planner.plan_question` resolves supported requests before the existing Gemini re-read.
+Its supported plans cover enacted ministry budgets, named organizations' execution reports, individual
+investment-annex entries and group salary rankings. It also compares one organization across two years, or two
+organizations in one year, using the same form 1590 measure. Spending and execution rates require equivalent
+reporting months. `sql_answers.execute_plan` calls fixed calculations
+with the validated fields. The existing router remains available for other questions. Gemini may propose
+named-organization execution in the existing re-read, with the year and full organization name checked against
+the original question and the index. Model output never contains the data values used for a result.
+For one message with multiple requests, the answer engine preserves shared report queries and resolves
+each independent request through the normal planner. Only unambiguous references within that message
+inherit the subject or period. Sources and missing information are kept with the relevant part.
+Use the 350 development questions to measure changes. Reserve the other 150 for a separate evaluation.
+
+## Conversation context
+
+The Streamlit session keeps the last supported typed budget, execution or project plan for short follow-ups.
+A new explicit subject replaces the scope. Clearing the chat also clears the plan. The context stays in the
+session, with no raw question or answer text in the context object, no new persistence, and no prompt history
+sent to an external model. The development benchmark uses the same turn function for its follow-up cases.
+
+## Data coverage
+
+`sql_coverage.check_coverage` describes what the current index holds by dataset, period and scope.
+`coverage_requests` handles explicit coverage questions in chat. For monthly form 1590 totals, the
+planner sums only usable records of organizations at the requested cut-off. Other months and unavailable
+reports are shown separately. Form 1116 filing states do not imply zero spending. Cite the organization
+page when an exact monthly report URL cannot be constructed.
+
+## Row verification
+
+The answer renderer re-reads claims attached to ministry budget rows, headline state budget figures and
+structured single-project annex fields. It checks the stored amount, fiscal year, version and citation,
+including the CSV source row or PDF page where applicable. It also checks the displayed rounded value.
+A mismatch withholds the affected SQL result. This verifies consistency with the active index.
+Reported-payment totals also re-select the scoped, deduplicated rows and verify their total and monthly
+citations before display. Generated document explanations require a citation on every claim. A local
+check compares the cited passage's terms, numbers, units, and explicit negation. A failed check displays
+source excerpts. This screen catches mismatches in the indexed text. Semantic equivalence and external
+link availability require separate checks.
+
 ## Decisions (2026-12-08)
 
 | Topic | Decision | Why |

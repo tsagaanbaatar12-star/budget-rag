@@ -270,6 +270,36 @@ def _one_organization(years: dict[int, list[OrgSalary]], year: int | None, org: 
     return SqlResult("\n".join(lines), tuple(sources), tuple(_caveats(shown)), summary="\n".join(short))
 
 
+def salary_ranking(connection: sqlite3.Connection, year: int, organization_type: str, descending: bool,
+                   limit: int) -> SqlResult:
+    """Rank salary expenditure at the same report month in the requested group."""
+    items = salary_by_org(connection, year)
+    group = [item for item in items if item.org_id != MINISTRY_ID and (
+        organization_type == "байгууллага"
+        or re.search(r"\b" + re.escape(organization_type) + r"\b", loose_key(item.name)))]
+    usable = [item for item in group if _usable(item)]
+    if not usable:
+        return _no_info(f"{year} онд энэ бүлэгт ашиглах боломжтой цалингийн дүн алга.")
+    last = max(item.report_month for item in usable)
+    peers = [item for item in usable if item.report_month == last]
+    listed = sorted(peers, key=lambda item: (
+        -item.executed if descending else item.executed, item.name, item.org_id))[:limit]
+    direction = "их" if descending else "бага"
+    group_label = {
+        "байгууллага": "байгууллага", "музей": "музей", "театр": "театр", "номын сан": "номын сан",
+    }[organization_type]
+    short = [f"{_period(year, last)} яамны харьяанд цалингийн зардал хамгийн {direction} "
+             f"{len(listed)} {group_label} (Шилэн данс, маягт 1590):"]
+    short += [f"{i}. {item.name} — {_readable(item.executed)}" for i, item in enumerate(listed, 1)]
+    if len(listed) < limit:
+        short.append(f"Ижил тайлант сард эрэмбэлэх боломжтой {len(listed)} байгууллага байна.")
+    if organization_type != "байгууллага":
+        short.append("Байгууллагыг Шилэн дансанд бүртгэсэн нэрээр нь бүлэглэв.")
+    exact = [f"{item.name} — {_format_million(item.executed)}" for item in listed]
+    return SqlResult("\n".join(exact), tuple(_execution_source(item) for item in listed),
+                     tuple(_caveats(group)), summary="\n".join(short))
+
+
 def _all_organizations(years: dict[int, list[OrgSalary]], year: int | None, question: str,
                        sector: str = "", whole: dict[int, list[OrgSalary]] | None = None) -> SqlResult:
     """All organizations, or one sector's (`whole`: every organization, for the portfolio's total beside it)."""

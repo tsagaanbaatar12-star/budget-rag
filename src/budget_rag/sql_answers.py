@@ -5,19 +5,27 @@ from __future__ import annotations
 import re
 import sqlite3
 
+from .planner import (
+    MISSING, BudgetPlan, Clarification, ExecutionComparisonPlan, ExecutionComponentPlan, ExecutionCutoffPlan, ExecutionPlan,
+    ProjectPlan,
+    QueryPlan, SalaryRankingPlan,
+)
 from .calculator import calculate
 from .culture_statistics import statistics_answer
-from .salary import salary_answer
+from .salary import salary_answer, salary_ranking
 from .spending_kind import spending_kind_answer
 from .sql_reporting import reporting_gaps_answer
 from .sql_budget import (
     MINISTER, PREDECESSORS, _MANY_YEARS, years_compared, _budget_answer, _governor_answer, _investment_answer, ministry_law_by_year,
 )
 from .sql_common import SqlResult, _YEAR, _match_parties, _readable
-from .sql_coverage import _coverage_answer
+from .coverage_requests import coverage_answer
 from .shilendans import MINISTRY_ID
-from .sql_execution import EXECUTION_SOURCE, OrgExecution, _execution_answer, execution_by_org
-from .sql_investments import investment_by_place_answer, local_center_answer, place_projects_answer, project_answer
+from .sql_execution import (
+    EXECUTION_SOURCE, OrgExecution, _execution_answer, compare_execution, execution_by_org, execution_component,
+    execution_cutoff,
+)
+from .sql_investments import investment_by_place_answer, local_center_answer, place_projects_answer, project_answer, project_fields
 from .sql_national import _REVENUE_QUESTION, _national_answer
 from .sql_revenue import _revenue_sources_answer, _state_tax_estimate
 from .sql_transactions import NON_SPENDING_LABELS, _NON_SPENDING_QUESTIONS, _transaction_answer, spending_category_limit
@@ -63,6 +71,32 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
     return "none"
 
 
+def execute_plan(connection: sqlite3.Connection, plan: QueryPlan) -> SqlResult:
+    """Dispatch a resolved plan to fixed computations."""
+    match plan:
+        case BudgetPlan(year, version, measure):
+            label = {"total": "нийт зардал", "current": "урсгал зардал", "capital": "хөрөнгө оруулалтын зардал"}[measure]
+            result = _budget_answer(connection, "", fiscal_year=year, version=version, measure=label)
+            if result.summary or result.text.startswith(MISSING):
+                return result
+            return SqlResult(f"{MISSING}. {result.text}", result.source_lines, result.caveats)
+        case ExecutionPlan(year, org_id, org_name):
+            return _execution_answer(connection, "", fiscal_year=year, organization=(org_id, org_name))
+        case ExecutionCutoffPlan():
+            return execution_cutoff(connection, plan)
+        case ExecutionComponentPlan():
+            return execution_component(connection, plan)
+        case ExecutionComparisonPlan():
+            return compare_execution(connection, plan)
+        case ProjectPlan(year, version, project_id, measures):
+            return project_fields(connection, year, version, project_id, measures)
+        case SalaryRankingPlan(year, kind, descending, limit):
+            return salary_ranking(connection, year, kind, descending, limit)
+        case Clarification(_, message, sources):
+            return SqlResult(message, sources)
+    raise TypeError(type(plan).__name__)
+
+
 def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> SqlResult:
     if dataset == "culture_statistics":
         return statistics_answer(connection, question)
@@ -77,7 +111,7 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
     if dataset == "calculation":
         return calculate(question)
     if dataset == "coverage":
-        return _coverage_answer(connection)
+        return coverage_answer(connection, question)
     if dataset == "governor":
         return _governor_answer(connection, question)
     if dataset == "execution":
@@ -123,9 +157,9 @@ def _with_sector_change(connection: sqlite3.Connection, result: SqlResult, quest
     sectors = sector_budget_change(connection, max(years) if years else None)
     if sectors is None:
         return SqlResult(result.text + "\n\nСалбараар задалсан өөрчлөлт: " + "Энэ талаарх мэдээлэл одоогийн санд алга" + ".", result.source_lines,
-                         result.caveats, (result.summary or result.text) + "\n\nСалбараар: " + "Энэ талаарх мэдээлэл одоогийн санд алга" + ".")
+                         result.caveats, (result.summary or result.text) + "\n\nСалбараар: " + "Энэ талаарх мэдээлэл одоогийн санд алга" + ".", result.claims)
     return SqlResult(result.text + "\n\n" + sectors.text, result.source_lines + sectors.source_lines, result.caveats,
-                     (result.summary or result.text) + "\n\n" + sectors.summary)
+                     (result.summary or result.text) + "\n\n" + sectors.summary, result.claims)
 
 
 def _named_org_budget(connection: sqlite3.Connection, question: str) -> SqlResult | None:

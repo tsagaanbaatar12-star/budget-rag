@@ -9,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .config import DATA_ROOT
+from .verification import RowClaim
 from .sql_common import SqlResult, _YEAR, _as_list, _format_million, _format_mnt, _percent, _readable
 
 BUDGET_FILE = DATA_ROOT / "2026_tosviin_tovch.csv"
@@ -65,13 +66,15 @@ def ministry_law_by_year(connection: sqlite3.Connection) -> dict[int, dict[str, 
     items: {"": total, "Урсгал зардал": ..., "Хөрөнгийн зардал": ...}}}}; state = article 7 of that version."""
     result: dict[int, dict[str, dict]] = {}
     for row in connection.execute(
-        "SELECT m.fiscal_year, m.status, m.as_of, m.item, m.amount_100th_mnt, m.source_url, t.amount_100th_mnt AS state "
+        "SELECT m.rowid AS source_id, m.fiscal_year, m.status, m.as_of, m.item, m.amount_100th_mnt, m.source_url, "
+        "t.amount_100th_mnt AS state "
         "FROM national_budget m JOIN national_budget t ON t.fiscal_year = m.fiscal_year AND t.status = m.status "
         "AND t.article = '7' AND t.row_no = 0 "
         "WHERE m.article = '6.1' AND m.governor = ? AND m.level <= 1 ORDER BY m.fiscal_year", (MINISTER,)):
         entry = result.setdefault(int(row["fiscal_year"]), {}).setdefault(row["status"], {
-            "as_of": row["as_of"], "url": row["source_url"], "state": row["state"], "items": {}})
+            "as_of": row["as_of"], "url": row["source_url"], "state": row["state"], "items": {}, "source_ids": {}})
         entry["items"][row["item"]] = row["amount_100th_mnt"]
+        entry["source_ids"][row["item"]] = row["source_id"]
     return result
 
 
@@ -156,7 +159,7 @@ def _budget_by_year(connection: sqlite3.Connection, item: str, label: str,
     laws = {year: versions for year, versions in ministry_law_by_year(connection).items() if not years or year in years}
     if not laws:
         return None
-    lines, short, sources, previous = [], [], [], None
+    lines, short, sources, previous, claims = [], [], [], None, []
     for year in sorted(PREDECESSORS):  # before the ministry existed: its predecessors, not added together
         status, rows, _ = _predecessors(connection, year, item)
         if rows and (not years or year in years) and year < min(laws):
@@ -189,10 +192,18 @@ def _budget_by_year(connection: sqlite3.Connection, item: str, label: str,
         short.append(f"- {year}: **{_readable(amount)}** ({status}, {main['as_of']}{beside}){change}")
         lines.append(f"{year} оны {label}: {_format_million(amount)} ({status}, {main['as_of']}){share}"
                      + (f". Анх баталсан хууль: {_format_million(other['items'][item])}" if beside else "") + ".")
+        sources.append(_law_citation(year, main, status))
+        claims.append(RowClaim("national_budget", main["source_ids"][item], year, status, "amount_100th_mnt",
+                               amount, sources[-1], (lines[-1],), (short[-1],)))
+        if beside:
+            sources.append(_law_citation(year, other, ORIGINAL))
+            other_amount = other["items"][item]
+            claims.append(RowClaim("national_budget", other["source_ids"][item], year, ORIGINAL, "amount_100th_mnt",
+                                   other_amount, sources[-1], (f"Анх баталсан хууль: {_format_million(other_amount)}",),
+                                   (beside,)))
         if amount_change:
             short.append("  " + amount_change)
             lines.append(amount_change)
-        sources.append(_law_citation(year, main, status))
         previous, previous_year = amount, year
     if not short:
         return None
@@ -204,7 +215,7 @@ def _budget_by_year(connection: sqlite3.Connection, item: str, label: str,
                        "тул хүчин төгөлдөр (тодотгосон) хуулийн дүнг харууллаа.")
     heading = f"Яамны {label} оноор, төсвийн тухай хуулиар:"
     return SqlResult("\n".join([heading, *lines]), tuple(sources), tuple(caveats),
-                     summary="\n".join([heading, *short]))
+                     summary="\n".join([heading, *short]), claims=tuple(claims))
 
 
 def _budget_from_law(connection: sqlite3.Connection, year: int, status: str, item: str, label: str) -> SqlResult | None:
@@ -230,10 +241,17 @@ def _budget_from_law(connection: sqlite3.Connection, year: int, status: str, ite
                 + (f", улсын төсвийн зарлагын {_percent(amount, main['state'])}" if item == "" else "") + ".")
     short = list(note)
     short.append(f"{year} оны {label}: **{_readable(amount)}** ({status}, {main['as_of']}).")
+    sources = [_law_citation(year, main, status)]
+    claims = [RowClaim("national_budget", main["source_ids"][item], year, status, "amount_100th_mnt", amount,
+                       sources[0], (text[-1],), (short[-1],))]
     if other and item in other["items"]:
-        text.append(f"Харьцуулбал {other_status} ({other['as_of']}): {_format_million(other['items'][item])}.")
+        other_amount = other["items"][item]
+        text.append(f"Харьцуулбал {other_status} ({other['as_of']}): {_format_million(other_amount)}.")
+        sources.append(_law_citation(year, other, other_status))
+        claims.append(RowClaim("national_budget", other["source_ids"][item], year, other_status, "amount_100th_mnt",
+                               other_amount, sources[-1], (text[-1],)))
     short.append("Яам болон харьяа байгууллагуудын төсөв нийлээд (сайдын багц).")
-    return SqlResult("\n".join(text), (_law_citation(year, main, status),), tuple(caveats), summary="\n".join(short))
+    return SqlResult("\n".join(text), tuple(sources), tuple(caveats), summary="\n".join(short), claims=tuple(claims))
 
 
 def is_budget_version_comparison(question: str) -> bool:
@@ -249,7 +267,8 @@ def _compare_enacted_versions(connection: sqlite3.Connection, year: int, item: s
     from .budget_law import AMENDED, ORIGINAL
 
     law = ministry_law_by_year(connection).get(year, {})
-    lines, short, sources, amounts = [], [], [], []
+    lines, short, sources, amounts, claims = [], [], [], [], []
+    head = f"{year} оны сайдын багцын {label}"
     for status in (ORIGINAL, AMENDED):
         version = law.get(status)
         amount = version["items"].get(item) if version else None
@@ -261,6 +280,8 @@ def _compare_enacted_versions(connection: sqlite3.Connection, year: int, item: s
             lines.append(f"- {status.capitalize()} ({version['as_of']}): **{_format_mnt(amount)}**.")
             short.append(f"- {status.capitalize()} ({version['as_of']}): **{_readable(amount)}**.")
             sources.append(_law_citation(year, version, status))
+            claims.append(RowClaim("national_budget", version["source_ids"][item], year, status, "amount_100th_mnt",
+                                   amount, sources[-1], (head, lines[-1]), (head, short[-1])))
     if not amounts:
         return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", ())
     if len(amounts) == 2:
@@ -269,8 +290,8 @@ def _compare_enacted_versions(connection: sqlite3.Connection, year: int, item: s
                      if change else "Тодотголоор дүн хэвээр үлдсэн.")
         short.append(f"Тодотголоор **{_readable(abs(change))}өөр {'өссөн' if change > 0 else 'буурсан'}**."
                      if change else "Тодотголоор дүн хэвээр үлдсэн.")
-    head = f"{year} оны сайдын багцын {label}\n\n"
-    return SqlResult(head + "\n".join(lines), tuple(sources), summary=head + "\n".join(short))
+    return SqlResult("\n\n".join([head, "\n".join(lines)]), tuple(sources),
+                     summary="\n\n".join([head, "\n".join(short)]), claims=tuple(claims))
 
 
 # "«Тодотгосон төсөв» гэж юу вэ, анх баталсан төсвөөс юугаараа ялгаатай вэ?" (owner's test question, 2026-12-14):
@@ -305,11 +326,14 @@ def asks_budget_breakdown(question: str) -> bool:
     )
 
 
-def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+def _budget_answer(connection: sqlite3.Connection, question: str, *, fiscal_year: int | None = None,
+                   version: str | None = None, measure: str | None = None) -> SqlResult:
     year_match = _YEAR.search(question)
-    year = int(year_match.group(1)) if year_match else 2026
+    year = fiscal_year or (int(year_match.group(1)) if year_match else 2026)
     status_filter = "тодотгосон хууль"
-    if _ASKS_ORIGINAL.search(question):
+    if version is not None:
+        status_filter = version
+    elif _ASKS_ORIGINAL.search(question):
         status_filter = "анх баталсан хууль"
     elif re.search(r"өргөн\s+мэдүүл|тодотголын\s+төсөл", question, re.I):
         status_filter = "тодотголын төсөл"  # the amendment bill as submitted, not the enacted law
@@ -318,7 +342,9 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     elif re.search(r"хавсралт|хэлэлцүүлэг", question, re.I):
         status_filter = "тодотголын хөрөнгө оруулалтын хавсралт"
 
-    if re.search(r"урсгал", question, re.I):
+    if measure is not None:
+        measures = ["нийт зардал", "нийт"] if measure == "нийт зардал" else [measure]
+    elif re.search(r"урсгал", question, re.I):
         measures = ["урсгал зардал"]
     elif re.search(r"хөрөнгө\s+оруулалт", question, re.I):
         measures = ["хөрөнгө оруулалтын зардал"]
@@ -336,11 +362,16 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
             asked = (("", "Нийт төсөв"), ("Урсгал зардал", "Урсгал зардал"),
                      ("Хөрөнгийн зардал", "Хөрөнгийн зардал"))
             lines = [f"**{year} оны яам болон харьяа байгууллагуудын төсөв** ({status_filter})", ""]
+            source = _law_citation(year, law, status_filter)
+            claims = []
             for key, name in asked:
                 amount = law["items"].get(key)
                 value = _format_million(amount) if amount is not None else "Энэ талаарх мэдээлэл одоогийн санд алга"
                 lines.append(f"- {name} — **{value}**.")
-            return SqlResult("\n".join(lines), (_law_citation(year, law, status_filter),))
+                if amount is not None:
+                    claims.append(RowClaim("national_budget", law["source_ids"][key], year, status_filter,
+                                           "amount_100th_mnt", amount, source, (lines[0], lines[-1])))
+            return SqlResult("\n".join(lines), (source,), claims=tuple(claims))
         return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", ())
 
     label, item = measures[0], _LAW_ITEM.get(measures[0])
@@ -358,7 +389,8 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
 
     placeholders = ",".join("?" for _ in measures)
     rows = connection.execute(
-        f"SELECT source_row, status, agency, fiscal_year, measure, amount_100th_mnt, source_url, as_of, note "
+        f"SELECT rowid AS source_id, source_row, status, agency, fiscal_year, measure, amount_100th_mnt, "
+        f"source_url, as_of, note "
         f"FROM budget_facts WHERE fiscal_year = ? AND status = ? AND measure IN ({placeholders}) ORDER BY source_row",
         [year, status_filter, *measures],
     ).fetchall()
@@ -403,9 +435,16 @@ def _budget_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
                 + " байсан. Энэ нь батлагдсан хууль биш. Дээрх дүн хүчин төгөлдөр хуулийнх.")
     if status_filter == "төсвийн хязгаар":
         caveats.append("Төсвийн хязгаар нь батлагдсан төсвийн гүйцэтгэл эсвэл батлагдсан төсвийн дүн биш.")
-    sources = _citations(rows, BUDGET_FILE, row_label="source_row", title="Төсвийн баримт — {status}, {as_of}")
-    return SqlResult("\n".join(lines), sources, tuple(caveats),
-                     summary="\n".join(short))
+    claims = []
+    sources = []
+    for row, detail, headline in zip(rows, lines, short):
+        source, = _citations([row], BUDGET_FILE, row_label="source_row",
+                             title="{fiscal_year} оны төсвийн баримт — {status}, {as_of}")
+        sources.append(source)
+        claims.append(RowClaim("budget_facts", row["source_id"], year, status_filter, "amount_100th_mnt",
+                               row["amount_100th_mnt"], source, (detail,), (headline,)))
+    return SqlResult("\n".join(lines), tuple(dict.fromkeys(sources)), tuple(caveats),
+                     summary="\n".join(short), claims=tuple(claims))
 
 
 def _investment_answer(connection: sqlite3.Connection, question: str) -> SqlResult:

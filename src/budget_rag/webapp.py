@@ -18,7 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from . import overview, review, usage
-from .answer import answer_layers
+from .conversation import ConversationContext, answer_turn
 from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
 from .completeness import DISCLAIMER
 from .db import connect_readonly
@@ -84,17 +84,18 @@ def to_markdown(text: str) -> str:
     return re.sub(r"(?<!\n)\n(?!\n)", "  \n", text)
 
 
-def ask(settings: Settings, question: str) -> dict[str, object]:
+def ask(settings: Settings, question: str, *, context: ConversationContext | None = None) -> dict[str, object]:
     """The assistant's message: the answer in layers and how it was answered. A fresh read-only
     connection per question."""
     with closing(connect_readonly(index_path())) as connection:
-        answer, route = answer_layers(connection, settings, question)
+        answer, route, next_context = answer_turn(connection, settings, question, context)
     # Counts and kinds only, never the question's text (owner, 2026-12-10; usage.py)
-    usage.record(route.kind, usage.NO_INFO if "одоогийн санд алга" in answer.short else usage.ANSWERED,
+    missing = "одоогийн санд алга" in answer.short and not answer.partially_answered
+    usage.record(route.kind, usage.NO_INFO if missing else usage.ANSWERED,
                  topic=answer.topic, need=answer.need, year=answer.year, latin=is_latin(question),
                  llm=bool(answer.written_by), reread=bool(answer.reread_by))
     return {"role": "assistant", "text": answer.short, "note": answer.note, "sources": answer.sources,
-            "details": answer.details, "route": _how(route.kind, answer.written_by)}
+            "details": answer.details, "route": _how(route.kind, answer.written_by), "_conversation": next_context}
 
 
 def _how(kind: str, written_by: str) -> str:
@@ -141,7 +142,8 @@ def chat_tab(settings: Settings) -> None:
         _show_message(user)
         with st.chat_message("assistant"), st.spinner("Хариу бэлдэж байна…"):
             try:
-                reply = ask(settings, question)
+                reply = ask(settings, question, context=st.session_state.get("conversation"))
+                st.session_state["conversation"] = reply.pop("_conversation")
             except RuntimeError as error:  # missing or outdated index
                 usage.record("none", usage.ERROR)
                 reply = {"role": "assistant", "text": f"Алдаа: {error}"}
@@ -343,6 +345,8 @@ def sidebar(settings: Settings) -> None:
                     st.caption("Одоогоор тоолсон асуулт алга (сервер дахин эхлэхэд тоо арилна).")
         if st.session_state.get("messages") and st.button("Чатыг цэвэрлэх"):
             st.session_state["messages"] = []
+            st.session_state.pop("conversation", None)
+            st.session_state.pop("pending", None)
             st.rerun()
 
 

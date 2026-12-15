@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
-from .answer import Answer, answer_layers
+from .answer import Answer
+from .conversation import answer_turn
 from .config import PROJECT_ROOT, PUBLIC_INDEX_PATH, Settings
 from .db import connect_readonly
 
@@ -163,12 +164,12 @@ def run(connection, cases: list[Case], settings: Settings) -> list[dict]:
         start = time.perf_counter()
         row = dict(id=c.id, split=c.split, category=c.category, question=c.question, context=c.context)
         try:
+            context = None
             if c.context:
-                # Streamlit renders history, but currently sends only the new question to answer_layers.
-                previous, _ = answer_layers(connection, settings, c.context)
+                previous, _, context = answer_turn(connection, settings, c.context)
                 row["previous"] = previous.short
                 start = time.perf_counter()
-            answer, route = answer_layers(connection, settings, c.question)
+            answer, route, _ = answer_turn(connection, settings, c.question, context)
             row["ms"] = round((time.perf_counter() - start) * 1000, 2)
             row.update(judge(c, answer, route))
             row.update(short=answer.short, sources=answer.sources, note=answer.note,

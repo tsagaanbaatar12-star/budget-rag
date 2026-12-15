@@ -7,10 +7,16 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .planner import ExecutionComparisonPlan, ExecutionComponentPlan, ExecutionCutoffPlan
 
 from .shilendans import MINISTRY_ID
 from .sql_budget import _law_citation, ministry_law_by_year
-from .sql_common import SHILENDANS_URL, SqlResult, _HIGHEST, _LOWEST, _YEAR, _format_million, _match_parties, _readable
+from .sql_common import (
+    SHILENDANS_URL, SqlResult, _HIGHEST, _LOWEST, _YEAR, _format_million, _format_mnt, _match_parties, _readable,
+)
 
 # Owner, 2026-12-11: a citizen asked "Төсөв хэмнэсэн үү, хэтрүүлсэн үү?" and got the budget alone.
 EXECUTION_SOURCE = f"[Шилэн данс, маягт 1590 — төсвийн гүйцэтгэл]({SHILENDANS_URL})"
@@ -31,13 +37,14 @@ class OrgExecution:
     executed: int = 0
     summed_accounts: int = 0  # accounts without a "НИЙТ ЗАРЛАГА" line: their spending lines were added
     skipped_accounts: int = 0  # no total line, and the lines do not add up (or are negative): left out
+    used_accounts: int = 0  # distinguishes a reported zero from a report with no usable figures
 
     @property
     def share(self) -> Decimal | None:
         return Decimal(self.executed) * 100 / Decimal(self.approved) if self.approved > 0 else None
 
 
-def execution_by_org(connection: sqlite3.Connection, year: int) -> list[OrgExecution]:
+def execution_by_org(connection: sqlite3.Connection, year: int, *, org_id: int | None = None) -> list[OrgExecution]:
     """Each organization's approved budget and execution in `year` (form 1590, the newest report of the
     year, all its treasury accounts): per account its own "НИЙТ ЗАРЛАГА" line (expenditure, salaries
     included, loans not), or, when the account has none, the sum of its spending lines (codes 21.., 22..).
@@ -52,7 +59,9 @@ def execution_by_org(connection: sqlite3.Connection, year: int) -> list[OrgExecu
         "SELECT e.org_id, o.org_name, e.report_month, e.account, e.account_check, e.econ_code, e.econ_name, e.is_detail, "
         "e.approved_year_100th_mnt AS approved, e.executed_100th_mnt AS executed, e.source_url "
         "FROM budget_execution e LEFT JOIN organizations o ON o.org_id = e.org_id "
-        "WHERE e.year = ? ORDER BY e.org_id, e.account, e.line_no", (year,)):
+        "WHERE e.year = ? AND (? IS NULL OR e.org_id = ?) ORDER BY e.org_id, e.account, e.line_no",
+        (year, org_id, org_id),
+    ):
         org = int(row["org_id"])
         orgs.setdefault(org, OrgExecution(org, row["org_name"] or str(org), row["report_month"], row["source_url"]))
         account = accounts.setdefault((org, row["account"]), {"total": None, "lines": [0, 0], "check": row["account_check"]})
@@ -73,6 +82,7 @@ def execution_by_org(connection: sqlite3.Connection, year: int) -> list[OrgExecu
             orgs[org].summed_accounts += 1
         orgs[org].approved += approved
         orgs[org].executed += executed
+        orgs[org].used_accounts += 1
     return list(orgs.values())
 
 
@@ -150,15 +160,19 @@ def _audited_execution(connection: sqlite3.Connection, year: int) -> SqlResult |
     return SqlResult(short, (source,), tuple(notes), summary=short)
 
 
-def _execution_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+def _execution_answer(connection: sqlite3.Connection, question: str, *, fiscal_year: int | None = None,
+                      organization: tuple[int, str] | None = None) -> SqlResult:
     """Show audited portfolio execution and the account-level results from form 1590."""
     from .budget_law import AMENDED, ORIGINAL
 
     newest = dict(connection.execute("SELECT year, MAX(report_month) FROM budget_execution GROUP BY year").fetchall())
     asked = _YEAR.search(question)
     full_years = [int(year) for year, month in newest.items() if str(month).endswith("-12")]
-    year = int(asked.group(1)) if asked else (max(full_years) if full_years else max(newest, default=0))
-    _, payer = _match_parties(connection, question)
+    year = fiscal_year or (int(asked.group(1)) if asked else max(full_years or list(newest), default=0))
+    if organization:
+        payer = organization
+    else:
+        _, payer = _match_parties(connection, question)
     if payer and payer[0] == MINISTRY_ID and not _CENTRAL.search(question):
         payer = None
     asks_ranking = bool(_HIGHEST.search(question) or _LOWEST.search(question) or _BY_SIZE.search(question))
@@ -188,6 +202,10 @@ def _execution_answer(connection: sqlite3.Connection, question: str) -> SqlResul
                        "эцсийн дүн биш.")
     skipped = [item for item in every if item.skipped_accounts]
     if payer:
+        if organization:
+            item = next((item for item in every if item.org_id == payer[0]), None)
+            if item and not item.report_month.endswith("-12"):
+                period = f"{year} оны 1–{int(item.report_month[5:])} сард"
         return _org_execution(payer, every, ranked, year, period, caveats)
 
     approved = sum(item.approved for item in items)
@@ -319,6 +337,146 @@ def _org_execution(payer: tuple[int, str], every: list[OrgExecution], ranked: li
     text = (f"{period} {item.name}: батлагдсан төсөв {_format_million(item.approved)}, гүйцэтгэл "
             f"{_format_million(item.executed)} ({_percent_of(item)}), тайлан {item.report_month}.")
     return SqlResult(text, (_execution_source(item), EXECUTION_SOURCE), tuple(caveats), summary="\n".join(short))
+
+
+def execution_cutoff(connection: sqlite3.Connection, plan: ExecutionCutoffPlan) -> SqlResult:
+    """Use only the organization reports and accounts covered by the requested cut-off."""
+    from .sql_coverage import NO_INFO, CoverageQuery, check_coverage, coverage_result
+
+    query = CoverageQuery("execution_1590", plan.year, plan.month, plan.org_id)
+    found = check_coverage(connection, query)
+    context = coverage_result(found)
+    if not plan.cumulative:
+        return SqlResult(f"{NO_INFO}. {plan.month}-р сарын дан зарлагыг энэ тайлангаас салгаж тооцох боломжгүй. "
+                         "1590 маягт нь оны эхнээс тайлангийн таслах сар хүртэлх өссөн дүнтэй.\n\n"
+                         f"**Тусад нь · тайлангийн хамрах хүрээ**\n\n{context.text}", context.source_lines)
+    if not found.has_figure:
+        return context
+    by_status = found.facts.get("org_ids", {})
+    eligible = {plan.org_id} if plan.org_id is not None else {
+        *by_status.get("available", ()), *by_status.get("partial", ()),
+    }
+    cutoff = f"{plan.year}-{plan.month:02d}"
+    items = [item for item in execution_by_org(connection, plan.year, org_id=plan.org_id)
+             if item.org_id in eligible and item.report_month == cutoff]
+    if not items:
+        return context
+    approved = sum(item.approved for item in items)
+    spent = sum(item.executed for item in items)
+    rate = f", гүйцэтгэл **{Decimal(spent) * 100 / approved:.1f}%**" if approved else ""
+    heading = (f"**{plan.year} оны 1–{plan.month}-р сарын өссөн дүн · {len(items)} байгууллага (маягт 1590)**"
+               if plan.org_id is None else f"**{items[0].name} · {plan.year} оны 1–{plan.month}-р сарын өссөн дүн (маягт 1590)**")
+    short = (f"{heading}\n\nЖилийн батлагдсан төсөв **{_format_mnt(approved)}**. "
+             f"Таслах сар хүртэл зарцуулсан **{_format_mnt(spent)}**{rate}.")
+    if found.status == "partial":
+        short += " Дүн нь ашиглах боломжтой тайлан, дансаар хязгаарлагдсан."
+    sources = tuple(dict.fromkeys((*(_execution_source(item) for item in items), *context.source_lines)))
+    return SqlResult(f"{short}\n\n{context.text}", sources, summary=short)
+
+
+def execution_component(connection: sqlite3.Connection, plan: ExecutionComponentPlan) -> SqlResult:
+    """Read one requested component of a named organization's published form 1590."""
+    from .planner import MISSING
+
+    report = plan.report
+    items = execution_by_org(connection, report.year, org_id=report.org_id)
+    if not items:
+        return SqlResult(f"{MISSING}. {report.org_name}, {report.year} оны маягт 1590 санд байхгүй.",
+                         (EXECUTION_SOURCE,))
+    item = items[0]
+    source = (_execution_source(item),)
+    if not item.used_accounts or item.skipped_accounts or item.approved < 0 or item.executed < 0:
+        return SqlResult(f"{MISSING}. {report.org_name}-ийн тайланд ашиглах боломжгүй дансны дүн байна.", source)
+    if plan.component == "rate" and item.share is None:
+        return SqlResult(f"{MISSING}. Батлагдсан дүн 0 тул гүйцэтгэлийн хувийг бодох боломжгүй.", source)
+    gap = item.approved - item.executed
+    fields = {
+        "approved": ("Жилийн батлагдсан төсөв", _format_mnt(item.approved)),
+        "spent": ("Тайлант сар хүртэл зарцуулсан дүн", _format_mnt(item.executed)),
+        "rate": ("Жилийн батлагдсан төсөвтэй харьцуулсан гүйцэтгэл", _percent_of(item)),
+        "unspent": ("Батлагдсан төсвөөс зарцуулагдаагүй дүн" if gap >= 0 else "Батлагдсан төсвөөс илүү зарцуулсан дүн",
+                    _format_mnt(abs(gap))),
+    }
+    label, value = fields[plan.component]
+    text = f"**{item.name} · {item.report_month}-ын тайлан**\n\n{label} **{value}**."
+    caveats = []
+    if not item.report_month.endswith("-12"):
+        caveats.append("Энэ нь тухайн сар хүртэлх тайлангийн дүн.")
+    if plan.component == "unspent":
+        caveats.append("Зөрүүг тухайн байгууллагын нэг тайлан дахь батлагдсан төсөв, бодит гүйцэтгэлээс тооцов.")
+    if item.executed == 0 and plan.component != "approved":
+        caveats.append("Гүйцэтгэлийг 0 гэж тайлагнасан.")
+    return SqlResult(text, source, tuple(caveats))
+
+
+def compare_execution(connection: sqlite3.Connection, plan: ExecutionComparisonPlan) -> SqlResult:
+    """Compare one measure on two organization-year reports, in the stated baseline order."""
+    from .planner import MISSING
+
+    labels = {"approved": "жилийн батлагдсан төсөв", "spent": "зарцуулсан дүн", "rate": "төсвийн гүйцэтгэлийн хувь"}
+    measure = plan.measure
+    rows: list[OrgExecution] = []
+    values: list[Decimal] = []
+    lines: list[str] = []
+    sources: list[str] = []
+
+    def format_value(value: Decimal) -> str:
+        return f"{value:.2f}%" if measure == "rate" else _format_mnt(value)
+
+    for target in (plan.baseline, plan.comparison):
+        label = f"{target.year} он · {target.org_name}"
+        candidates = execution_by_org(connection, target.year, org_id=target.org_id)
+        if not candidates:
+            lines.append(f"- {label} — 1590 тайлан санд алга.")
+            continue
+        item = candidates[0]
+        rows.append(item)
+        sources.append(_execution_source(item))
+        if not item.used_accounts or item.skipped_accounts or item.approved < 0 or item.executed < 0:
+            lines.append(f"- {label} ({item.report_month}) — тайлангийн бүх данснаас харьцуулах дүнг тогтоох боломжгүй.")
+            continue
+        if measure == "rate" and item.share is None:
+            lines.append(f"- {label} ({item.report_month}) — батлагдсан дүн 0 тул гүйцэтгэлийн хувийг бодох боломжгүй.")
+            continue
+        value = item.share if measure == "rate" else Decimal(item.approved if measure == "approved" else item.executed)
+        values.append(value)
+        lines.append(f"- {label} ({item.report_month} тайлан) — **{format_value(value)}**.")
+
+    if len(values) != 2:
+        return SqlResult("\n".join([f"{MISSING}. Хоёр талын {labels[measure]} бүрэн байж зөрүүг тооцно.", *lines]),
+                         tuple(sources) or (EXECUTION_SOURCE,))
+    if measure != "approved" and rows[0].report_month[-2:] != rows[1].report_month[-2:]:
+        return SqlResult("\n".join([f"{MISSING}. Ижил сар хүртэлх хоёр тайлан хэрэгтэй тул зөрүүг тооцоогүй. "
+                                    "Санд байгаа дүнг тусад нь харуулав.", *lines]), tuple(sources))
+
+    baseline, comparison = values
+    diff = comparison - baseline
+    label = (f"{plan.comparison.year} он {plan.baseline.year} оноос" if plan.comparison.org_id == plan.baseline.org_id
+             else f"{plan.baseline.org_name} байгууллагын дүнтэй харьцуулахад {plan.comparison.org_name} байгууллагынх")
+    if diff:
+        if plan.comparison.org_id == plan.baseline.org_id:
+            direction = "өссөн" if diff > 0 else "буурсан"
+        else:
+            direction = "их" if diff > 0 else "бага"
+        delta = f"{abs(diff):.2f} нэгж хувиар" if measure == "rate" else f"{_format_mnt(abs(diff))}өөр"
+        lines.append(f"{label} **{delta} {direction}**.")
+        if baseline:
+            change = abs(diff * 100 / baseline)
+            lines.append(f"Суурь дүнтэй харьцуулсан өөрчлөлт **{change:.2f}%**.")
+        else:
+            lines.append("Суурь дүн 0 тул харьцангуй өөрчлөлтийн хувийг бодох боломжгүй.")
+    else:
+        same = "өөрчлөгдөөгүй" if plan.comparison.org_id == plan.baseline.org_id else "ижил дүнтэй"
+        delta = "0 нэгж хувь" if measure == "rate" else _format_mnt(0)
+        lines.append(f"{label} {same}. Зөрүү **{delta}**.")
+    notes = ["Шилэн дансны 1590 маягтын дүнг тайлан тус бүрийн хэмжээнд харьцуулав."]
+    if measure == "approved" and any(not item.report_month.endswith("-12") for item in rows):
+        notes.append("Жилийн батлагдсан дүнг тайланд бичсэнээр харьцуулсан. Дунд хугацааны тайлангийн дүн "
+                     "жилийн эцсийн тайланд өөрчлөгдөж болно.")
+    if measure != "approved" and any(item.executed == 0 for item in rows):
+        notes.append("Тайланд орсон 0 дүнг нийтэлснээр нь ашигласан.")
+    text = "\n".join([f"**{labels[measure].capitalize()} · Шилэн дансны маягт 1590**", "", *lines])
+    return SqlResult(text, tuple(sources), tuple(notes), summary=text)
 
 
 # "Өнгөрсөн онтой харьцуулахад … төсөв хэдэн хувиар өссөн … Ямар салбарт хамгийн их өөрчлөлт орсон бэ?" (owner's test

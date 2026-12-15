@@ -8,6 +8,7 @@ import sqlite3
 from .sql_budget import MINISTER, PREDECESSORS, _ASKS_ORIGINAL, _predecessor_note, _predecessors, _version_note
 from .sql_common import SqlResult, _HIGHEST, _LOWEST, _YEAR, _as_list, _format_million, _percent, _readable
 from .sql_revenue import _revenue_by_type, _state_tax_estimate, _state_tax_text
+from .verification import RowClaim
 
 # "НӨАТ-аас хэд орсон" names a tax without the word "татвар"
 _REVENUE_QUESTION = re.compile(r"орлог|бүрдүүл|татвар|төвлөрүүл|НӨАТ|ААНОАТ|ХХОАТ|роялти|нөөц\s+ашигласны",
@@ -103,7 +104,7 @@ def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult
 
     def rows(article: str, version: str = status, level: int = 0) -> list[sqlite3.Row]:
         return connection.execute(
-            "SELECT row_no, governor, item, level, amount_100th_mnt, source_url FROM national_budget "
+            "SELECT rowid AS source_id, row_no, governor, item, level, amount_100th_mnt, source_url FROM national_budget "
             "WHERE fiscal_year = ? AND status = ? AND article = ? AND level <= ? ORDER BY row_no, rowid",
             (year, version, article, level)).fetchall()
 
@@ -257,8 +258,25 @@ def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult
 
     sources = [f"[{law} — {status} ({versions[status]}), {articles(cited)}-р зүйл]({url})"]
     if other:
-        sources.append(f"[{law} — {other} ({versions[other]}), {articles(cited_other)}-р зүйл]({url})")
+        other_url = rows("7", other)[0]["source_url"]
+        sources.append(f"[{law} — {other} ({versions[other]}), {articles(cited_other)}-р зүйл]({other_url})")
+    claims = []
+    for i, (article, short_label) in enumerate((
+        ("7", f"Улсын төсвийн зарлага: **{_readable(expenditure)}**"),
+        ("4", f"тэнцвэржүүлсэн орлого {_readable(revenue)}"),
+        ("8", ""),
+    )):
+        row = rows(article)[0]
+        detail = national_totals[i].removesuffix(in_other(article)) if other else national_totals[i]
+        claims.append(RowClaim("national_budget", row["source_id"], year, status, "amount_100th_mnt",
+                               row["amount_100th_mnt"], sources[0], (header, detail), (short_label,) if short_label else ()))
+        if other:
+            row = rows(article, other)[0]
+            claims.append(RowClaim("national_budget", row["source_id"], year, other, "amount_100th_mnt",
+                                   row["amount_100th_mnt"], sources[1], (in_other(article),),
+                                   (other_expenditure,) if article == "7" else ()))
     if revenue_source:
         sources.append(revenue_source)
     sources += [source for source in state_sources if source not in sources]
-    return SqlResult("\n".join(lines).strip(), tuple(sources), tuple(caveats), summary="\n".join(summary).strip())
+    return SqlResult("\n".join(lines).strip(), tuple(sources), tuple(caveats),
+                     summary="\n".join(summary).strip(), claims=tuple(claims))

@@ -13,11 +13,10 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import defaultdict
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .completeness import review_list
 from .months import shift_month
-from .sql_common import SqlResult, _YEAR, _match_parties
+from .sql_common import SqlResult, _YEAR, _match_parties, monthly_report_url, payment_source
 from .sql_transactions import MONTH
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
@@ -40,7 +39,7 @@ def is_reporting_gap_question(question: str) -> bool:
 def is_monthly_report_status_question(question: str) -> bool:
     return bool(_YEAR.search(question) and MONTH.search(question)
                 and re.search(r"шилэн\s+данс", question, re.I) and re.search(r"тайлан|тайлаг", question, re.I)
-                and re.search(r"нийтэлсэн|мэдэгдсэн|илгээсэн|оруулсан|ирүүлсэн|тайлагнасан|гүйлгээгүй", question, re.I)
+                and re.search(r"нийтэлсэн|мэдэгдсэн|илгээсэн|оруулсан|ирүүлсэн|тайлагнасан|гүйлгээгүй|тайлан\w*\s+өгсөн", question, re.I)
                 and not re.search(r"\bхэд(?:эн)?\s+(?:төгрөг|сая|тэрбум|гүйлгээ)|гүйлгээний\s+тоо", question, re.I))
 
 
@@ -59,18 +58,7 @@ def _monthly_report_status(connection: sqlite3.Connection, question: str) -> Sql
                                 (org_id, period)).fetchone()
     if not report:
         return SqlResult(NO_INFO, (SOURCE,))
-    url = f"https://shilendans.gov.mn/organization/{org_id}"
-    same_form = connection.execute(
-        "SELECT source_url FROM transactions WHERE org_id = ? AND report_month LIKE ? "
-        "AND source_url LIKE 'https://shilendans.gov.mn/%' ORDER BY ABS(CAST(substr(report_month, 6) AS INTEGER) - ?) LIMIT 1",
-        (org_id, f"{year}-%", month),
-    ).fetchone()
-    if same_form:
-        parts = urlsplit(same_form[0])
-        params = dict(parse_qsl(parts.query))
-        if parts.hostname == "shilendans.gov.mn" and params.get("rf") == "1116":
-            params.update(ry=str(year), rm=str(month))
-            url = urlunsplit(parts._replace(query=urlencode(params)))
+    url = monthly_report_url(connection, org_id, year, month)
     states = {
         "empty": "Тайлангаа ирүүлж, 5 сая төгрөгөөс дээш тайлагнах гүйлгээгүй гэж мэдэгдсэн.",
         "submitted": "Тайлангаа ирүүлсэн. Тайлагнасан гүйлгээний мөр бий.",
@@ -79,7 +67,7 @@ def _monthly_report_status(connection: sqlite3.Connection, question: str) -> Sql
     }
     text = f"**{org_name} · {year} оны {month}-р сар**\n\n{states.get(report[0], NO_INFO)}"
     note = "Энэ нь мэдээлэл цуглуулсан үеийн төлөв. Ирүүлсэн огноо санд байхгүй."
-    return SqlResult(text, (f"[Шилэн данс, {period}, маягт 1116]({url})",), (note,))
+    return SqlResult(text, (payment_source(url),), (note,))
 
 
 def _ranges(months: list[str]) -> str:

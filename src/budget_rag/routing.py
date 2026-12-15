@@ -273,7 +273,10 @@ _COVERAGE = re.compile(
 
 def is_coverage_question(question: str) -> bool:
     """What years, sources and data the assistant has (answered from the tables themselves)."""
-    return bool(_COVERAGE.search(question))
+    return bool(_COVERAGE.search(question) or (
+        re.search(r"санд\s+(?:бий|байгаа|байна|байдаг|ордог|хадгалсан)|индекст\s+(?:бий|байгаа|байна)", question, re.I)
+        and re.search(r"тайлан|статистик|аудит|хууль|1590|1116|хавсралт|төс[өв]", question, re.I)
+    ))
 
 
 # A request for criteria or advice can mention amounts, execution or income as context.
