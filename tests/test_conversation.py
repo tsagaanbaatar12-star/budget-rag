@@ -2,9 +2,13 @@ from pathlib import Path
 
 import pytest
 
+from budget_rag import conversation
+from budget_rag.budget_law import AMENDED, ORIGINAL
 from budget_rag.config import Settings
 from budget_rag.conversation import answer_turn
 from budget_rag.investment_annex import STATUS
+from budget_rag.sql_budget import MINISTER
+from budget_rag.transliteration import Vocabulary
 
 from conftest import execution_row, org, tx
 
@@ -32,6 +36,15 @@ def index(load_transactions):
             "'Ховд','Жаргалант сум',2092310000000,516460000000,'https://example.org/annex','хавсралт',2027,?,2028,32)",
             (STATUS,),
         )
+        # The ministry's budget law, in million MNT: (year, version, total, current, capital)
+        for year, status, total, current, capital in [(2025, AMENDED, 400, 300, 100), (2026, ORIGINAL, 650, 400, 250),
+                                                      (2026, AMENDED, 500, 350, 150)]:
+            for article, governor, item, level, amount in [
+                    ("6.1", MINISTER, "", 0, total), ("6.1", MINISTER, "Урсгал зардал", 1, current),
+                    ("6.1", MINISTER, "Хөрөнгийн зардал", 1, capital), ("7", "", "", 0, total * 100)]:
+                db.execute("INSERT INTO national_budget VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
+                           (year, status, f"{year}-01-01", article, governor, item, level, amount * 100_000_000,
+                            f"https://example.org/law-{year}"))
     return db
 
 
@@ -117,3 +130,126 @@ def test_streamlit_context_is_session_local_and_clear_resets_it(index, monkeypat
     assert "conversation" not in app.session_state
     app.chat_input[0].set_value("Харин 2024 онд?").run()
     assert any("тодруулна уу" in msg.value for msg in app.chat_message[-1].markdown)
+
+
+YEAR_2026 = "Яамны 2026 оны нийт төсөв хэд вэ?"
+
+
+def chat(index, *questions, state=None):
+    """Ask in one session; the last answer, route and context."""
+    for request in questions:
+        answer, route, state = answer_turn(index, OFFLINE, request, state)
+    return answer, route, state
+
+
+def test_bare_year_and_measure_recalculate_from_that_years_law(index):
+    answer, route, state = chat(index, YEAR_2026, "2025 оных нь?")
+    assert route.dataset == "budget" and "400.0 сая" in answer.short and "law-2025" in answer.sources[0]
+    assert "яамны багц, 2025 он" in answer.note
+
+    answer, _, state = chat(index, "урсгал зардал нь?", state=state)
+    assert "300.0 сая" in answer.short and "law-2025" in answer.sources[0]
+    answer, _, state = chat(index, "Тэгвэл хөрөнгө оруулалт нь хэд вэ?", state=state)
+    assert "100.0 сая" in answer.short
+    assert (state.years, state.measure, state.orgs) == ((2025,), "capital", ())
+
+
+def test_execution_follows_the_ministry_and_an_organization(index):
+    answer, route, _ = chat(index, "Яамны 2025 оны төсөв хэд вэ?", "гүйцэтгэл нь?")
+    assert route.dataset == "execution" and "150.0 сая" in answer.short   # both museums' form 1590
+    assert "яамны багц, 2025 он" in answer.note and answer.sources
+
+    answer, route, _ = chat(index, question(), "гүйцэтгэл нь?")
+    assert route.dataset == "execution" and "90.0 сая" in answer.short and "org=1" in answer.sources[0]
+
+
+def test_new_values_in_the_message_replace_the_old_ones(index):
+    _, _, state = chat(index, question())
+    answer, _, state = chat(index, f"{THEATER}ынх нь?", state=state)
+    assert "120,000,000.00" in answer.short and "org=2" in answer.sources[0]
+    answer, _, state = chat(index, "Яамных нь?", state=state)
+    assert "400.0 сая" in answer.short and state.orgs == ()
+    answer, _, state = chat(index, "анх батлагдсан 2026 оных нь?", state=state)
+    assert "650.0 сая" in answer.short and state.version == ORIGINAL
+    answer, _, state = chat(index, f"{MUSEUM}н 2024 оных нь?", state=state)
+    assert "50,000,000.00" in answer.short and state.orgs == ((1, MUSEUM),)
+
+
+def test_change_between_years_of_the_ministry_budget(index):
+    answer, route, _ = chat(index, YEAR_2026, "өмнөх оноос өссөн үү?")
+    assert route.dataset == "budget" and "400.0 сая" in answer.short and "500.0 сая" in answer.short
+    answer, _, _ = chat(index, YEAR_2026, "гүйцэтгэл нь өссөн үү?")
+    assert "одоогийн санд алга" in answer.short and not answer.sources
+
+
+@pytest.mark.parametrize("first", [
+    f"{MUSEUM} болон {THEATER} 2025 онд хэдэн төгрөгийн төсөв батлуулсан бэ?",
+    f"{MUSEUM}, {THEATER} хоёрын 2025 оны төсвийг харьцуул",
+])
+def test_two_organizations_are_asked_about_before_answering(index, first):
+    _, _, state = chat(index, first)
+    answer, route, state = chat(index, "гүйцэтгэл нь?", state=state)
+    assert route.kind == "unsupported_sql" and not answer.sources and "тодруулна уу" in answer.short
+    assert MUSEUM in answer.short and THEATER in answer.short
+    answer, route, _ = chat(index, f"{THEATER}ынх нь?", state=state)
+    assert route.dataset == "execution" and "60.0 сая" in answer.short and "org=2" in answer.sources[0]
+
+
+def test_two_compared_years_are_asked_about(index):
+    answer, _, state = chat(index, f"{MUSEUM}н 2025 оны батлагдсан төсөв 2024 оноос хэд өссөн бэ?")
+    assert len(answer.sources) == 2 and sorted(state.years) == [2024, 2025]
+    answer, _, state = chat(index, "гүйцэтгэл нь?", state=state)
+    assert "2024 эсвэл 2025" in answer.short and not answer.sources
+    answer, _, _ = chat(index, "2024 оных нь?", state=state)
+    assert "40.0 сая" in answer.short
+
+
+@pytest.mark.parametrize("unclear", ["Харин цалин нь?", "дуусах он нь?", f"Хөшөөцайдамын музейнх нь?",
+                                     "урсгал зардал нь?"])
+def test_what_cannot_be_answered_for_an_organization_is_said_so(index, unclear):
+    """No document search for a fragment, no amount of another subject, and the context stays."""
+    _, _, state = chat(index, question())
+    answer, _, after = chat(index, unclear, state=state)
+    assert not answer.sources and ("тодруулна уу" in answer.short or "одоогийн санд алга" in answer.short)
+    assert after.orgs == state.orgs and after.years == state.years
+
+
+@pytest.fixture
+def latin_words(monkeypatch):
+    """The real index's vocabulary reads these; the few rows of the test index do not."""
+    words = Vocabulary(["Яамны нийт төсөв. Тэгвэл оны нь. Урсгал зардал нь."])
+    monkeypatch.setattr(conversation, "index_vocabulary", lambda connection: words)
+
+
+@pytest.mark.parametrize("request_", ["2025 оных нь?", "урсгал зардал нь?", "гүйцэтгэл нь?", "2024 oniih ni?"])
+def test_a_fragment_without_context_asks_for_it(index, latin_words, request_):
+    answer, route, state = chat(index, request_)
+    assert route.kind == "unsupported_sql" and "тодруулна уу" in answer.short and state is None
+
+
+@pytest.mark.parametrize("independent", ["Санд ямар мэдээлэл байна?", "Төсөв гэж юу вэ?", "Хэдэн музей байдаг вэ?",
+                                         "Харин төсвийн хязгаар гэж юу вэ?"])
+def test_an_independent_question_inherits_nothing(index, independent):
+    _, _, state = chat(index, question())
+    answer, _, state = chat(index, independent, state=state)
+    assert not answer.note.startswith("Өмнөх асуултын") and state is None
+
+
+def test_a_complete_new_question_does_not_take_the_old_organization(index):
+    _, _, state = chat(index, question())
+    answer, _, state = chat(index, "2026 оны төсөв хэд вэ?", state=state)
+    assert "500.0 сая" in answer.short and not answer.note and state.orgs == ()
+    answer, _, _ = chat(index, "Яамны 2025 оны урсгал төсөв хэд вэ?", state=state)
+    assert "300.0 сая" in answer.short
+
+
+def test_latin_follow_up(index, latin_words):
+    answer, route, state = chat(index, "Yamnii 2026 onii niit tusuv hed ve?", "tegvel 2025 ond?")
+    assert route.dataset == "budget" and "400.0 сая" in answer.short and "тэгвэл 2025 онд" in answer.note
+    answer, _, _ = chat(index, "urgsal zardal ni?", state=state)
+    assert "300.0 сая" in answer.short and "урсгал зардал нь" in answer.note
+
+
+def test_the_context_keeps_values_only(index):
+    _, _, state = chat(index, question(), "гүйцэтгэл нь?", "2024 оных нь?")
+    assert "бэ" not in repr(state) and "нь?" not in repr(state) and "000000" not in repr(state)

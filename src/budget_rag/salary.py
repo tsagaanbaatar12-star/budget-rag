@@ -17,7 +17,10 @@ from decimal import Decimal
 from .recipients import find_mention, loose_key
 from .routing import _NATIONAL, is_individual_salary_question, mentions_ministry
 from .shilendans import MINISTRY_ID
-from .sql_common import SqlResult, _HIGHEST, _LOWEST, _PORTFOLIO, _YEAR, _format_million, _readable
+from .sql_common import (
+    SqlResult, _HIGHEST, _LOWEST, _PORTFOLIO, _YEAR, _format_million, _readable, join_organizations,
+    organizations_asked,
+)
 from .sql_execution import EXECUTION_SOURCE, _execution_source
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
@@ -159,6 +162,9 @@ def salary_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
         held = f" Санд {', '.join(map(str, years))} оных бий." if years else ""
         return _no_info(f"{f'{year} оны төсвийн' if year else 'Төсвийн'} гүйцэтгэлийн тайлан санд байхгүй.{held}")
 
+    named = organizations_asked(connection, question)
+    if len(named) > 1:
+        return join_organizations([(name, _one_organization(years, year, org, connection)) for org, name in named])
     org = _named_org(connection, question)
     everyone = _PORTFOLIO.search(question) or (_ALL.search(question) and org in (None, MINISTRY_ID))
     if not everyone and org is None:

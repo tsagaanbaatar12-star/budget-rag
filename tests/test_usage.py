@@ -139,3 +139,56 @@ def test_the_supabase_setup_allows_exactly_the_kinds_the_app_sends():
     assert re.findall(r"p_(\w+)", parameters) == list(usage.DIMENSIONS)
     assert "grant execute on function public.record_question" in sql and "to anon;" in sql
     assert "enable row level security" in sql and "create policy" not in sql
+
+
+def test_likes_are_anonymous_and_separate_from_question_counts(tmp_path, monkeypatch):
+    path = tmp_path / "counts.sqlite3"
+    monkeypatch.setattr(usage, "today", lambda: "2026-11-01")
+    assert usage.record_like("rag", "documents", path=path)
+    monkeypatch.setattr(usage, "today", lambda: "2026-12-15")
+    assert usage.record("sql", usage.ANSWERED, path=path)
+    assert usage.record_like("sql", "ministry_budget", path=path)
+    assert usage.record_like("sql", "ministry_budget", path=path)
+    assert usage.record_like("private route", "private name", path=path)
+    assert usage.like_statistics(path, days=30) == {
+        "days": [{"Өдөр": "2026-12-15", "Таалагдсан": 3}],
+        "topics": [{"Төрөл": "Яамны төсөв", "Таалагдсан": 2}, {"Төрөл": "Ангилаагүй", "Таалагдсан": 1}],
+    }
+    assert sum(row["Асуулт"] for row in usage.daily(path)) == 1
+    assert b"private" not in path.read_bytes()
+    assert not usage.record_like("sql", "ministry_budget", path=tmp_path)
+    monkeypatch.setenv("BUDGET_RAG_USAGE", "off")
+    assert not usage.record_like("sql", "ministry_budget")
+    assert usage.like_statistics() == {"days": [], "topics": []}
+
+
+def test_only_enabled_supabase_receives_like_aggregates(monkeypatch, tmp_path):
+    import threading
+
+    done = threading.Event()
+    sent = []
+    monkeypatch.setattr(usage, "today", lambda: "2026-12-15")
+    monkeypatch.setattr(usage, "supabase_target", lambda: ("https://abc.supabase.co", "sb_publishable_test"))
+    monkeypatch.setattr(usage.urllib.request, "urlopen",
+                        lambda request, timeout: sent.append(request) or done.set() or FakeResponse())
+    monkeypatch.delenv("SUPABASE_ANSWER_LIKES", raising=False)
+    path = tmp_path / "counts.sqlite3"
+    assert usage.record_like("sql", "ministry_budget", path=path)
+    assert not sent
+    monkeypatch.setenv("SUPABASE_ANSWER_LIKES", "1")
+    assert usage.record_like("sql", "ministry_budget", path=path)
+    assert done.wait(5)
+    [request] = sent
+    assert request.full_url == "https://abc.supabase.co/rest/v1/rpc/record_answer_like"
+    assert json.loads(request.data) == {"p_day": "2026-12-15", "p_route": "sql", "p_topic": "ministry_budget"}
+
+
+def test_supabase_like_rpc_uses_the_same_allowed_route_and_topics():
+    from budget_rag.question_types import TOPICS
+
+    sql = (PROJECT_ROOT / "deploy" / "supabase_answer_likes.sql").read_text(encoding="utf-8")
+    for name, values in [("route", set(usage.ROUTES)), ("topic", {"", *TOPICS})]:
+        check = re.search(rf"{name} text not null check \(([^)]*)\)", sql)
+        assert set(re.findall(r"'(\w*)'", check.group(1))) == values
+    assert "enable row level security" in sql and "create policy" not in sql
+    assert "grant execute on function public.record_answer_like(date, text, text) to anon" in sql

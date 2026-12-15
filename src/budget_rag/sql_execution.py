@@ -16,6 +16,7 @@ from .shilendans import MINISTRY_ID
 from .sql_budget import _law_citation, ministry_law_by_year
 from .sql_common import (
     SHILENDANS_URL, SqlResult, _HIGHEST, _LOWEST, _YEAR, _format_million, _format_mnt, _match_parties, _readable,
+    join_organizations, organizations_asked,
 )
 
 # Owner, 2026-12-11: a citizen asked "Төсөв хэмнэсэн үү, хэтрүүлсэн үү?" and got the budget alone.
@@ -165,6 +166,12 @@ def _execution_answer(connection: sqlite3.Connection, question: str, *, fiscal_y
     """Show audited portfolio execution and the account-level results from form 1590."""
     from .budget_law import AMENDED, ORIGINAL
 
+    named = [] if organization else organizations_asked(connection, question)
+    if len(named) > 1:
+        years = [fiscal_year] if fiscal_year else [int(found) for found in dict.fromkeys(_YEAR.findall(question))]
+        return join_organizations([
+            (org[1], _execution_answer(connection, question, fiscal_year=year, organization=org))
+            for org in named for year in years or [None]])
     newest = dict(connection.execute("SELECT year, MAX(report_month) FROM budget_execution GROUP BY year").fetchall())
     asked = _YEAR.search(question)
     full_years = [int(year) for year, month in newest.items() if str(month).endswith("-12")]

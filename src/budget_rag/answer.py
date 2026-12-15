@@ -21,6 +21,7 @@ from .planner import execution_candidate, plan_question, plan_route
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql, execute_plan
 from .sql_budget import version_difference
+from .sql_common import organizations_asked
 from .transliteration import index_vocabulary, is_latin, understand
 
 
@@ -363,6 +364,8 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     if route.dataset not in {"impact", "coverage"} and statistics_limits(question):
         route = Route("sql", "coverage", reason="Статистикийн давтамж, хамрах хүрээг шалгав.")
         return _sql_layers(answer_sql(connection, "coverage", question), connection), route, question, None
+    # Every template Gemini can pick names one organization, so a question naming two is never re-read.
+    rereadable = settings.llm_provider != "gemini" or len(organizations_asked(connection, question)) < 2
     plan = plan_question(connection, question, route)
     if plan is not None:
         layers = _sql_layers(execute_plan(connection, plan), connection)
@@ -375,10 +378,10 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     unknown = unknown_words(question, vocabulary) if route.kind == "rag" else []
     reason = unclear_reason(question, route, unknown, bool(understood and understood.unsure))
     candidate = None
-    if settings.llm_provider == "gemini" and settings.reread != "off" and route.allow_reread:
+    if settings.llm_provider == "gemini" and settings.reread != "off" and route.allow_reread and rereadable:
         candidate = execution_candidate(connection, question, route)
     asked = settings.reread == "always" or (settings.reread == "unclear" and bool(reason or candidate))
-    reading = _checked_reading(settings, original, question) if asked and route.allow_reread else None
+    reading = _checked_reading(settings, original, question) if asked and route.allow_reread and rereadable else None
     if reading and reading.organization_execution and candidate:
         year, name = reading.organization_execution
         if year == candidate.year and loose_key(name) == loose_key(candidate.org_name):
@@ -394,7 +397,7 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
                 reading.canonical, reading)
     layers, route = _layers(connection, settings, question, verbose)
     # A table that found nothing may have been the wrong one: re-read once, and use the reading only if it finds data.
-    if (route.allow_reread and reading is None and route.kind in {"sql", "mixed"} and "одоогийн санд алга" in layers.short
+    if (route.allow_reread and rereadable and reading is None and route.kind in {"sql", "mixed"} and "одоогийн санд алга" in layers.short
             and settings.llm_provider == "gemini" and settings.reread != "off"):
         reading = _checked_reading(settings, original, question)
         if reading and reading.canonical and reading.canonical != question:

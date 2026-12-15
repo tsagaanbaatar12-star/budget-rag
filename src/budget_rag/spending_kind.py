@@ -20,7 +20,7 @@ from .completeness import SPENDING_PREFIXES
 from .routing import _WHAT_FOR
 from .salary import _SECTOR, _SOME_ORG, _named_org, _no_info, _period
 from .shilendans import MINISTRY_ID
-from .sql_common import SqlResult, _YEAR, _format_million, _readable
+from .sql_common import SqlResult, _YEAR, _format_million, _readable, join_organizations, organizations_asked
 from .sql_execution import EXECUTION_SOURCE, _execution_source
 
 LISTED = 5
@@ -145,10 +145,24 @@ def spending_kind_answer(connection: sqlite3.Connection, question: str) -> SqlRe
     if not years or (year is not None and year not in years):
         held = f" Санд {', '.join(map(str, years))} оных бий." if years else ""
         return _no_info(f"{f'{year} оны төсвийн' if year else 'Төсвийн'} гүйцэтгэлийн тайлан санд байхгүй.{held}")
-    members, who, name = _members(connection, question)
-    if members is None and _SOME_ORG.search(question) and not re.search(r"\bяам|харьяа|байгууллагууд", question, re.I):
+    named = organizations_asked(connection, question)
+    if len(named) > 1:
+        parts = []
+        for org, name in named:
+            who = "яамны төв аппарат" if org == MINISTRY_ID else name
+            parts.append((name, _spending_of(connection, question, years, year, ({org}, who, name))))
+        return join_organizations(parts)
+    scope = _members(connection, question)
+    if scope[0] is None and _SOME_ORG.search(question) and not re.search(r"\bяам|харьяа|байгууллагууд", question, re.I):
         return _no_info("Асуултад нэрлэсэн байгууллагыг яамны харьяа байгууллагуудаас таньсангүй. Бүтэн нэрээр нь "
                         "асууна уу.")
+    return _spending_of(connection, question, years, year, scope)
+
+
+def _spending_of(connection: sqlite3.Connection, question: str, years: list[int], year: int | None,
+                 scope: tuple[set[int] | None, str, str]) -> SqlResult:
+    """One scope's answer: `scope` is what `_members` returns."""
+    members, who, name = scope
     if year is None:  # the newest year whose reports cover all 12 months
         full = [y for (y,) in connection.execute(
             "SELECT DISTINCT year FROM budget_execution WHERE report_month LIKE '%-12' ORDER BY year")]

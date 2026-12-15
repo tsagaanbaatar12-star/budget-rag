@@ -257,3 +257,34 @@ def test_cut_names_are_completed_and_short_forms_written_out():
     assert overview.readable_name("Төрөөс иргэдэд олгох тэт, урам", Counter()) == "Төрөөс иргэдэд олгох тэтгэмж, урамшуулал"
     # a short name is a whole word, not a cut one
     assert overview.readable_name("Түрээс", Counter({"Түрээсийн төлбөр": 3})) == "Түрээс"
+
+
+def test_optional_answer_like_is_saved_once_and_shown_in_usage(app, tmp_path, monkeypatch):
+    from budget_rag import usage
+
+    app.query_params["usage"] = "1"
+    question = "2025 онд Шүтээн уул ХХК-д нийт хэдэн төгрөг шилжүүлсэн бэ?"
+    app.chat_input[0].set_value(question).run()
+    path = tmp_path / "usage.sqlite3"
+    assert usage.like_statistics(path)["days"] == []
+    like = next(button for button in app.chat_message[-1].button if button.label == "👍")
+    assert not like.disabled
+    saved = usage.record_like
+    monkeypatch.setattr(usage, "record_like", lambda route, topic: False)
+    like.click().run()
+    like = next(button for button in app.chat_message[-1].button if button.label == "👍")
+    assert not like.disabled and usage.like_statistics(path)["days"] == []
+    assert any("Дахин дарж болно" in item.value for item in app.chat_message[-1].caption)
+
+    monkeypatch.setattr(usage, "record_like", saved)
+    like.click().run()
+    assert not app.exception
+    assert next(button for button in app.chat_message[-1].button if button.label == "👍").disabled
+    assert next(metric for metric in app.metric if metric.label == "Нийт 👍").value == "1"
+
+    app.chat_input[0].set_value(question).run()
+    assert not next(button for button in app.chat_message[-1].button if button.label == "👍").disabled
+    next(button for button in app.button if button.label == "Чатыг цэвэрлэх").click().run()
+    assert not app.chat_message
+    assert usage.like_statistics(path)["days"] == [{"Өдөр": usage.today(), "Таалагдсан": 1}]
+    assert "Шүтээн".encode() not in path.read_bytes()

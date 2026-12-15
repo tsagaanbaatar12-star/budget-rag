@@ -49,7 +49,7 @@ def index_path() -> Path:
     return INDEX_PATH if INDEX_PATH.is_file() else PUBLIC_INDEX_PATH
 
 
-SECRET_SETTINGS = ("LLM_PROVIDER", "LLM_MODEL", "GEMINI_API_KEY", "TOP_K", "LLM_REREAD", "SUPABASE_URL", "SUPABASE_KEY",
+SECRET_SETTINGS = ("LLM_PROVIDER", "LLM_MODEL", "GEMINI_API_KEY", "TOP_K", "LLM_REREAD", "SUPABASE_URL", "SUPABASE_KEY", "SUPABASE_ANSWER_LIKES",
                    "EMBEDDING_PROVIDER", "EMBEDDING_MODEL")
 
 
@@ -95,7 +95,8 @@ def ask(settings: Settings, question: str, *, context: ConversationContext | Non
                  topic=answer.topic, need=answer.need, year=answer.year, latin=is_latin(question),
                  llm=bool(answer.written_by), reread=bool(answer.reread_by))
     return {"role": "assistant", "text": answer.short, "note": answer.note, "sources": answer.sources,
-            "details": answer.details, "route": _how(route.kind, answer.written_by), "_conversation": next_context}
+            "details": answer.details, "route": _how(route.kind, answer.written_by),
+            "_like_kind": (route.kind, answer.topic), "_conversation": next_context}
 
 
 def _how(kind: str, written_by: str) -> str:
@@ -107,7 +108,16 @@ def _how(kind: str, written_by: str) -> str:
     return label
 
 
-def _show_message(message: dict[str, object]) -> None:
+def _like_answer(index: int) -> None:
+    message = st.session_state["messages"][index]
+    if message.get("_liked"):
+        return
+    route, topic = message["_like_kind"]
+    message["_liked"] = usage.record_like(route, topic)
+    message["_like_failed"] = not message["_liked"]
+
+
+def _show_message(message: dict[str, object], index: int | None = None) -> None:
     """The short answer, its sources, then the details folded ("Дэлгэрэнгүй")."""
     with st.chat_message(str(message["role"])):
         if message.get("note"):
@@ -120,6 +130,12 @@ def _show_message(message: dict[str, object]) -> None:
                 st.markdown(to_markdown(str(message["details"])))
         if message.get("route"):
             st.caption(str(message["route"]))
+        if index is not None and message.get("_like_kind") and usage.usage_path() is not None:
+            liked = bool(message.get("_liked"))
+            st.button("👍", key=f"answer-like-{index}", help="Үнэлгээ хадгалагдсан" if liked else "Хариулт тустай байсан",
+                      disabled=liked, type="tertiary", on_click=_like_answer, args=(index,))
+            if message.get("_like_failed"):
+                st.caption("Үнэлгээг хадгалж чадсангүй. Дахин дарж болно.")
 
 
 def chat_tab(settings: Settings) -> None:
@@ -131,8 +147,8 @@ def chat_tab(settings: Settings) -> None:
             for example in EXAMPLES:
                 if st.button(example, key=f"example:{example}"):
                     st.session_state["pending"] = example
-        for message in messages:
-            _show_message(message)
+        for index, message in enumerate(messages):
+            _show_message(message, index)
     typed = st.chat_input("Асуултаа бичнэ үү (кирилл эсвэл латин үсгээр)", max_chars=MAX_QUESTION)
     question = typed or st.session_state.pop("pending", None)
     if not question:
@@ -343,6 +359,15 @@ def sidebar(settings: Settings) -> None:
                             st.dataframe(pd.DataFrame(kinds[key]), hide_index=True)
                 else:
                     st.caption("Одоогоор тоолсон асуулт алга (сервер дахин эхлэхэд тоо арилна).")
+            with st.expander("Хариултын үнэлгээ · сүүлийн 30 хоног"):
+                likes = usage.like_statistics(days=30)
+                if likes["days"]:
+                    st.metric("Нийт 👍", sum(row["Таалагдсан"] for row in likes["days"]))
+                    st.dataframe(pd.DataFrame(likes["days"]), hide_index=True)
+                    st.caption("Хариултын төрлөөр")
+                    st.dataframe(pd.DataFrame(likes["topics"]), hide_index=True)
+                else:
+                    st.caption("Одоогоор үнэлгээ бүртгэгдээгүй.")
         if st.session_state.get("messages") and st.button("Чатыг цэвэрлэх"):
             st.session_state["messages"] = []
             st.session_state.pop("conversation", None)

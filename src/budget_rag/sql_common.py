@@ -35,6 +35,52 @@ class SqlResult:
     payment_claim: PaymentClaim | None = None
 
 
+def _named_orgs(connection: sqlite3.Connection, question: str) -> list[tuple[int, str]]:
+    """Match full names in order of mention."""
+    normalized = loose_key(question)
+    mentions = []
+    for org_id, name in connection.execute("SELECT org_id, org_name FROM organizations"):
+        key = loose_key(name or "")
+        if org_id != MINISTRY_ID and key:
+            mentions.extend((found.start(), found.end(), int(org_id), name)
+                            for found in re.finditer(r"\b" + re.escape(key), normalized))
+    selected = []
+    for start, end, org_id, name in sorted(mentions, key=lambda item: (item[0], -item[1])):
+        if not selected or start >= selected[-1][1]:
+            selected.append((start, end, org_id, name))
+    return list(dict.fromkeys((org_id, name) for _, _, org_id, name in selected))
+
+
+# The ministry beside another organization: "яамны төв аппарат", "яам болон Х музей" (not "яамны харьяа Х музей")
+_MINISTRY_TOO = re.compile(r"төв\s+аппарат|\bяам(?:ны|ын)?\s+(?:болон|ба)\b|\b(?:болон|ба)\s+яам(?:ны|ын)?\b", re.I)
+EACH_SEPARATELY = "Нэрлэсэн байгууллага бүрийг тусад нь харуулав. Дүнг нь нэмээгүй."
+
+
+def organizations_asked(connection: sqlite3.Connection, question: str) -> list[tuple[int, str]]:
+    """Every organization the question names, the ministry too when it is named beside another one. A template
+    that reads one name answered for the longest one and said nothing about the others."""
+    named = _named_orgs(connection, question)
+    if named and _MINISTRY_TOO.search(question):
+        ministry = connection.execute("SELECT org_name FROM organizations WHERE org_id = ?", (MINISTRY_ID,)).fetchone()
+        if ministry:
+            return [(MINISTRY_ID, ministry[0]), *named]
+    return named
+
+
+def join_organizations(parts: list[tuple[str, SqlResult]]) -> SqlResult:
+    """(name, its answer) from the same fixed calculation, one after another with their own sources, never added.
+    A caveat that is not true of all of them is prefixed with its organization."""
+    results = [result for _, result in parts]
+    shared = [caveat for caveat in results[0].caveats if all(caveat in other.caveats for other in results[1:])]
+    own = [f"{name}: {caveat}" for name, result in parts for caveat in result.caveats if caveat not in shared]
+    sources = dict.fromkeys(result.source_lines[0] for result in results if result.source_lines)  # own report first
+    sources.update(dict.fromkeys(line for result in results for line in result.source_lines))
+    return SqlResult("\n\n".join(result.text for result in results), tuple(sources),
+                     tuple(dict.fromkeys(shared + own)),
+                     summary="\n\n".join([EACH_SEPARATELY, *(result.summary or result.text for result in results)]),
+                     claims=tuple(claim for result in results for claim in result.claims))
+
+
 def _format_mnt(value_100th_mnt: int | Decimal) -> str:
     amount = Decimal(value_100th_mnt) / 100
     return f"{amount:,.2f} төгрөг"

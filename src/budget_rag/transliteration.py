@@ -47,7 +47,9 @@ CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна",
               "bsan": "байсан", "bsn": "байсан", "bdag": "байдаг", "bdg": "байдаг", "bol": "бол",
               # "хувиарлах", a common misspelling of "хуваарилах" (2026-12-12: "huwiarlaj" was unknown)
               "huwiarlaj": "хуваарилж", "huviarlaj": "хуваарилж", "huwiarladag": "хуваарилдаг",
-              "huviarladag": "хуваарилдаг", "huwiarlasan": "хуваарилсан", "huviarlasan": "хуваарилсан"}
+              "huviarladag": "хуваарилдаг", "huwiarlasan": "хуваарилсан", "huviarlasan": "хуваарилсан",
+              # how a follow-up in the chat starts ("tegvel" was read as "тээвэр")
+              "tegvel": "тэгвэл", "tegwel": "тэгвэл", "tegeed": "тэгээд"}
 KNOWN_PREFIX = 5  # Vocabulary.knows: "метроны" is unknown, "төсвийн" known
 MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
 

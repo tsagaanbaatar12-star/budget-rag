@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from dataclasses import replace
 
 from .planner import (
     MISSING, BudgetPlan, Clarification, ExecutionComparisonPlan, ExecutionComponentPlan, ExecutionCutoffPlan, ExecutionPlan,
     ProjectPlan,
     QueryPlan, SalaryRankingPlan,
 )
+from .budget_outcomes import budget_outcomes_answer
 from .calculator import calculate
 from .culture_statistics import statistics_answer
 from .salary import salary_answer, salary_ranking
@@ -18,8 +20,9 @@ from .sql_reporting import reporting_gaps_answer
 from .sql_budget import (
     MINISTER, PREDECESSORS, _MANY_YEARS, years_compared, _budget_answer, _governor_answer, _investment_answer, ministry_law_by_year,
 )
-from .sql_common import SqlResult, _YEAR, _match_parties, _readable
+from .sql_common import SqlResult, _YEAR, _match_parties, _readable, join_organizations, organizations_asked
 from .coverage_requests import coverage_answer
+from .recipients import loose_key
 from .shilendans import MINISTRY_ID
 from .sql_execution import (
     EXECUTION_SOURCE, OrgExecution, _execution_answer, compare_execution, execution_by_org, execution_component,
@@ -44,7 +47,7 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
         return dataset
     if dataset in {"investment_by_place", "place_projects"}:  # project templates: no new topic in the Supabase check
         return "project_metrics"
-    if dataset in {"execution", "spending_kind"}:  # both from form 1590: no new topic in the Supabase check
+    if dataset in {"execution", "spending_kind", "budget_outcomes"}:  # both from form 1590: no new topic in the Supabase check
         return "budget_execution"
     if dataset == "reporting_gaps":
         return "coverage"
@@ -82,8 +85,12 @@ def execute_plan(connection: sqlite3.Connection, plan: QueryPlan) -> SqlResult:
             return SqlResult(f"{MISSING}. {result.text}", result.source_lines, result.caveats)
         case ExecutionPlan(year, org_id, org_name):
             return _execution_answer(connection, "", fiscal_year=year, organization=(org_id, org_name))
-        case ExecutionCutoffPlan():
+        case ExecutionCutoffPlan(organizations=()):
             return execution_cutoff(connection, plan)
+        case ExecutionCutoffPlan():
+            return join_organizations([
+                (name, execution_cutoff(connection, replace(plan, org_id=org, organizations=())))
+                for org, name in plan.organizations])
         case ExecutionComponentPlan():
             return execution_component(connection, plan)
         case ExecutionComparisonPlan():
@@ -98,6 +105,8 @@ def execute_plan(connection: sqlite3.Connection, plan: QueryPlan) -> SqlResult:
 
 
 def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> SqlResult:
+    if dataset == "budget_outcomes":
+        return budget_outcomes_answer(connection, question)
     if dataset == "culture_statistics":
         return statistics_answer(connection, question)
     if dataset == "local_center":
@@ -123,7 +132,7 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
     if dataset == "reporting_gaps":
         return reporting_gaps_answer(connection, question)
     if dataset == "transactions":
-        return _transaction_answer(connection, question)
+        return _name_left_out(connection, question, _transaction_answer(connection, question))
     if dataset == "national":
         return _national_answer(connection, question)
     if dataset == "revenue_sources":
@@ -139,6 +148,24 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
     if dataset == "investment":
         return _investment_answer(connection, question)
     return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга.", ())
+
+
+def _name_left_out(connection: sqlite3.Connection, question: str, result: SqlResult) -> SqlResult:
+    """A payment answer filters by one payer and one recipient. Another organization the question names is said to
+    be left out. The note goes after the figures: verification checks how `text` and `summary` begin."""
+    named = organizations_asked(connection, question)
+    if len(named) < 2:
+        return result
+    recipient, payer = _match_parties(connection, question)
+    received = loose_key(recipient or "")
+    left = [name for org, name in named
+            if not (payer and payer[0] == org) and not (received and loose_key(name) in received)]
+    if not left:
+        return result
+    note = (f"⚠ Энэ хариултад дараах байгууллагыг ялгаж тооцоогүй: {', '.join(f'«{name}»' for name in left)}. "
+            "Нэг байгууллагаар тусад нь асууна уу.")
+    return replace(result, text=f"{result.text}\n\n{note}",
+                   summary=f"{result.summary}\n\n{note}" if result.summary else "")
 
 
 _LOCAL = re.compile(r"нийслэл|аймгийн|дүүргийн|сумын|хотын", re.IGNORECASE)

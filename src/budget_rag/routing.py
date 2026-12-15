@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .legal_corpus import source_hint as legal_source_hint
+from .budget_outcomes import is_budget_outcomes_question
 from .culture_statistics import is_local_center_impact_question, is_oirad_impact_question, is_statistics_question
 from .calculator import is_calculation
 from .policy_analysis import direct_answer as direct_policy_answer
@@ -256,7 +257,7 @@ class Route:
     @property
     def allow_reread(self) -> bool:
         return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center",
-                                                          "place_projects", "programme", "event"}
+                                                          "place_projects", "programme", "event", "budget_outcomes"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -314,6 +315,8 @@ def route_question(question: str) -> Route:
         return Route("unsupported_sql", "impact", "Театрын өмнөх ба дараах хэмжилт шаардлагатай.")
     if is_project_cost_change(question):
         return Route("sql", "project_metrics", "Нэг төслийн анхны ба санал болгосон өртгийг хавсралтаас харьцуулна.")
+    if is_budget_outcomes_question(question):
+        return Route("sql", "budget_outcomes", "Соёлын байгууллагын төсөв болон үйлчилгээний статистикийг харуулна.")
     if direct_policy_answer(question):
         return Route("rag", "policy_analysis", "Хуулийн холбогдох заалтыг эшилж тайлбарлана.", analysis=True)
     if (legal_source_hint(question)

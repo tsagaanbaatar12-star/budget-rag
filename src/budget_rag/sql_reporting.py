@@ -16,7 +16,9 @@ from collections import defaultdict
 
 from .completeness import review_list
 from .months import shift_month
-from .sql_common import SqlResult, _YEAR, _match_parties, monthly_report_url, payment_source
+from .sql_common import (
+    SqlResult, _YEAR, _match_parties, join_organizations, monthly_report_url, organizations_asked, payment_source,
+)
 from .sql_transactions import MONTH
 
 NO_INFO = "Энэ талаарх мэдээлэл одоогийн санд алга"
@@ -47,17 +49,25 @@ def _monthly_report_status(connection: sqlite3.Connection, question: str) -> Sql
     years = {int(year) for year in _YEAR.findall(question)}
     months = {int(month) for month in MONTH.findall(question)}
     _, payer = _match_parties(connection, question)
-    if len(years) != 1 or len(months) != 1 or not payer:
+    named = organizations_asked(connection, question)
+    asked = named if len(named) > 1 else [payer] if payer else []
+    if len(years) != 1 or len(months) != 1 or not asked:
         return SqlResult("Аль байгууллагын, хэдэн оны хэддүгээр сарын тайланг шалгах вэ?", ())
     year, month = years.pop(), months.pop()
     if not 1 <= month <= 12:
         return SqlResult("Тайлангийн сарыг 1–12 хүртэлх тоогоор бичнэ үү.", ())
+    if len(asked) == 1:
+        return _one_month_status(connection, asked[0], year, month)
+    return join_organizations([(org[1], _one_month_status(connection, org, year, month)) for org in asked])
+
+
+def _one_month_status(connection: sqlite3.Connection, payer: tuple[int, str], year: int, month: int) -> SqlResult:
     org_id, org_name = payer
     period = f"{year}-{month:02d}"
     report = connection.execute("SELECT status FROM report_months WHERE org_id = ? AND report_month = ?",
                                 (org_id, period)).fetchone()
     if not report:
-        return SqlResult(NO_INFO, (SOURCE,))
+        return SqlResult(f"{NO_INFO}: {org_name}, {year} оны {month}-р сар.", (SOURCE,))
     url = monthly_report_url(connection, org_id, year, month)
     states = {
         "empty": "Тайлангаа ирүүлж, 5 сая төгрөгөөс дээш тайлагнах гүйлгээгүй гэж мэдэгдсэн.",

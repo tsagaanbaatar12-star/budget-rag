@@ -252,6 +252,22 @@ PYTHONPATH=src python -m budget_rag eval --questions eval/hard_questions.csv --l
 - [Gemini embedding, оролтын төрөл ба PDF-ийн хязгаар](https://ai.google.dev/gemini-api/docs/embeddings)
 - [multilingual-e5-small model card, хэл ба лиценз](https://huggingface.co/intfloat/multilingual-e5-small)
 
+## Хариултын үнэлгээ
+
+Чатын хариултын доорх 👍-аар тустай хариултыг тэмдэглэж болно. Нэг хариултад
+нэг удаа дарна. Чатыг үргэлжлүүлэхэд үнэлгээ шаардлагагүй.
+
+Өдөр, хариултын төрөл, чиглэлээр нэгтгэсэн тоо асуултын тоолуурын SQLite файлд
+хадгалагдана. Асуулт, хариултын текст, хэрэглэгч болон сессийн таних мэдээлэл
+үнэлгээний бүртгэлд орохгүй. Сүүлийн 30 хоногийн локал дүнг
+аппын ?usage=1 хэсгээс харна. BUDGET_RAG_USAGE=off үед товч харагдахгүй.
+
+Streamlit Community Cloud-ийн дахин асаалтаас үл хамааран хадгалах бол одоо
+ашиглаж буй Supabase төсөлд [үнэлгээний SQL](deploy/supabase_answer_likes.sql)-ийг
+ажиллуулж, Streamlit Secrets-д SUPABASE_ANSWER_LIKES = "1" нэмнэ. Supabase-д
+хадгалагдсан дүнг SQL Editor-оос харна. Аппын статистик тухайн серверийн локал
+тоог харуулдаг.
+
 ## Иргэдийн асуултын автомат үнэлгээ
 
 [500 асуултын сан, шалгуур, ажиллуулах заавар](eval/citizens500.md) · [Суурь хэмжилт](eval/citizens500-baseline.md)

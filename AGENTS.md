@@ -41,10 +41,14 @@ Use the 350 development questions to measure changes. Reserve the other 150 for 
 
 ## Conversation context
 
-The Streamlit session keeps the last supported typed budget, execution or project plan for short follow-ups.
-A new explicit subject replaces the scope. Clearing the chat also clears the plan. The context stays in the
-session, with no raw question or answer text in the context object, no new persistence, and no prompt history
-sent to an external model. The development benchmark uses the same turn function for its follow-up cases.
+The Streamlit session keeps typed values only (years, organizations, measure, law version, project) for short
+follow-ups such as «2025 оных нь?», «урсгал зардал нь?» or «гүйцэтгэл нь?» (`conversation.py`), and every
+follow-up is calculated again. A message is a follow-up only when all of its words are understood; a value it
+names replaces the old one; any other question inherits nothing and replaces or clears the context. When two
+organizations or two compared years are in the context, or a name or measure is not clear, the answer asks.
+Payments, salary and spending-kind questions start no context. Clearing the chat clears it. No question or
+answer text is kept in the context, nothing new is stored, and follow-ups are not sent to an external model.
+The development benchmark uses the same turn function for its follow-up cases.
 
 ## Data coverage
 

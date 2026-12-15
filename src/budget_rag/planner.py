@@ -12,7 +12,7 @@ from .recipients import loose_key
 from .routing import Route, is_individual_salary_question, mentions_ministry
 from .salary import _OTHER_MINISTRY
 from .shilendans import MINISTRY_ID
-from .sql_common import _YEAR
+from .sql_common import _YEAR, _named_orgs, organizations_asked
 
 BudgetMeasure = Literal["total", "current", "capital"]
 ProjectMeasure = Literal["funding", "cost", "end_year"]
@@ -41,6 +41,7 @@ class ExecutionCutoffPlan:
     month: int
     org_id: int | None
     cumulative: bool
+    organizations: tuple[tuple[int | None, str], ...] = ()  # two or more named: each is answered on its own
 
 
 @dataclass(frozen=True)
@@ -150,22 +151,6 @@ _GROUP_LIMIT = re.compile(
 )
 
 
-def _named_orgs(connection: sqlite3.Connection, question: str) -> list[tuple[int, str]]:
-    """Match full names in order of mention."""
-    normalized = loose_key(question)
-    mentions = []
-    for org_id, name in connection.execute("SELECT org_id, org_name FROM organizations"):
-        key = loose_key(name or "")
-        if org_id != MINISTRY_ID and key:
-            mentions.extend((found.start(), found.end(), int(org_id), name)
-                            for found in re.finditer(r"\b" + re.escape(key), normalized))
-    selected = []
-    for start, end, org_id, name in sorted(mentions, key=lambda item: (item[0], -item[1])):
-        if not selected or start >= selected[-1][1]:
-            selected.append((start, end, org_id, name))
-    return list(dict.fromkeys((org_id, name) for _, _, org_id, name in selected))
-
-
 def _named_org(connection: sqlite3.Connection, question: str) -> tuple[int, str] | None:
     matches = _named_orgs(connection, question)
     return matches[0] if len(matches) == 1 else None
@@ -190,7 +175,7 @@ def _salary_plan(connection: sqlite3.Connection, question: str, year: int) -> Sa
     rank = _RANK.search(question)
     count = _GROUP_LIMIT.search(question)
     if (not (rank and count and _SALARY.search(question)) or is_individual_salary_question(question)
-            or _UNSUPPORTED_RANK_FILTER.search(question) or _named_org(connection, question)):
+            or _UNSUPPORTED_RANK_FILTER.search(question) or _named_orgs(connection, question)):
         return None
     if _OTHER_MINISTRY.search(question):
         return None
@@ -368,8 +353,8 @@ def _execution_cutoff_plan(connection: sqlite3.Connection, question: str, year: 
     months = {int(m) for m in MONTH.findall(question)}
     if len(months) != 1 or not 1 <= (month := next(iter(months))) <= 12:
         return None
-    orgs = _named_orgs(connection, question)
-    if len(orgs) > 1 or _OTHER_MINISTRY.search(question):
+    orgs = organizations_asked(connection, question)
+    if _OTHER_MINISTRY.search(question):
         return None
     central = bool(re.search(r"төв\s+аппарат", question, re.I))
     if not (orgs or central):
@@ -379,7 +364,9 @@ def _execution_cutoff_plan(connection: sqlite3.Connection, question: str, year: 
             return None
     org_id = orgs[0][0] if orgs else MINISTRY_ID if central else None
     cumulative = bool(re.search(r"сараар\s+тасал|сарын\s+эцэс|сар\s+хүртэл|өссөн\s+дүн|сарын\s+байдлаар", question, re.I))
-    return ExecutionCutoffPlan(year, month, org_id, cumulative)
+    # "яам" is the whole portfolio unless its central office is named (org_id None)
+    each = tuple((None if org == MINISTRY_ID and not central else org, name) for org, name in orgs)
+    return ExecutionCutoffPlan(year, month, org_id, cumulative, each if len(orgs) > 1 else ())
 
 
 def plan_question(connection: sqlite3.Connection, question: str, route: Route) -> QueryPlan | None:
@@ -408,7 +395,7 @@ def plan_question(connection: sqlite3.Connection, question: str, route: Route) -
     if route.dataset in {"budget", "investment", None}:
         budget = _budget_plan(question, year)
         if budget is not None:   # Another organization must never become the portfolio.
-            if _named_org(connection, question) is None:
+            if not _named_orgs(connection, question):
                 return budget
     if route.dataset in {"execution", "budget", "transactions", None}:
         return _organization_plan(connection, question, year)
