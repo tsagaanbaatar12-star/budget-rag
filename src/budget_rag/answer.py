@@ -4,6 +4,7 @@ import sqlite3
 import re
 from dataclasses import dataclass, replace
 
+from .charts import Chart
 from .config import GLOSSARY_PATH, Settings
 from .coverage_requests import statistics_limits
 from .culture_statistics import impact_context
@@ -96,6 +97,8 @@ class Answer:
     need: str = ""
     year: int = 0
     partially_answered: bool = False
+    charts: tuple[Chart, ...] = ()  # drawn under the answer from the verified result's own figures (charts.py)
+    view: str = ""  # "chart" | "table" | "both": the citizen asked to see the figures that way (opened at once)
 
     @property
     def text(self) -> str:
@@ -137,7 +140,9 @@ def _sql_layers(result: SqlResult, connection: sqlite3.Connection | None = None)
         details.append("**Тайлбар**\n" + "\n".join(f"- {caveat}" for caveat in result.caveats))
     if all_sources:
         details.append(all_sources)
-    return Answer(result.summary or result.text, "\n\n".join(details), sources)
+    # a chart only beside a real figure: never under an answer that says the information is missing
+    chart = result.chart if result.chart and NO_INFO not in (result.summary or result.text)[:120] else None
+    return Answer(result.summary or result.text, "\n\n".join(details), sources, charts=(chart,) if chart else ())
 
 
 def _join(*answers: Answer) -> Answer:
@@ -146,7 +151,8 @@ def _join(*answers: Answer) -> Answer:
                   "\n\n".join(a.details for a in answers if a.details),
                   tuple(line for a in answers for line in a.sources),
                   written_by=next((a.written_by for a in answers if a.written_by), ""),
-                  evidence=tuple(chunk for a in answers for chunk in a.evidence))
+                  evidence=tuple(chunk for a in answers for chunk in a.evidence),
+                  charts=tuple(chart for a in answers for chart in a.charts))
 
 
 def _evidence_text(chunk: RetrievedChunk) -> str:
@@ -332,7 +338,9 @@ def _answer_parts(connection: sqlite3.Connection, settings: Settings, parts: lis
                     written_by=next((x.written_by for x in sections if x.written_by), ""),
                     evidence=tuple(dict.fromkeys(chunk for x in sections for chunk in x.evidence)),
                     reread_by=next((x.reread_by for x in sections if x.reread_by), ""),
-                    partially_answered=0 < completed < len(sections))
+                    partially_answered=0 < completed < len(sections),
+                    charts=tuple(chart.with_title(f"{n}-р хэсэг · {chart.title}") if len(sections) > 1 else chart
+                                 for n, section in enumerate(sections, 1) for chart in section.charts))
     return _with_kind(connection, answer, route, lead, None), route
 
 
@@ -553,6 +561,7 @@ def _answer_with_data(
         return figure, route
     if defined:
         details = "\n\n".join(p for p in (figure.details, "**Баримтын тайлбар**\n\n" + rag.short, rag.details) if p)
-        return Answer(figure.short, details, figure.sources + rag.sources, evidence=rag.evidence), route
+        return Answer(figure.short, details, figure.sources + rag.sources, evidence=rag.evidence,
+                      charts=figure.charts), route
     explained = replace(rag, short="**Баримтын тайлбар**\n\n" + rag.short)
     return _join(figure, explained), route

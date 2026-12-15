@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+import textwrap
 from contextlib import closing
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import pandas as pd
 import streamlit as st
 
 from . import overview, review, usage
+from .charts import SOURCE_HEADER, Chart, view_request
 from .conversation import ConversationContext, answer_turn
 from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
 from .completeness import DISCLAIMER
@@ -96,7 +98,7 @@ def ask(settings: Settings, question: str, *, context: ConversationContext | Non
                  llm=bool(answer.written_by), reread=bool(answer.reread_by))
     return {"role": "assistant", "text": answer.short, "note": answer.note, "sources": answer.sources,
             "details": answer.details, "route": _how(route.kind, answer.written_by),
-            "_like_kind": (route.kind, answer.topic), "_conversation": next_context}
+            "charts": answer.charts, "view": answer.view, "_like_kind": (route.kind, answer.topic), "_conversation": next_context}
 
 
 def _how(kind: str, written_by: str) -> str:
@@ -106,6 +108,16 @@ def _how(kind: str, written_by: str) -> str:
     if written_by:
         label = (label + ", " if label else "") + "тайлбарыг хиймэл оюун бичив"
     return label
+
+
+def reshow_last(messages: list[dict[str, object]], view: str) -> dict[str, object]:
+    """"Хүснэгтээр харуул" alone: the last answer's own figures again, opened that way. Nothing is calculated again."""
+    last = next((m for m in reversed(messages) if m["role"] == "assistant"), None)  # the answer just above, no older one
+    if last is None or not last.get("charts"):
+        return {"role": "assistant", "text": "Харуулах график, хүснэгт одоогийн хариултад алга. Эхлээд хоорондоо "
+                "харьцуулах дүнтэй асуулт асууна уу (жишээ нь «Яамны төсвийг оноор харьцуул»)."}
+    return {"role": "assistant", "text": "Өмнөх хариултын дүнг эндээс харна уу:", "charts": last["charts"], "view": view,
+            "sources": last.get("sources", ())}
 
 
 def _like_answer(index: int) -> None:
@@ -123,6 +135,8 @@ def _show_message(message: dict[str, object], index: int | None = None) -> None:
         if message.get("note"):
             st.markdown(to_markdown(str(message["note"])))
         st.markdown(to_markdown(str(message["text"])))
+        for number, chart in enumerate(message.get("charts") or ()):
+            _show_chart(chart, f"chat-{index}-{number}", str(message.get("view") or ""))
         if message.get("sources"):
             st.markdown("**Эх сурвалж:**\n" + "\n".join(f"- {line}" for line in message["sources"]))
         if message.get("details"):
@@ -136,6 +150,66 @@ def _show_message(message: dict[str, object], index: int | None = None) -> None:
                       disabled=liked, type="tertiary", on_click=_like_answer, args=(index,))
             if message.get("_like_failed"):
                 st.caption("Үнэлгээг хадгалж чадсангүй. Дахин дарж болно.")
+
+
+LIGHT_COLOR = "#9bb8d3"  # the first series (the budget, the first-enacted law), the second one is BAR_COLOR
+LABEL_WIDTH = 26         # characters of an organization's name per line on the bars' axis
+
+
+def _wrapped(label: str) -> str:
+    """A long name over several lines, so that on a phone the bars keep their width and no name is cut."""
+    return "\n".join(textwrap.wrap(label, LABEL_WIDTH, break_long_words=False)) or label
+
+
+def _chart_figure(chart: Chart) -> alt.Chart | alt.LayerChart:
+    """Bars of the answer's own figures (`chart.points()`): columns by year, or a horizontal ranking whose order is
+    the text's and the table's."""
+    frame = pd.DataFrame(chart.points())
+    frame["name"] = frame["label"].map(_wrapped)
+    order = list(dict.fromkeys(frame["name"]))
+    many = len(chart.series) > 1
+    colors = alt.Color("series:N", title=None, sort=list(chart.series), legend=alt.Legend(orient="bottom") if many else None,
+                       scale=alt.Scale(domain=list(chart.series), range=[LIGHT_COLOR, BAR_COLOR][-len(chart.series):]
+                                       if many else [BAR_COLOR]))
+    tooltip = [alt.Tooltip("label:N", title=chart.label_header), alt.Tooltip("series:N", title="Үзүүлэлт"),
+               alt.Tooltip("text:N", title="Дүн")]
+    unit = chart.unit_label
+    if chart.kind == "columns":
+        base = alt.Chart(frame).encode(
+            x=alt.X("name:N", sort=order, title=None, axis=alt.Axis(labelAngle=0, labelLimit=120)),
+            y=alt.Y("value:Q", title=unit), color=colors, tooltip=tooltip, **({"xOffset": "series:N"} if many else {}))
+        figure = base.mark_bar(cornerRadiusEnd=3) + base.mark_text(dy=-6, fontSize=11).encode(text="text:N", color=alt.value("#8a8f98"))
+        return figure.properties(height=260)
+    base = alt.Chart(frame).encode(
+        y=alt.Y("name:N", sort=order, title=None, axis=alt.Axis(labelLimit=1000, labelLineHeight=14, labelOverlap=False, labelExpr="split(datum.label, '\\n')")),
+        x=alt.X("value:Q", title=unit), color=colors, tooltip=tooltip, **({"yOffset": "series:N"} if many else {}))
+    figure = base.mark_bar(cornerRadiusEnd=3) + base.mark_text(align="left", dx=4, fontSize=11).encode(
+        text="text:N", color=alt.value("#8a8f98"))
+    # room for every name's lines (13 px each), or Vega drops the labels that would overlap
+    rows_height = sum(max(2, name.count("\n") + 1) * 14 + 24 for name in order) * (len(chart.series) if many else 1)
+    return figure.properties(height=max(80, rows_height))
+
+
+def _show_chart(chart: Chart, key: str, view: str = "") -> None:
+    """The chart, and under it the same figures as a table (folded, opened when the citizen asked for a table).
+    Unit, version, report month and what is left out are said in words; nothing here calculates a number."""
+    st.markdown(f"**{chart.title}**")
+    st.caption(f"{chart.subtitle} · дүнг {chart.unit_label}-өөр" if chart.unit_label != "%" else chart.subtitle)
+    st.altair_chart(_chart_figure(chart), width="stretch", key=f"{key}-figure")
+    for note in chart.notes:
+        st.caption(note)
+    with st.expander("Хүснэгтээр харах", expanded=view in ("table", "both")):
+        config = {column: st.column_config.NumberColumn(format="%.1f") for column in chart.table()[0]
+                  if column not in (chart.label_header, SOURCE_HEADER) and column in _number_columns(chart)}
+        if chart.has_sources:
+            config[SOURCE_HEADER] = st.column_config.LinkColumn(SOURCE_HEADER, display_text="нээх")
+        st.dataframe(pd.DataFrame(chart.table()), hide_index=True, column_config=config, width="stretch")
+        st.caption(f"Эх сурвалж: {chart.source}. Хүснэгт, график хоёр дээрх хариултын нэг үр дүнгээс гарсан.")
+
+
+def _number_columns(chart: Chart) -> set[str]:
+    unit = f" ({chart.unit_label})" if chart.unit_label != "%" else ""
+    return {name + unit for name in chart.series}
 
 
 def chat_tab(settings: Settings) -> None:
@@ -156,10 +230,12 @@ def chat_tab(settings: Settings) -> None:
     with history:
         user = {"role": "user", "text": question}
         _show_message(user)
+        asked, view = view_request(question)
         with st.chat_message("assistant"), st.spinner("Хариу бэлдэж байна…"):
             try:
-                reply = ask(settings, question, context=st.session_state.get("conversation"))
-                st.session_state["conversation"] = reply.pop("_conversation")
+                reply = reshow_last(messages, view) if view and not asked else ask(settings, question, context=st.session_state.get("conversation"))
+                if "_conversation" in reply:  # showing the last answer again leaves the context as it was
+                    st.session_state["conversation"] = reply.pop("_conversation")
             except RuntimeError as error:  # missing or outdated index
                 usage.record("none", usage.ERROR)
                 reply = {"role": "assistant", "text": f"Алдаа: {error}"}

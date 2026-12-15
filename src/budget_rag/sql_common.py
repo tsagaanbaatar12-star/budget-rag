@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from .charts import Chart
 from .recipients import ALIASES, find_mention, is_receiver, loose_key, recipient_keys
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .verification import PaymentClaim, RowClaim
@@ -33,6 +34,8 @@ class SqlResult:
     summary: str = ""
     claims: tuple[RowClaim, ...] = ()
     payment_claim: PaymentClaim | None = None
+    # The figures of this very result as a chart and a table (charts.py); None when there is nothing to compare.
+    chart: Chart | None = None
 
 
 def _named_orgs(connection: sqlite3.Connection, question: str) -> list[tuple[int, str]]:

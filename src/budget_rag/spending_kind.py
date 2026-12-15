@@ -16,6 +16,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from .charts import ChartRow, make_chart
 from .completeness import SPENDING_PREFIXES
 from .routing import _WHAT_FOR
 from .salary import _SECTOR, _SOME_ORG, _named_org, _no_info, _period
@@ -227,7 +228,17 @@ def _by_kind(used: list[OrgSpending], items: list[OrgSpending], year: int, who: 
         details += [f"{i}. {item.name}: {_format_million(item.executed)}"
                     + ("" if item.report_month.endswith("-12") else f" ({item.report_month} хүртэл)")
                     for i, item in enumerate(ranked, 1)]
-    return SqlResult("\n".join(details), _sources(used, many), tuple(_caveats(used, items)), summary="\n".join(short))
+    rows = [ChartRow(group_name(group), (_sum(used, group)[1],), (_share(_sum(used, group)[1], total), group))
+            for group in groups[:LISTED]]
+    chart = make_chart(
+        "bars", f"Хамгийн их зарцуулсан {len(rows)} төрөл · {who} · {year}", "Зардлын төрөл", ["Зарцуулсан"], rows,
+        columns=("Нийт зарцуулсанд эзлэх хувь", "Ангиллын код"),
+        subtitle=f"Шилэн дансны маягт 1590 · {_when(used, year)} · зардлын эдийн засгийн ангилал (4 оронтой код)",
+        notes=("Энэ нь мөнгө юунд зарцуулагдсаныг харуулна, хэнд төлснийг биш.",
+               "Барилга, хөрөнгө оруулалтын төсөл энэ тайланд ордоггүй."),
+        source="Шилэн данс, маягт 1590")
+    return SqlResult("\n".join(details), _sources(used, many), tuple(_caveats(used, items)), summary="\n".join(short),
+                     chart=chart)
 
 
 def _one_kind(used: list[OrgSpending], items: list[OrgSpending], year: int, who: str, kind) -> SqlResult:

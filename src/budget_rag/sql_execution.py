@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .planner import ExecutionComparisonPlan, ExecutionComponentPlan, ExecutionCutoffPlan
 
+from .charts import PERCENT, ChartRow, make_chart
 from .shilendans import MINISTRY_ID
 from .sql_budget import _law_citation, ministry_law_by_year
 from .sql_common import (
@@ -182,6 +183,9 @@ def _execution_answer(connection: sqlite3.Connection, question: str, *, fiscal_y
         _, payer = _match_parties(connection, question)
     if payer and payer[0] == MINISTRY_ID and not _CENTRAL.search(question):
         payer = None
+    years_asked = sorted({int(found) for found in _YEAR.findall(question)})
+    if payer and fiscal_year is None and not organization and len(years_asked) > 1:
+        return _org_execution_years(connection, payer, years_asked)
     asks_ranking = bool(_HIGHEST.search(question) or _LOWEST.search(question) or _BY_SIZE.search(question))
     audit = _audited_execution(connection, year) if not payer and not asks_ranking else None
     if year not in newest:
@@ -274,6 +278,11 @@ def _execution_answer(connection: sqlite3.Connection, question: str, *, fiscal_y
         sources = [*audit.source_lines, *sources]
         caveats.extend(audit.caveats)
     sources += [_execution_source(item) for item in listed]
+    chart = None
+    if not audit and _BY_SIZE.search(question):
+        chart = _size_chart(by_size, largest, year, last, len(current))
+    elif not audit and asks_ranking and not size_only:
+        chart = _share_chart(listed[:_LISTED], highest, year, last, len(ranked))
 
     lines = [f"{period}: батлагдсан төсөв {_format_million(approved)}, гүйцэтгэл {_format_million(executed)} "
              f"({share:.1f}%), зөрүү {_format_million(approved - executed)}.",
@@ -308,7 +317,36 @@ def _execution_answer(connection: sqlite3.Connection, question: str, *, fiscal_y
     if absent:
         caveats.append(f"{len(absent)} байгууллагын {year} оны маягт 1590 санд алга: " + ", ".join(absent[:5])
                        + (" …" if len(absent) > 5 else "") + ".")
-    return SqlResult("\n".join(lines), tuple(sources), tuple(caveats), summary="\n".join(short))
+    return SqlResult("\n".join(lines), tuple(sources), tuple(caveats), summary="\n".join(short), chart=chart)
+
+
+def _cutoff_text(year: int, last: str) -> str:
+    return f"{year} оны жилийн эцсийн тайлан ({last})" if last.endswith("-12") else f"{year} оны 1–{int(last[5:])} сарын тайлан ({last})"
+
+
+def _size_chart(items: list[OrgExecution], largest: bool, year: int, last: str, population: int):
+    """The listed organizations' approved budgets, largest first, as bars: the very items of the text's list."""
+    rows = [ChartRow(item.name, (item.approved,), (_percent_of(item), item.report_month), item.source_url)
+            for item in items]
+    return make_chart(
+        "bars", f"Хамгийн {'их' if largest else 'бага'} батлагдсан төсөвтэй {len(rows)} байгууллага · {year}",
+        "Байгууллага", ["Батлагдсан төсөв"], rows, columns=("Гүйцэтгэл", "Тайлан"),
+        subtitle=f"Шилэн дансны маягт 1590 · {_cutoff_text(year, last)} · яамны багцын {population} байгууллагаас",
+        notes=("Тухайн оны хамгийн сүүлийн тайлан нь ижил сарынх байгууллагуудыг л эрэмбэлсэн.",),
+        source="Шилэн данс, маягт 1590")
+
+
+def _share_chart(items: list[OrgExecution], highest: bool, year: int, last: str, population: int):
+    """The listed organizations' execution % (percent of the yearly approved budget), as bars."""
+    rows = [ChartRow(item.name, (item.share,), (_readable(item.approved), _readable(item.executed), item.report_month),
+                     item.source_url) for item in items]
+    return make_chart(
+        "bars", f"Гүйцэтгэл хамгийн {'их' if highest else 'бага'} хувьтай {len(rows)} байгууллага · {year}",
+        "Байгууллага", ["Гүйцэтгэлийн хувь"], rows, unit=PERCENT, columns=("Батлагдсан", "Зарцуулсан", "Тайлан"),
+        subtitle=f"Шилэн дансны маягт 1590 · {_cutoff_text(year, last)} · зарцуулсан ÷ жилийн батлагдсан төсөв",
+        notes=("Гүйцэтгэлийг 0 гэж тайлагнасан тайланг эрэмбэд оруулаагүй.",
+               "Зарцуулагдаагүй мөнгө нь хэмнэлт ч, хийгдээгүй ажил ч байж болно."),
+        source="Шилэн данс, маягт 1590")
 
 
 def _org_execution(payer: tuple[int, str], every: list[OrgExecution], ranked: list[OrgExecution], year: int,
@@ -344,6 +382,72 @@ def _org_execution(payer: tuple[int, str], every: list[OrgExecution], ranked: li
     text = (f"{period} {item.name}: батлагдсан төсөв {_format_million(item.approved)}, гүйцэтгэл "
             f"{_format_million(item.executed)} ({_percent_of(item)}), тайлан {item.report_month}.")
     return SqlResult(text, (_execution_source(item), EXECUTION_SOURCE), tuple(caveats), summary="\n".join(short))
+
+
+def _usable(item: OrgExecution) -> bool:
+    return bool(item.used_accounts) and not item.skipped_accounts and item.approved >= 0 and item.executed >= 0
+
+
+def _org_execution_years(connection: sqlite3.Connection, payer: tuple[int, str], years: list[int]) -> SqlResult:
+    """One organization's approved budget and execution over several years (owner's task 18). Only reports that
+    cover the same months are put on one chart (the full-year ones, else the most common cut-off month): a
+    report to November is not a year. Years without a usable report, and partial ones, are named, never zero."""
+    reports = {}
+    for year in years:
+        found = execution_by_org(connection, year, org_id=payer[0])
+        if found:
+            reports[year] = found[0]
+    name = next(iter(reports.values())).name if reports else payer[1]
+    held = [y for y in years if y in reports]
+    missing = [y for y in years if y not in reports]
+    if not held:
+        return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга: {name}, {', '.join(map(str, years))} оны "
+                         "төсвийн гүйцэтгэлийн тайлан (маягт 1590).", (EXECUTION_SOURCE,))
+    usable = [y for y in held if _usable(reports[y])]
+    by_month: dict[str, list[int]] = {}
+    for y in usable:
+        by_month.setdefault(reports[y].report_month[5:], []).append(y)
+    cutoff = "12" if len(by_month.get("12", ())) > 1 else max(by_month, key=lambda m: (len(by_month[m]), m), default="")
+    same = by_month.get(cutoff, [])
+    apart = [y for y in held if y not in same]
+    lines, short, previous = [], [f"{name} · батлагдсан төсөв ба зарцуулалт (Шилэн данс, маягт 1590):"], None
+    for year in same:
+        item = reports[year]
+        change = ""
+        if previous and previous.approved > 0:
+            change = f", батлагдсан төсөв өмнөх оноос {Decimal(item.approved - previous.approved) * 100 / previous.approved:+.1f}%"
+        short.append(f"- {year}: батлагдсан **{_readable(item.approved)}**, зарцуулсан **{_readable(item.executed)}** "
+                     f"({_percent_of(item)}){change}")
+        lines.append(f"{year} ({item.report_month} тайлан): батлагдсан {_format_million(item.approved)}, зарцуулсан "
+                     f"{_format_million(item.executed)} ({_percent_of(item)}){change}.")
+        previous = item
+    caveats = ["Шилэн дансны маягт 1590-ийн «НИЙТ ЗАРЛАГА» мөрөөр тооцов. Цалин орсон, зээл ороогүй. Жил бүрийн "
+               "тайлангийн сүүлийн сарыг дээр бичив."]
+    for year in apart:
+        item = reports[year]
+        why = (f"{item.report_month} хүртэлх тайлан тул бусад жилтэй харьцуулаагүй" if _usable(item)
+               else "тайлангийн дансны мөрүүд нийлбэртэйгээ таарахгүй тул тооцоолоогүй")
+        zero = " Гүйцэтгэлийг 0 гэж тайлагнасан." if item.approved > 0 and item.executed == 0 else ""
+        short.append(f"- {year}: {why}. Батлагдсан {_readable(item.approved)}, зарцуулсан {_readable(item.executed)}.{zero}"
+                     if _usable(item) else f"- {year}: {why}.")
+        caveats.append(f"{year} он: {why}.")
+    if missing:
+        short.append(f"- {', '.join(map(str, missing))}: энэ талаарх мэдээлэл одоогийн санд алга.")
+    if any(reports[y].executed == 0 for y in same):
+        caveats.append("Гүйцэтгэлийг 0 гэж тайлагнасан жил байна, тайлангийн алдаа байж болно.")
+    sources = tuple(_execution_source(reports[y]) for y in held) + (EXECUTION_SOURCE,)
+    rows = [ChartRow(str(y), (reports[y].approved, reports[y].executed),
+                     (f"{reports[y].report_month}", _percent_of(reports[y])), reports[y].source_url) for y in same]
+    notes = [f"{y} онд {reports[y].report_month} хүртэлх тайлан тул энэ графикт оруулаагүй." for y in apart if _usable(reports[y])]
+    notes += [f"{y} онд ашиглах боломжтой тайлан алга." for y in apart if not _usable(reports[y])]
+    notes += [f"{y} оны тайлан санд алга." for y in missing]
+    chart = make_chart(
+        "columns", f"{name} · батлагдсан төсөв ба зарцуулалт", "Он", ["Батлагдсан төсөв", "Зарцуулсан"], rows,
+        columns=("Тайлан", "Гүйцэтгэл"),
+        subtitle=f"Шилэн дансны маягт 1590 · {'жилийн эцсийн (12-р сар) тайлан' if cutoff == '12' else f'{int(cutoff)}-р сар хүртэлх тайлан'}",
+        notes=tuple(notes), source="Шилэн данс, маягт 1590") if same else None
+    return SqlResult("\n".join([short[0], *lines]) if lines else short[0], sources, tuple(caveats),
+                     summary="\n".join(short), chart=chart)
 
 
 def execution_cutoff(connection: sqlite3.Connection, plan: ExecutionCutoffPlan) -> SqlResult:

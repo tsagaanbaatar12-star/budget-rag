@@ -8,6 +8,7 @@ from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
+from .charts import ChartRow, make_chart
 from .config import DATA_ROOT
 from .verification import RowClaim
 from .sql_common import SqlResult, _YEAR, _as_list, _format_million, _format_mnt, _percent, _readable
@@ -160,9 +161,11 @@ def _budget_by_year(connection: sqlite3.Connection, item: str, label: str,
     if not laws:
         return None
     lines, short, sources, previous, claims = [], [], [], None, []
+    figures, before_ministry = [], []  # the chart's rows: (year, status, as_of, url, amount, other, share)
     for year in sorted(PREDECESSORS):  # before the ministry existed: its predecessors, not added together
         status, rows, _ = _predecessors(connection, year, item)
         if rows and (not years or year in years) and year < min(laws):
+            before_ministry.append(year)
             short.append(f"- {year}: яам одоогийн бүтцээрээ байгаагүй. Соёл, спортын төсөв тусдаа байсан (нэмээгүй):")
             short += [f"  - {row['governor']}: {_readable(row['amount_100th_mnt'])}" for row in rows]
             lines.append(_as_list(f"{_predecessor_note(year)} Тус тусын төсөв ({status}):", [
@@ -189,6 +192,7 @@ def _budget_by_year(connection: sqlite3.Connection, item: str, label: str,
                 amount_change = (f"{previous_year} оноос **{difference:,.4f} тэрбум ₮**-өөр "
                                  f"{'өссөн' if delta > 0 else 'буурсан'}.") if delta else f"{previous_year} оноос өөрчлөгдөөгүй."
         share = f" — улсын төсвийн зарлагын {_percent(amount, main['state'])}" if item == "" else ""
+        figures.append((year, status, main, amount, other if beside else None, _percent(amount, main["state"]) if item == "" else ""))
         short.append(f"- {year}: **{_readable(amount)}** ({status}, {main['as_of']}{beside}){change}")
         lines.append(f"{year} оны {label}: {_format_million(amount)} ({status}, {main['as_of']}){share}"
                      + (f". Анх баталсан хууль: {_format_million(other['items'][item])}" if beside else "") + ".")
@@ -215,7 +219,38 @@ def _budget_by_year(connection: sqlite3.Connection, item: str, label: str,
                        "тул хүчин төгөлдөр (тодотгосон) хуулийн дүнг харууллаа.")
     heading = f"Яамны {label} оноор, төсвийн тухай хуулиар:"
     return SqlResult("\n".join([heading, *lines]), tuple(sources), tuple(caveats),
-                     summary="\n".join([heading, *short]), claims=tuple(claims))
+                     summary="\n".join([heading, *short]), claims=tuple(claims),
+                     chart=_law_chart(item, label, figures, without_original, before_ministry))
+
+
+def _law_chart(item: str, label: str, figures: list, without_original: list[str], before_ministry: list[int]):
+    """The ministry's budget by year as a chart: the law in force and, where the page has it, the first-enacted
+    law beside it (rule 5: two versions are two series, never one number). A missing version stays empty."""
+    from .budget_law import AMENDED, ORIGINAL
+
+    series = [name for name in (ORIGINAL, AMENDED)
+              if any(row[1] == name or (name == ORIGINAL and row[4]) for row in figures)]
+    rows = []
+    for year, status, main, amount, other, share in figures:
+        by_status = {status: amount}
+        if other:
+            by_status[ORIGINAL] = other["items"][item]
+        dates = " · ".join(f"{name.capitalize()}: {(other if name == ORIGINAL and other and status != ORIGINAL else main)['as_of']}"
+                           for name in series if name in by_status)
+        cells = (dates, share) if item == "" else (dates,)
+        rows.append(ChartRow(str(year), tuple(by_status.get(name) for name in series), cells, main["url"] or ""))
+    notes = ["Хуулийн дүн нь сайдын багц (яам болон харьяа байгууллагууд). Нэрлэсэн үнээр, инфляцыг тооцоогүй."]
+    if without_original:
+        notes.append(f"{', '.join(without_original)} оны анх баталсан хуулийн текст нийтлэгдээгүй тул тэр жилүүдэд "
+                     "зөвхөн хүчин төгөлдөр хуулийн дүн харагдана. Байхгүй дүнг тэгээр нөхөөгүй.")
+    if before_ministry:
+        notes.append(f"{', '.join(map(str, before_ministry))} онд яам одоогийн бүтцээрээ байгаагүй (соёл, спорт тусдаа "
+                     "захирагчтай байсан) тул харьцуулалтад оруулаагүй.")
+    return make_chart(
+        "columns", f"Яамны {label} оноор", "Он", [name.capitalize() for name in series], rows,
+        columns=("Хуулийн огноо", "Улсын зарлагад эзлэх хувь") if item == "" else ("Хуулийн огноо",),
+        subtitle="Төсвийн тухай хууль, 6.1-р зүйл · сайдын багц", notes=tuple(notes),
+        source="Монгол Улсын төсвийн тухай хууль (legalinfo.mn)")
 
 
 def _budget_from_law(connection: sqlite3.Connection, year: int, status: str, item: str, label: str) -> SqlResult | None:

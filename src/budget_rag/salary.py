@@ -14,6 +14,7 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
+from .charts import ChartRow, make_chart
 from .recipients import find_mention, loose_key
 from .routing import _NATIONAL, is_individual_salary_question, mentions_ministry
 from .shilendans import MINISTRY_ID
@@ -302,8 +303,22 @@ def salary_ranking(connection: sqlite3.Connection, year: int, organization_type:
     if organization_type != "байгууллага":
         short.append("Байгууллагыг Шилэн дансанд бүртгэсэн нэрээр нь бүлэглэв.")
     exact = [f"{item.name} — {_format_million(item.executed)}" for item in listed]
+    chart = _ranking_chart(listed, f"Цалингийн зардал хамгийн {direction} {len(listed)} {group_label} · {year}",
+                           year, last, len(peers))
     return SqlResult("\n".join(exact), tuple(_execution_source(item) for item in listed),
-                     tuple(_caveats(group)), summary="\n".join(short))
+                     tuple(_caveats(group)), summary="\n".join(short), chart=chart)
+
+
+def _ranking_chart(listed: list[OrgSalary], title: str, year: int, last: str, population: int):
+    """The listed organizations' salary spending as bars, in the text's order."""
+    rows = [ChartRow(item.name, (item.executed,), (_readable(item.approved), item.report_month), item.source_url)
+            for item in listed]
+    return make_chart(
+        "bars", title, "Байгууллага", ["Цалинд зарцуулсан"], rows, columns=("Цалингийн батлагдсан төсөв", "Тайлан"),
+        subtitle=f"Шилэн дансны маягт 1590 · {_period(year, last)} · ижил тайлант сарын {population} байгууллагаас",
+        notes=("Байгууллагын нийт дүн. Ажилтны тоо, нэг хүний цалин санд байхгүй.",
+               "Ажил олгогчийн төлдөг нийгмийн даатгалын шимтгэл ороогүй."),
+        source="Шилэн данс, маягт 1590")
 
 
 def _all_organizations(years: dict[int, list[OrgSalary]], year: int | None, question: str,
@@ -344,7 +359,9 @@ def _all_organizations(years: dict[int, list[OrgSalary]], year: int | None, ques
               + ("" if item.report_month == last else f", ℹ хамгийн сүүлийн тайлан нь {item.report_month}")
               for i, item in enumerate(items, 1)]
     sources = [EXECUTION_SOURCE] + [_execution_source(item) for item in listed]
-    return SqlResult("\n".join(lines), tuple(sources), tuple(_caveats(every)), summary="\n".join(short))
+    chart = _ranking_chart(listed, f"Цалингийн зардал хамгийн {'бага' if lowest else 'их'} {len(listed)} байгууллага · {year}",
+                           year, last, len([i for i in items if i.report_month == last]))
+    return SqlResult("\n".join(lines), tuple(sources), tuple(_caveats(every)), summary="\n".join(short), chart=chart)
 
 
 def _caveats(items: list[OrgSalary]) -> list[str]:

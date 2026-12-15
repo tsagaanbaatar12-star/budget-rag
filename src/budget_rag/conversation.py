@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from .answer import Answer, _sql_layers, _with_kind, answer_layers
 from .budget_law import AMENDED, ORIGINAL
+from .charts import view_request
 from .config import Settings
 from .multipart import _FULL_SUBJECT, grouped_parts
 from .planner import (
@@ -385,7 +386,17 @@ def _follow_up(connection: sqlite3.Connection, context: ConversationContext, ask
 
 def answer_turn(connection: sqlite3.Connection, settings: Settings, question: str,
                 context: ConversationContext | None = None) -> tuple[Answer, Route, ConversationContext | None]:
-    """Answer a chat turn and return temporary typed context, without retaining user text."""
+    """Answer a chat turn and return temporary typed context, without retaining user text.
+
+    «… графикаар харуул» / «… хүснэгтээр харуул» is not part of the question: it is cut off before the question
+    is read and only says which view of the answer's own figures is opened (`Answer.view`, charts.py)."""
+    asked, view = view_request(question)
+    answer, route, after = _answer_turn(connection, settings, asked or question, context)
+    return (replace(answer, view=view) if view and answer.charts else answer), route, after
+
+
+def _answer_turn(connection: sqlite3.Connection, settings: Settings, question: str,
+                 context: ConversationContext | None = None) -> tuple[Answer, Route, ConversationContext | None]:
     normal = question
     if is_latin(question):
         converted = to_cyrillic(question, index_vocabulary(connection))
