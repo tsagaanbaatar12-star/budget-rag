@@ -18,13 +18,14 @@ from .interpretation import asks_figure, interpret, keeps_subject, unclear_reaso
 from .recipients import loose_key
 from .retrieval import (WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, names_governor,
                         only_other_governors, other_governors, rank)
-from .multipart import grouped_parts, resolve_part
+from .multipart import Part, grouped_parts, resolve_part
 from .planner import execution_candidate, plan_question, plan_route
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql, execute_plan
 from .sql_budget import version_difference
-from .sql_common import organizations_asked
-from .transliteration import index_vocabulary, is_latin, understand
+from .sql_common import PaymentRanking, organizations_asked
+from .sql_transactions import payment_rank_dimension
+from .transliteration import index_vocabulary, needs_conversion, understand
 from .verification import RowClaim
 
 LOGGER = logging.getLogger(__name__)
@@ -106,6 +107,7 @@ class Answer:
     # of a message with several requests, each with its own sources and charts.
     claims: tuple[RowClaim, ...] = ()
     parts: tuple[Answer, ...] = ()
+    payment_ranking: PaymentRanking | None = None
 
     @property
     def text(self) -> str:
@@ -150,7 +152,7 @@ def _sql_layers(result: SqlResult, connection: sqlite3.Connection | None = None)
     # a chart only beside a real figure: never under an answer that says the information is missing
     chart = result.chart if result.chart and NO_INFO not in (result.summary or result.text)[:120] else None
     return Answer(result.summary or result.text, "\n\n".join(details), sources, charts=(chart,) if chart else (),
-                  claims=result.claims)
+                  claims=result.claims, payment_ranking=result.payment_ranking)
 
 
 def _join(*answers: Answer) -> Answer:
@@ -287,9 +289,10 @@ def answer_layers(
     return _with_kind(connection, layers, route, answered, reading), route
 
 
-def _answer_parts(connection: sqlite3.Connection, settings: Settings, parts: list[str],
+def _answer_parts(connection: sqlite3.Connection, settings: Settings, parts: list[str | tuple[Answer, Route]],
                   verbose: bool) -> tuple[Answer, Route]:
-    """Answer each request from its own data and keep its sources beside the matching detail."""
+    """Answer each request from its own data and keep its sources beside the matching detail. A part that the
+    conversation has already answered comes as (answer, route)."""
     sections: list[Answer] = []
     short: list[str] = []
     details: list[str] = []
@@ -298,14 +301,18 @@ def _answer_parts(connection: sqlite3.Connection, settings: Settings, parts: lis
     previous = ""
     lead = ""
     answered_queries: set[str] = set()
+    partial = False
     for text in parts:
-        part = resolve_part(connection, text, previous)
+        ready = text if isinstance(text, tuple) else None
+        part = Part() if ready else resolve_part(connection, text, previous)
         if part.plan is None and part.query and part.query != text:
             if part.query in answered_queries:
                 continue
             answered_queries.add(part.query)
         number = len(sections) + 1
-        if part.plan:
+        if ready:
+            layers, route = ready
+        elif part.plan:
             layers, route = _sql_layers(execute_plan(connection, part.plan), connection), plan_route(part.plan)
         elif part.query:
             layers, route, _, _ = _read_and_answer(connection, settings, part.query, verbose)
@@ -329,7 +336,9 @@ def _answer_parts(connection: sqlite3.Connection, settings: Settings, parts: lis
         excerpts_only = body.startswith(marker)
         if excerpts_only:
             body = "Холбогдох баримтын хэсгийг «Дэлгэрэнгүй»-д харуулав."
-        completed += bool(body.strip()) and "одоогийн санд алга" not in body and not excerpts_only
+        partial = partial or layers.partially_answered
+        completed += layers.partially_answered or (bool(body.strip()) and "одоогийн санд алга" not in body
+                                                   and not excerpts_only and not (ready and route.kind == "unsupported_sql"))
         short.append("\n\n".join(filter(None, (title, layers.note, body))))
         extra = scoped_citations(layers.details)
         if excerpts_only:
@@ -351,7 +360,7 @@ def _answer_parts(connection: sqlite3.Connection, settings: Settings, parts: lis
                     written_by=next((x.written_by for x in sections if x.written_by), ""),
                     evidence=tuple(dict.fromkeys(chunk for x in sections for chunk in x.evidence)),
                     reread_by=next((x.reread_by for x in sections if x.reread_by), ""),
-                    partially_answered=0 < completed < len(sections),
+                    partially_answered=0 < completed < len(sections) or partial,
                     charts=tuple(chart for of_part in charts for chart in of_part),
                     parts=tuple(Answer(text, sources=section.sources, charts=of_part)
                                 for text, section, of_part in zip(short, sections, charts)))
@@ -379,10 +388,14 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     # A question typed in Latin letters is converted to Cyrillic first; the user sees how it was read.
     original = question
     vocabulary = index_vocabulary(connection)
-    understood = understand(question, settings, vocabulary) if is_latin(question) else None
+    understood = understand(question, settings, vocabulary) if needs_conversion(question, vocabulary) else None
     if understood:
         question = understood.question
     route = route_question(question)
+    if route.dataset == "transactions" and payment_rank_dimension(question):
+        layers = _sql_layers(answer_sql(connection, "transactions", question), connection)
+        partial = bool(layers.payment_ranking and NO_INFO in layers.short)
+        return replace(layers, note=understood.note if understood else "", partially_answered=partial), route, question, None
     if route.dataset not in {"impact", "coverage"} and statistics_limits(question):
         route = Route("sql", "coverage", reason="Статистикийн давтамж, хамрах хүрээг шалгав.")
         return _sql_layers(answer_sql(connection, "coverage", question), connection), route, question, None

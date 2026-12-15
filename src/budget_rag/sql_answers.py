@@ -20,7 +20,7 @@ from .sql_reporting import reporting_gaps_answer
 from .sql_budget import (
     MINISTER, PREDECESSORS, _MANY_YEARS, years_compared, _budget_answer, _governor_answer, _investment_answer, ministry_law_by_year,
 )
-from .sql_common import SqlResult, _YEAR, _match_parties, _readable, join_organizations, organizations_asked
+from .sql_common import PaymentScope, SqlResult, _YEAR, _match_parties, _readable, join_organizations, organizations_asked
 from .coverage_requests import coverage_answer
 from .recipients import loose_key
 from .shilendans import MINISTRY_ID
@@ -102,6 +102,10 @@ def execute_plan(connection: sqlite3.Connection, plan: QueryPlan) -> SqlResult:
         case Clarification(_, message, sources):
             return SqlResult(message, sources)
     raise TypeError(type(plan).__name__)
+
+
+def payment_breakdown(connection: sqlite3.Connection, scope: PaymentScope, recipient: str) -> SqlResult:
+    return _transaction_answer(connection, "", breakdown=(scope, recipient))
 
 
 def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> SqlResult:

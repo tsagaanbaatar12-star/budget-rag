@@ -46,7 +46,13 @@ follow-ups such as «2025 оных нь?», «урсгал зардал нь?» 
 follow-up is calculated again. A message is a follow-up only when all of its words are understood; a value it
 names replaces the old one; any other question inherits nothing and replaces or clears the context. When two
 organizations or two compared years are in the context, or a name or measure is not clear, the answer asks.
-Payments, salary and spending-kind questions start no context. Clearing the chat clears it. No question or
+Payment rankings keep the typed form 1116 filters for a recipient’s transaction breakdown. Each row shows
+its published description and source. A total paid to one named recipient keeps the same filters. Other
+payment, salary and spending-kind questions start no context. "What work was done" is answered only from a
+document linked to that payment (`payment_evidence.py`). The same recipient, title or amount is not a link.
+To add a document, read it and add a record with its URL, issuer, date, page, status and identifiers to
+`payment_documents.json`.
+Clearing the chat clears it. No question or
 answer text is kept in the context, nothing new is stored, and follow-ups are not sent to an external model.
 The development benchmark uses the same turn function for its follow-up cases.
 
@@ -154,6 +160,8 @@ src/budget_rag/
   retrieval.py    dense + lexical hybrid search over evidence_chunks
   generation.py   optional Gemini/OpenAI phrasing of RAG evidence; ministry-first, evidence-only prompt
   answer.py       glue: route → SQL and/or RAG → layered answer (short, sources, details, evidence)
+  payment_requests.py  which recipient's payments a chat message asks for (pasted name, «энэ төлбөр», «задаргаа нь?»)
+  payment_evidence.py  documents linked to one payment → what work was done; reviewed records in payment_documents.json
   evaluation.py   the 20-question evaluation (eval/questions.csv → eval/results/)
   overview.py     fixed figures for the web app's Overview tab (tables + notes + sources)
   review.py       the web app's «Нягтлах» tab: reporting gaps, doubtful amounts, unusual payments, ceilings

@@ -40,7 +40,10 @@ QUESTION_WORDS = (
     "хуваарилж хуваарилдаг хуваарилсан салбар салбарт салбарууд "
     # talking to the assistant (2026-12-10: "chinii" was read as "цайны", the nearest index word)
     "чи та би бид чиний таны танай миний манайх чамд танд надад санд сан сангаас мэдээлэл мэдээллийг өгөгдөл "
-    "жил жилийн жилүүд жилүүдийн он онууд онуудын асуулт хариулт тайлбар тайлбарла нийтэд байна байдаг"
+    "жил жилийн жилүүд жилүүдийн он онууд онуудын асуулт хариулт тайлбар тайлбарла нийтэд байна байдаг "
+    "задаргаа задаргааг ерөнхий гүйлгээ гүйлгээг нэгбүрчлэн төсвүүдийг хэлээч өгөөч "
+    "болон тухай энэ тэр нь хийсэн ажил ажлыг ажлын гүйцэтгэл дэлгэрэнгүй харуул харуулаач задлаад "
+    "төлбөр төлбөрийн төлбөрөөр мөнгө мөнгийг мөнгөөр"
 ).split()
 # Chat shorthand, whole words only ("bga" is "байгаа", not "бага")
 CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна", "bna": "байна",
@@ -49,7 +52,10 @@ CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна",
               "huwiarlaj": "хуваарилж", "huviarlaj": "хуваарилж", "huwiarladag": "хуваарилдаг",
               "huviarladag": "хуваарилдаг", "huwiarlasan": "хуваарилсан", "huviarlasan": "хуваарилсан",
               # how a follow-up in the chat starts ("tegvel" was read as "тээвэр")
-              "tegvel": "тэгвэл", "tegwel": "тэгвэл", "tegeed": "тэгээд"}
+              "tegvel": "тэгвэл", "tegwel": "тэгвэл", "tegeed": "тэгээд", "yronhii": "ерөнхий",
+              # "uur" was read as "үр", "ug" as "уг"
+              "uur": "өөр", "ugnuu": "өгнө үү", "uguuch": "өгөөч", "ugooch": "өгөөч", "ogooch": "өгөөч",
+              "zadlaj": "задалж"}
 KNOWN_PREFIX = 5  # Vocabulary.knows: "метроны" is unknown, "төсвийн" known
 MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
 
@@ -95,6 +101,22 @@ def is_latin(question: str) -> bool:
     return latin > 0 and latin > sum(len(word) for word in _CYRILLIC_WORD.findall(question))
 
 
+def _mixed_words(question: str) -> list[str]:
+    """Latin words of a mostly Cyrillic question that may be Mongolian; abbreviations (UNDP, COP17) are names."""
+    return [word for word in _LATIN_WORD.findall(question) if len(word) > 1 and not word.isupper()]
+
+
+def needs_conversion(question: str, vocabulary: Vocabulary) -> bool:
+    """Mostly Latin, or a Cyrillic name followed by a request in Latin letters ("… ХОЛБОО zadargaa ni?"). In a
+    Cyrillic question at least half of the Latin words must be ordinary question words: a company's Latin name
+    alone changes nothing."""
+    if is_latin(question):
+        return True
+    words = _mixed_words(question)
+    request = [word for word in words if word.casefold() in CHAT_SHORT or latin_key(word) in _REQUEST_KEYS]
+    return bool(request) and 2 * len(request) >= len(words)
+
+
 class Vocabulary:
     """Cyrillic words with their frequency, looked up by latin_key."""
 
@@ -115,6 +137,9 @@ class Vocabulary:
     def knows(self, word: str) -> bool:
         """Some index word starts with the same letters (inflections differ after the first 5)."""
         return word.casefold()[:KNOWN_PREFIX] in self._prefixes
+
+    def has(self, latin_word: str) -> bool:
+        return latin_key(latin_word) in self._best
 
     def find(self, latin_word: str) -> str | None:
         key = latin_key(latin_word)
@@ -224,13 +249,26 @@ def _same_case(word: str, cyrillic: str) -> str:
     return cyrillic[:1].upper() + cyrillic[1:] if word[:1].isupper() else cyrillic
 
 
-def to_cyrillic(question: str, vocabulary: Vocabulary) -> Conversion:
+_REQUEST_KEYS = frozenset(latin_key(_romanize(word)) for word in QUESTION_WORDS)
+
+
+def to_cyrillic(question: str, vocabulary: Vocabulary, keep: tuple[str, ...] = ()) -> Conversion:
+    """`keep`: names written in Latin letters that stay as they are. In a mostly Cyrillic question abbreviations
+    stay too, and so does a capitalized word no document uses exactly ("Brainstorm")."""
     unknown: list[str] = []
     words = 0
+    mixed = not is_latin(question)
+    kept = [match.span() for name in keep if name.split() for match in re.finditer(
+        r"(?<!\w)" + r"\W+".join(map(re.escape, re.findall(r"\w+", name))) + r"(?!\w)", question, re.I)]
 
     def convert(match: re.Match[str]) -> str:
         nonlocal words
         word = match.group(0)
+        if any(start <= match.start() < end for start, end in kept):
+            return word
+        if mixed and (len(word) == 1 or word.isupper()
+                      or word[0].isupper() and word.casefold() not in CHAT_SHORT and not vocabulary.has(word)):
+            return word
         words += 1
         found = CHAT_SHORT.get(word.casefold()) or vocabulary.find(word)
         if found is None:
@@ -256,7 +294,7 @@ class Understood:
 
 
 def understand(question: str, settings: Settings, vocabulary: Vocabulary) -> Understood:
-    if not is_latin(question):
+    if not needs_conversion(question, vocabulary):
         return Understood(question, "")
     conversion = to_cyrillic(question, vocabulary)
     if not conversion.confident and settings.llm_provider == "gemini":

@@ -309,6 +309,17 @@ def test_chat_does_not_load_hidden_tabs_or_repeat_a_question(app, monkeypatch, t
     assert daily(tmp_path / "usage.sqlite3")[0]["Асуулт"] == 2
 
 
+def test_breakdown_button_uses_its_ranking_even_after_another_question(app):
+    app.chat_input[0].set_value("Яамнаас 2026 онд хэнд хамгийн их мөнгө төлсөн бэ?").run()
+    app.chat_input[0].set_value(BUDGET).run()
+    app.selectbox(key="payment-recipient-1").set_value("Нийлүүлэгч ХХК").run()
+    app.button(key="payment-breakdown-1").click().run()
+    assert not app.exception
+    last = app.session_state["messages"][-1]["text"]
+    assert "2026 оны" in last and "1 гүйлгээ" in last and "6,000,000.00 төгрөг" in last
+    assert "CSV мөр" in last and "https://shilendans.gov.mn/test?rm=01" in last
+
+
 def test_filters_and_reporting_page_survive_switching_tabs(app):
     switch_tab(app, "Тойм")
     app.selectbox(key="overview_year").set_value(2024).run()

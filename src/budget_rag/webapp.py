@@ -26,7 +26,7 @@ from .conversation import ConversationContext, answer_turn
 from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
 from .completeness import DISCLAIMER
 from .db import connect_readonly
-from .sql_common import _readable
+from .sql_common import PaymentRanking, _readable
 from .transliteration import is_latin
 from .verification import RowClaim
 
@@ -129,7 +129,7 @@ def ask(settings: Settings, question: str, *, context: ConversationContext | Non
     return {"role": "assistant", "text": answer.short, "note": answer.note, "sources": answer.sources,
             "details": answer.details, "route": _how(route.kind, answer.written_by),
             "charts": answer.charts, "view": answer.view, "claims": answer.claims, "parts": answer.parts,
-            "partial": answer.partially_answered,
+            "partial": answer.partially_answered, "payment_ranking": answer.payment_ranking,
             "_like_kind": (route.kind, answer.topic), "_conversation": next_context}
 
 
@@ -245,6 +245,13 @@ def _show_message(message: dict[str, object], index: int | None = None) -> None:
             for column, (label, value) in zip(st.columns(len(figures)) if figures else (), figures):
                 column.metric(label, value)
             _show_answer(str(message["text"]), message.get("charts"), message.get("sources"), f"chat-{index}", view)
+        ranking = message.get("payment_ranking")
+        if ranking and any(ranking.recipients):
+            with st.expander("Гүйлгээний задаргаа"):
+                recipient = st.selectbox("Хүлээн авагч", tuple(filter(None, ranking.recipients)),
+                                         index=None, key=f"payment-recipient-{index}")
+                st.button("Гүйлгээг харах", key=f"payment-breakdown-{index}", disabled=not recipient,
+                          on_click=_ask_payment_breakdown, args=(ranking, recipient))
         if message.get("details"):
             with st.expander("Дэлгэрэнгүй"):
                 st.markdown(to_markdown(str(message["details"])))
@@ -345,11 +352,18 @@ def _ask_example(question: str) -> None:
     st.session_state["pending"] = question
 
 
+def _ask_payment_breakdown(ranking: PaymentRanking, recipient: str) -> None:
+    year = ranking.scope.year
+    context = ConversationContext((year,) if year else (), payment_ranking=ranking, payment_recipient=recipient)
+    st.session_state["pending_payment"] = (f"«{recipient}» хүлээн авагчийн гүйлгээний задаргааг харуул.", context)
+
+
 def clear_chat() -> None:
     """A new conversation: the messages, the typed context of follow-ups and a question still waiting."""
     st.session_state["messages"] = []
     st.session_state.pop("conversation", None)
     st.session_state.pop("pending", None)
+    st.session_state.pop("pending_payment", None)
 
 
 def _show_start() -> None:
@@ -377,7 +391,12 @@ def chat_tab(settings: Settings) -> None:
         for index, message in enumerate(messages):
             _show_message(message, index)
     typed = st.chat_input("Асуултаа бичээрэй", key="question", max_chars=MAX_QUESTION)
-    question = typed or st.session_state.pop("pending", None)
+    pending_payment = st.session_state.pop("pending_payment", None)
+    context = st.session_state.get("conversation")
+    if pending_payment and not typed:
+        question, context = pending_payment
+    else:
+        question = typed or st.session_state.pop("pending", None)
     below = st.empty()  # left empty while an answer is prepared, so the examples disappear at once
     if not question:
         with below.container():
@@ -394,7 +413,7 @@ def chat_tab(settings: Settings) -> None:
         asked, view = view_request(question)
         with st.chat_message("assistant", avatar=AVATARS["assistant"]), st.spinner("Хариу бэлдэж байна…"):
             try:
-                reply = reshow_last(messages, view) if view and not asked else ask(settings, question, context=st.session_state.get("conversation"))
+                reply = reshow_last(messages, view) if view and not asked else ask(settings, question, context=context)
                 if "_conversation" in reply:  # showing the last answer again leaves the context as it was
                     st.session_state["conversation"] = reply.pop("_conversation")
             except (RuntimeError, sqlite3.Error):  # missing or outdated index: the reason is for the server's log

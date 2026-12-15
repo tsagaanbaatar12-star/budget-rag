@@ -195,6 +195,20 @@ def test_two_organizations_are_asked_about_before_answering(index, first):
     assert route.dataset == "execution" and "60.0 сая" in answer.short and "org=2" in answer.sources[0]
 
 
+@pytest.mark.parametrize(("request_text", "dataset"), [
+    ("цалинд хэд зарцуулсан бэ?", "salary"),
+    ("төлбөрийг харьцуул", "transactions"),
+])
+def test_two_org_salary_and_payments_clear_context(index, request_text, dataset):
+    first = f"{MUSEUM}, {THEATER} хоёрын 2025 оны {request_text}"
+    _, route, state = chat(index, question(), first)
+    assert route.dataset == dataset and state is None
+    for fragment in (f"{THEATER}ынх нь?", "гүйцэтгэл нь?", "2024 оных нь?"):
+        answer, route, after = chat(index, fragment, state=state)
+        assert route.kind == "unsupported_sql" and after is None
+        assert "тодруулна уу" in answer.short and not answer.sources
+
+
 def test_two_compared_years_are_asked_about(index):
     answer, _, state = chat(index, f"{MUSEUM}н 2025 оны батлагдсан төсөв 2024 оноос хэд өссөн бэ?")
     assert len(answer.sources) == 2 and sorted(state.years) == [2024, 2025]

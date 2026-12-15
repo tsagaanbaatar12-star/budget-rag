@@ -10,11 +10,16 @@ import re
 import sqlite3
 from dataclasses import dataclass, replace
 
-from .answer import Answer, _sql_layers, _with_kind, answer_layers
+from .answer import Answer, _answer_parts, _sql_layers, _with_kind, answer_layers
 from .budget_law import AMENDED, ORIGINAL
 from .charts import view_request
 from .config import Settings
 from .multipart import _FULL_SUBJECT, grouped_parts
+from .payment_evidence import work_section
+from .payment_requests import (
+    AskBack, PaymentRequest, asks_for_payments, follow_up, latin_names, merged, standalone,
+    without_subject,
+)
 from .planner import (
     MISSING, BudgetPlan, ExecutionComparisonPlan, ExecutionComponentPlan, ExecutionPlan, ProjectPlan, _named_org,
     _named_orgs, _project_measures, plan_question, plan_route,
@@ -23,11 +28,11 @@ from .recipients import loose_key
 from .routing import Route, mentions_ministry, route_question
 from .salary import _OTHER_MINISTRY
 from .shilendans import MINISTRY_ID
-from .sql_answers import answer_sql, execute_plan
+from .sql_answers import answer_sql, execute_plan, payment_breakdown
 from .sql_budget import ministry_law_by_year
-from .sql_common import _YEAR
+from .sql_common import PaymentRanking, _YEAR
 from .sql_transactions import MONTH
-from .transliteration import index_vocabulary, is_latin, to_cyrillic
+from .transliteration import index_vocabulary, needs_conversion, to_cyrillic
 
 SavedPlan = BudgetPlan | ExecutionComponentPlan | ExecutionPlan | ProjectPlan
 Org = tuple[int, str]
@@ -99,10 +104,14 @@ class ConversationContext:
     version: str = AMENDED           # of the budget law
     previous_year: int | None = None
     project: ProjectPlan | None = None
+    payment_ranking: PaymentRanking | None = None
+    payment_recipient: str | None = None
 
     @property
     def plan(self) -> SavedPlan | None:
         """The calculation these values stand for, when exactly one does."""
+        if self.payment_ranking:
+            return None
         if self.project:
             return self.project
         if len(self.years) != 1 or len(self.orgs) > 1:
@@ -210,12 +219,12 @@ def _from_plan(plan: SavedPlan) -> ConversationContext:
 
 def _from_turn(connection: sqlite3.Connection, asked: _Asked | None, route: Route) -> ConversationContext | None:
     """Context after a question the planner did not resolve itself."""
-    if asked is None:
+    # Salary and payments must not become form 1590 amounts when the user picks one of two organizations.
+    if asked is None or route.dataset not in {"budget", "execution"}:
         return None
     if len(asked.orgs) > 1:  # remember both, so that the next "гүйцэтгэл нь?" asks which one
         return ConversationContext(asked.years, asked.orgs, asked.measure if asked.measure in _LABELS else "budget")
-    # Only a budget or execution answer: "зарцуулсан" answered from payments is another measure.
-    if asked.rest or asked.measure not in _LABELS or route.dataset not in {"budget", "execution"}:
+    if asked.rest or asked.measure not in _LABELS:
         return None
     years = asked.years
     if not years and not asked.orgs and asked.measure in _LAW_MEASURES:
@@ -384,6 +393,65 @@ def _follow_up(connection: sqlite3.Connection, context: ConversationContext, ask
     return replace(answer, year=years[0]), route, updated
 
 
+def _payment_note(request: PaymentRequest) -> str:
+    payer = request.scope.payer[1] if request.scope.payer else "яамны багц"
+    when = f"{request.scope.year} он" if request.scope.year else "бүх он"
+    when += f", {request.scope.month}-р сар" if request.scope.month else ""
+    return f"Өмнөх асуултын нөхцөлөөр · {request.recipient}, {when}, төлөгч нь {payer}."
+
+
+def _payment_answer(connection: sqlite3.Connection, request: PaymentRequest) -> tuple[Answer, Route]:
+    """Every payment with its published description, and what the linked documents say about the work."""
+    route = Route("sql", "transactions", "Хүлээн авагчийн гүйлгээг нэг бүрчлэн задална.")
+    result = payment_breakdown(connection, request.scope, request.recipient)
+    answer = replace(_sql_layers(result, connection), topic="payments_to", year=request.scope.year or 0,
+                     note=_payment_note(request) if request.carried else "")
+    if request.work and result.payment_claim and not answer.short.startswith(MISSING):
+        section = work_section(connection, result.payment_claim.csv_rows)
+        answer = replace(answer, short=f"{answer.short}\n\n{section.text}",
+                         sources=tuple(dict.fromkeys(answer.sources + section.sources)),
+                         partially_answered=not section.complete)
+    return answer, route
+
+
+def _payment_turn(connection: sqlite3.Connection, settings: Settings, question: str,
+                  context: ConversationContext | None):
+    """Answer a message that asks for a recipient's payments one by one, alone or beside other questions.
+
+    Each request of the message is read in order. What it leaves out about the recipient, payer and period comes
+    from the request before it, else from the last answer. None: no part of the message asks for payments."""
+    ranking = context.payment_ranking if context else None
+    recipient = context.payment_recipient if context else None
+    if not ranking and not asks_for_payments(question):
+        return None
+    sections: list[PaymentRequest | AskBack | str] = []
+    for part in grouped_parts(question) or [question]:
+        request = follow_up(connection, part, ranking, recipient) if ranking else None
+        request = request or standalone(connection, part) or (None if ranking else without_subject(part))
+        if isinstance(request, PaymentRequest):
+            ranking, recipient = request.ranking, request.recipient
+        elif request is None and (subject := standalone(connection, part, subject_only=True)):
+            ranking, recipient = subject.ranking, subject.recipient
+        sections.append(request or part)
+    if all(isinstance(section, str) for section in sections):
+        return None
+
+    after = ConversationContext((ranking.scope.year,) if ranking.scope.year else (), payment_ranking=ranking,
+                                payment_recipient=recipient) if ranking else None
+    requests = merged([section for section in sections if isinstance(section, PaymentRequest)])
+    parts: list[str | tuple[Answer, Route]] = []
+    for section in sections:
+        if isinstance(section, str):
+            parts.append(section)
+        elif isinstance(section, AskBack):
+            parts.append(_ask_back(section.message, None)[:2])
+        elif requests and (section.scope, section.recipient) == (requests[0].scope, requests[0].recipient):
+            parts.append(_payment_answer(connection, requests.pop(0)))
+    if len(parts) == 1:
+        return *parts[0], after
+    return *_answer_parts(connection, settings, parts, False), after
+
+
 def answer_turn(connection: sqlite3.Connection, settings: Settings, question: str,
                 context: ConversationContext | None = None) -> tuple[Answer, Route, ConversationContext | None]:
     """Answer a chat turn and return temporary typed context, without retaining user text.
@@ -397,12 +465,20 @@ def answer_turn(connection: sqlite3.Connection, settings: Settings, question: st
 
 def _answer_turn(connection: sqlite3.Connection, settings: Settings, question: str,
                  context: ConversationContext | None = None) -> tuple[Answer, Route, ConversationContext | None]:
-    normal = question
-    if is_latin(question):
-        converted = to_cyrillic(question, index_vocabulary(connection))
-        if converted.confident:
-            normal = converted.text
+    vocabulary = index_vocabulary(connection)
+    normal = converted = question
+    if needs_conversion(question, vocabulary):  # a name copied from an answer is Cyrillic, the request may be Latin
+        conversion = to_cyrillic(question, vocabulary, keep=latin_names(connection, question))
+        converted = conversion.text
+        if conversion.confident:
+            normal = converted
     reading = f"Таны асуултыг ингэж ойлголоо. «{normal}»" if normal != question else ""
+    if payment := _payment_turn(connection, settings, converted, context):
+        answer, route, after = payment
+        reading = f"Таны асуултыг ингэж ойлголоо. «{converted}»" if converted != question else ""
+        return replace(answer, note=" ".join(filter(None, (reading, answer.note)))), route, after
+    if context and context.payment_ranking:
+        context = None
     explicit = _explicit_plan(connection, normal)
     if explicit:
         answer, route = _planned_answer(connection, explicit, normal)
@@ -435,5 +511,13 @@ def _answer_turn(connection: sqlite3.Connection, settings: Settings, question: s
             return _ask_back(_CLARIFY_NAME, context, reading)
 
     answer, route = answer_layers(connection, settings, question)
+    if ranking := answer.payment_ranking:
+        years = (ranking.scope.year,) if ranking.scope.year is not None else ()
+        return answer, route, ConversationContext(years, payment_ranking=ranking)
+    # A total paid to one recipient: the next message may ask for its payments.
+    if route.dataset == "transactions" and (subject := standalone(connection, normal, subject_only=True)):
+        years = (subject.scope.year,) if subject.scope.year else ()
+        return answer, route, ConversationContext(years, payment_ranking=subject.ranking,
+                                                  payment_recipient=subject.recipient)
     # An independent question replaces the context, or clears it.
     return answer, route, _from_turn(connection, asked, route)

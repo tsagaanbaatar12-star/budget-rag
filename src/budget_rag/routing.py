@@ -15,7 +15,7 @@ from .sql_investments import (
     is_project_cost_change,
 )
 from .sql_reporting import is_monthly_report_status_question, is_reporting_gap_question
-from .sql_transactions import is_reported_balance_return_question, is_reported_rent_question, spending_category_limit
+from .sql_transactions import is_reported_balance_return_question, is_reported_rent_question, payment_rank_dimension, spending_category_limit
 
 
 RouteKind = Literal["sql", "rag", "mixed", "unsupported_sql", "glossary"]
@@ -344,6 +344,8 @@ def route_question(question: str) -> Route:
         return Route("sql", "transactions", "Байрны түрээсийн гүйлгээг сар бүрийн тайлангаас шүүнэ.")
     if spending_category_limit(question) is not None:
         return Route("sql", "transactions", "Шилэн дансны гүйлгээг зардлын ангиллаар эрэмбэлнэ.")
+    if payment_rank_dimension(question) == "recipient" and _TRANSACTION.search(question):
+        return Route("sql", "transactions", "Шилэн дансны гүйлгээг хүлээн авагчаар эрэмбэлнэ.")
     if is_reporting_gap_question(question):  # the table of month statuses + the audits' findings on late reports
         return Route("mixed", dataset="reporting_gaps", reason="Шилэн дансны тайлангийн байдлыг сар бүрээр, хугацаа "
                      "хоцроосныг аудитын тайлангаас харуулна.")

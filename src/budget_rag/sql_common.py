@@ -25,6 +25,21 @@ _PORTFOLIO = re.compile(r"(?<!сангийн )яам(?:ны|ын)\s+(?:бүх\s+
 
 
 @dataclass(frozen=True)
+class PaymentScope:
+    year: int | None
+    month: int | None
+    payer: tuple[int, str] | None
+    kind: str
+    rent: bool
+
+
+@dataclass(frozen=True)
+class PaymentRanking:
+    scope: PaymentScope
+    recipients: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class SqlResult:
     text: str  # the whole answer with exact amounts
     source_lines: tuple[str, ...]
@@ -36,6 +51,7 @@ class SqlResult:
     payment_claim: PaymentClaim | None = None
     # The figures of this very result as a chart and a table (charts.py); None when there is nothing to compare.
     chart: Chart | None = None
+    payment_ranking: PaymentRanking | None = None
 
 
 def _named_orgs(connection: sqlite3.Connection, question: str) -> list[tuple[int, str]]:

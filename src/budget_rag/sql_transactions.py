@@ -10,7 +10,7 @@ from decimal import Decimal
 from .ingestion import is_financing_received, is_repayable_loan
 from .months import missing_months
 from .verification import PaymentClaim
-from .sql_common import SqlResult, _PORTFOLIO, _YEAR, _format_mnt, _match_parties, _readable
+from .sql_common import PaymentRanking, PaymentScope, SqlResult, _PORTFOLIO, _YEAR, _format_mnt, _match_parties, _readable
 
 MAX_SOURCE_MONTHS = 12  # longer periods list the first 12 monthly reports, then a count
 # Where "no data" answers point: the public source, never a local path (the web app runs on a server).
@@ -48,17 +48,44 @@ _COUNT_WORDS = {"нэг": 1, "хоёр": 2, "гурав": 3, "гурв": 3, "д�
                 "тав": 5, "зургаа": 6, "долоо": 7, "найм": 8, "ес": 9, "арав": 10}
 
 
+_RANK = re.compile(r"хамгийн\s+(?:их|өндөр)|эрэмб|\b(?:топ|top|rank)\b", re.I)
+_RECIPIENT_RANK = re.compile(
+    r"хүлээн\s+ав|\bхэнд\b|(?:аль|ямар)\s+(?:байгууллагад|компанид|нийлүүлэгчид)|"
+    r"(?:аль|ямар)\s+(?:байгууллага|компани|нийлүүлэгч)\s+(?:авсан|мөнгө\s+авсан)",
+    re.I,
+)
+_PURPOSE = re.compile(
+    r"\bюунд\b|ямар\s+(?:зардл|зорилго|арга\s+хэмжээ|үйл\s+ажиллагаа)|"
+    r"зардлын\s+ангилал|үйл\s+ажиллагаа|арга\s+хэмжээ|төсл",
+    re.I,
+)
+_PROJECT_OR_EVENT = re.compile(r"үйл\s+ажиллагаа|арга\s+хэмжээ|төсл", re.I)
+_SPENT = re.compile(r"зарцуул|төлсөн|төлбөр|шилжүүлсэн|шилэн\s+данс", re.I)
+_PAYMENT_WORDS = re.compile(r"төлсөн|төлбөр|шилжүүлсэн|шилэн\s+данс", re.I)
+
+
+def payment_rank_dimension(question: str) -> str:
+    if not _RANK.search(question):
+        return ""
+    if _RECIPIENT_RANK.search(question):
+        return "recipient"
+    if _PURPOSE.search(question) and (_PAYMENT_WORDS.search(question)
+                                     or _PROJECT_OR_EVENT.search(question) and _SPENT.search(question)):
+        return "category"
+    return ""
+
+
 def spending_category_limit(question: str) -> int | None:
     """The number of spending categories requested for a Shilendans payer."""
-    if not re.search(r"шилэн\s+данс", question, re.I) or not _CATEGORY_REQUEST.search(question):
-        return None
-    if re.search(r"хүлээн\s+авагч|хэнд", question, re.I):
+    dimension = payment_rank_dimension(question)
+    if dimension == "recipient":
         return None
     match = _TOP_CATEGORIES.search(question)
-    if match:
+    if match and (dimension == "category" or
+                  re.search(r"шилэн\s+данс", question, re.I) and _CATEGORY_REQUEST.search(question)):
         count = match["count"].casefold()
         return int(count) if count.isdecimal() else _COUNT_WORDS.get(count)
-    return None
+    return 10 if dimension == "category" else None
 
 
 def is_reported_rent_question(question: str) -> bool:
@@ -80,7 +107,8 @@ def _has_named_recipient(question: str) -> bool:
     return bool(re.search(r"компан|байгууллаг|газарт|театр|музей|номын\s+сан|хэнд|хүлээн\s+авагч", question, re.I))
 
 
-def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
+def _transaction_answer(connection: sqlite3.Connection, question: str, *,
+                        breakdown: tuple[PaymentScope, str] | None = None) -> SqlResult:
     years = [int(match) for match in _YEAR.findall(question)]
     count_requested = bool(re.search(r"хэдэн\s+гүйлгээ|гүйлгээний\s+тоо|тоо\s+хэд", question, re.I))
     total_requested = bool(re.search(
@@ -91,7 +119,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     if count_and_total and len(set(years)) > 1:
         return SqlResult("Тайлагнасан төлбөрийн тоо, нийлбэрийг аль оноор харуулах вэ? Нэг оныг бичнэ үү.",
                          (TRANSACTION_SOURCE,))
-    year = years[0] if years else None  # no year in the question -> the whole period in the data
+    saved_scope, saved_recipient = breakdown if breakdown else (None, None)
+    year = saved_scope.year if saved_scope else (years[0] if years else None)
     available = sorted(row[0] for row in connection.execute("SELECT DISTINCT report_month FROM transactions"))
     if not available:
         return SqlResult("Гүйлгээний мэдээлэл одоогийн санд алга.", (TRANSACTION_SOURCE,))
@@ -104,21 +133,23 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     # "Яам 2025 оны 12-р сард хэд төлсөн бэ?" (owner's test question, 2026-12-14) got the whole year: one month
     # named -> that month's report (without a year: that month of every year).
     month_asked = MONTH.search(question)
-    month = int(month_asked[1]) if month_asked and 1 <= int(month_asked[1]) <= 12 else None
+    month = saved_scope.month if saved_scope else (
+        int(month_asked[1]) if month_asked and 1 <= int(month_asked[1]) <= 12 else None)
     if month:
         period = f"{year} оны {month}-р сарын" if year else f"жил бүрийн {month}-р сарын"
         wanted = f"{year}-{month:02d}" if year else None
         if wanted and wanted not in available:
             return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. {wanted} сарын гүйлгээ санд байхгүй. Санд "
                              f"{available[0]} – {available[-1]} хугацааных бий.", (TRANSACTION_SOURCE,))
-    recipient, payer = _match_parties(connection, question)
+    recipient, payer = (saved_recipient, saved_scope.payer) if saved_scope else _match_parties(connection, question)
     category_limit = spending_category_limit(question)
-    rent = is_reported_rent_question(question)
+    rent = saved_scope.rent if saved_scope else is_reported_rent_question(question)
     if rent and not payer:
         return SqlResult("Аль байгууллагын байрны түрээсийг асууж байна вэ? Байгууллагын нэрийг бичээрэй.", ())
-    if category_limit is not None and (not payer or recipient):
-        return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", (TRANSACTION_SOURCE,))
-    rank_question = category_limit is not None or re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I)
+    if category_limit is not None and recipient:
+        return SqlResult("Зардлын ангиллаар эрэмбэлэх төлөгч байгууллагаа бичнэ үү.", (TRANSACTION_SOURCE,))
+    rank_question = (category_limit is not None or payment_rank_dimension(question) == "recipient"
+                     or re.search(r"хамгийн\s+(их|бага)|эрэмб|top\s*\d*|rank", question, re.I))
     # No "who got the least" ranking: only payments over 5M must be reported, so most recipients of small
     # amounts are not in the data; the smallest reported ones (tens of thousands of tögrög) were reported
     # voluntarily by a few organizations, and ranking them would mislead.
@@ -152,13 +183,15 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     # Amounts that may be wrong at the source are counted as published and named (owner, 2026-12-09).
     # Balance returns and transfers are not spending: counted only when the question asks about them.
     # `asked` is one of our own keys, so it is safe inside the SQL text.
-    asked = next((kind for kind, pattern in _NON_SPENDING_QUESTIONS.items() if pattern.search(question)), "")
+    asked = saved_scope.kind if saved_scope else next(
+        (kind for kind, pattern in _NON_SPENDING_QUESTIONS.items() if pattern.search(question)), "")
+    ranking = None
     counted_where = scope_where + " AND duplicate_of IS NULL"
     where = counted_where + f" AND non_spending = '{asked}'"
     matched = connection.execute(
         f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
         f"date_month_mismatch, late_payment_for, org_id, org_name, internal_transfer, econ_code, econ_name, "
-        f"transaction_description FROM transactions WHERE {where} ORDER BY report_month, org_id, csv_row",
+        f"transaction_description, transaction_date, date_blank FROM transactions WHERE {where} ORDER BY report_month, org_id, csv_row",
         params,
     ).fetchall()
     left_out = connection.execute(
@@ -177,7 +210,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
             return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", (TRANSACTION_SOURCE,))
         what = _NON_SPENDING_NOUNS.get(asked, "гүйлгээний")
         note = _missing_reports_note(connection, available, year, payer[0]) if payer else ""
-        return SqlResult(f"{subject} {what} мэдээлэл одоогийн санд алга." + (f" {note}" if note else ""),
+        missing = "Энэ талаарх мэдээлэл одоогийн санд алга" if breakdown else f"{subject} {what} мэдээлэл одоогийн санд алга"
+        return SqlResult(f"{missing}." + (f" {note}" if note else ""),
                          (TRANSACTION_SOURCE,))
 
     total = sum(int(row["amount_100th_mnt"]) for row in matched)
@@ -209,17 +243,24 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         avg_100th_mnt = Decimal(total) / len(matched)  # _format_mnt converts hundredths to MNT
         text = f"{scope} нэг гүйлгээний дундаж дүн {_format_mnt(avg_100th_mnt)} байна."
     elif category_limit is not None:
-        assert payer is not None
+        ranking = PaymentRanking(PaymentScope(year, month, payer, asked, rent))
         text, short, ranked_sources = _rank_spending_categories(
-            connection, matched, payer[1], period, category_limit, doubtful, financing, loans,
+            connection, matched, payer[1] if payer else "Яамны багц", period, category_limit, doubtful, financing, loans,
         )
+        if _PROJECT_OR_EVENT.search(question):
+            explanation = ("**Төсөл, арга хэмжээ тус бүрийн зарцуулалт** · Энэ талаарх мэдээлэл одоогийн санд алга. "
+                           "Доорх дүнг бүртгэсэн зардлын ангиллаар харуулав.")
+            short.insert(1, explanation)
+            text += "\n\n" + explanation
     elif rank_question and not recipient:
         grouped = connection.execute(
             f"SELECT recipient_canonical, SUM(amount_100th_mnt) AS amount, COUNT(*) AS n, "
             f"MAX(internal_transfer) AS internal, GROUP_CONCAT(csv_row) AS csv_rows "
-            f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC LIMIT 10",
+            f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC, recipient_canonical LIMIT 10",
             params,
         ).fetchall()
+        ranking = PaymentRanking(PaymentScope(year, month, payer, asked, rent),
+                                 tuple(row["recipient_canonical"] for row in grouped))
         # "яамнаас ..." ranks only that payer's payments; outside the brackets, since names contain commas
         paid_by = f" — төлөгч нь {payer[1]}" if payer else ""
         lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10{paid_by} (давхардсан байж болзошгүй мөрийг хассан):"]
@@ -278,7 +319,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
     elif not (rank_question and not recipient):
         short = [f"{scope} нийлбэр нь {_readable(total)} байна."]
     unsure = flagged + financing + loans
-    if rent and not (asked or count_requested or amount_question or rank_question):
+    if rent and not (breakdown or asked or count_requested or amount_question or rank_question):
         monthly: dict[str, int] = defaultdict(int)
         for row in matched:
             monthly[row["report_month"]] += int(row["amount_100th_mnt"])
@@ -302,6 +343,13 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
         short.append(f"{len(payers)} байгууллага төлсөн. Байгууллага бүрээр нь «Дэлгэрэнгүй» хэсэгт.")
     if not asked:
         short.append("ℹ Цалин болон 5 сая төгрөгөөс бага төлбөрийг заавал тайлагнадаггүй тул энэ нь нийт зарлага биш.")
+
+    if ranking:
+        last_month = max(row["report_month"] for row in matched)
+        short.insert(1, f"Хамарсан тайлангийн сүүлийн сар · {last_month}")
+    if breakdown:
+        short.extend(("", "**Төлбөрийн тайлбар**", ""))
+        short.extend(_breakdown_line(row, show_payer=payer is None) for row in matched)
 
     org_count = connection.execute("SELECT COUNT(*) FROM organizations").fetchone()[0]
     if org_count > 1:
@@ -423,7 +471,19 @@ def _transaction_answer(connection: sqlite3.Connection, question: str) -> SqlRes
                                         or rank_question and not recipient):
         claim = PaymentClaim(year, month, payer[0] if payer else None, recipient, asked, rent,
                              tuple(row["csv_row"] for row in matched), total, text.splitlines()[0], short[0])
-    return SqlResult(text, sources, tuple(caveats), summary="\n".join(short), payment_claim=claim)
+    return SqlResult(text, sources, tuple(caveats), summary="\n".join(short), payment_claim=claim,
+                     payment_ranking=ranking)
+
+
+def _breakdown_line(row: sqlite3.Row, *, show_payer: bool) -> str:
+    description = " ".join(row["transaction_description"].split()) or "Тайлбар бичээгүй"
+    description = re.sub(r"([\\`*_\[\]<>])", r"\\\1", description)
+    date = "Огноо бичээгүй" if row["date_blank"] else row["transaction_date"]
+    row_no = row["source_row_no"] or "дугааргүй"
+    label = f"Шилэн данс {row['report_month']}, тайлангийн мөр {row_no}, CSV мөр {row['csv_row']}"
+    payer = f"{row['org_name']} · " if show_payer else ""
+    return (f"- {date} · {payer}**{_format_mnt(row['amount_100th_mnt'])}** · {description} · "
+            f"[{label}]({row['source_url']})")
 
 
 def _rank_spending_categories(
