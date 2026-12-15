@@ -1,9 +1,10 @@
 """The web app's «Нягтлах» tab: what a person should check, in one place (Phase 5).
 
-Four lists, each item with its reasons and a source link:
+Review lists with reasons and source links:
 - reporting gaps (completeness.review_list): form 1590 spending with no form 1116 payments, missing months …
 - amounts that may be wrong (completeness.doubtful_amounts): published as they are, warned about
 - unusual payments (anomaly.review_list): Isolation Forest's top rows
+- pairs with different order-number notation (anomaly.repeat_variant_pairs)
 - procurement-ceiling signals (anomaly.ceiling_list): just under a ceiling and split, shown apart from the model
 
 Rule 4: "unusual — needs review" (нягтлах), never an accusation; private individuals' names are hidden
@@ -34,6 +35,7 @@ class ReviewItem:
     title: str
     lines: tuple[str, ...]
     source: str = ""
+    related_sources: tuple[str, ...] = ()
 
 
 def readable_amount(mnt: float) -> str:
@@ -103,6 +105,32 @@ def unusual_payments(connection: sqlite3.Connection, top: int = 20) -> list[Revi
     from .anomaly import review_list
 
     return _payment_items(review_list(connection, top=top), ranked_by="Isolation Forest")
+
+
+def repeat_variant_payments(connection: sqlite3.Connection, top: int = 10) -> tuple[list[ReviewItem], int]:
+    from .anomaly import display_name, load_transactions, repeat_variant_pairs
+
+    rows = load_transactions(connection)
+    pairs = repeat_variant_pairs(rows)
+    ordered = sorted(pairs, key=lambda pair: (-rows.iloc[pair[0]]["amount_100th_mnt"], *pair))
+    items = []
+    for left, right in ordered[:top]:
+        first, second = rows.iloc[left], rows.iloc[right]
+        recipient = display_name(first["recipient_canonical"], first["recipient_id"])
+        lines = (
+            f"Төлсөн байгууллага · {first['org_name']}",
+            f"Төлсөн огноо · {first['transaction_date']}, {second['transaction_date']}",
+            f"Гүйлгээний CSV мөр · {first['csv_row']}, {second['csv_row']}",
+            "Хоёр мөрийн дүн, хүлээн авагч, эдийн засгийн ангилал ижил. "
+            "Тушаалын дугаарын бичлэгийг ижилсүүлэхэд гүйлгээний утга таарсан.",
+            "Хоёр тусдаа төлбөр, эсвэл давтан тайлагнасан бичилт эсэхийг анхан шатны баримтаар нягтална.",
+        )
+        if first["missing_before"] or second["missing_before"]:
+            lines += ("Өмнөх сарын тайлан дутуу тул хоцорсон тайлагнал байж болно.",)
+        sources = list(dict.fromkeys(url for url in (first["source_url"], second["source_url"]) if url))
+        items.append(ReviewItem(f"{readable_amount(first['amount_mnt'])} · {recipient}", lines,
+                                sources[0] if sources else "", tuple(sources[1:])))
+    return items, len(pairs)
 
 
 def ceiling_payments(connection: sqlite3.Connection, top: int = 10) -> tuple[list[ReviewItem], str]:

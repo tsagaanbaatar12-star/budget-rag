@@ -184,6 +184,7 @@ def test_app_starts_with_its_tabs_and_examples(app):
     assert app.title[0].value == TITLE
     assert [tab.label for tab in app.tabs] == ["Асуулт хариулт", "Тойм", "Нягтлах"]
     review_tab = app.tabs[2]
+    assert any(header.value == "Ижил дүнтэй төлбөрийн хосыг нягтлах" for header in review_tab.subheader)
     assert any("зөрчил гэсэн үг **биш**" in info.value for info in review_tab.info)  # rule 4, said first
     assert [header.value for header in review_tab.subheader][:2] == [
         "Тайлагналт дутуу байж болзошгүй байгууллагууд", "Дүн нь алдаатай байж болзошгүй гүйлгээ"]

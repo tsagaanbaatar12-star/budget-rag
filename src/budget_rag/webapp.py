@@ -297,6 +297,8 @@ def _show_items(items: list[review.ReviewItem]) -> None:
                 st.markdown(("    - " if line.startswith("  ") else "- ") + plain(line.strip()))
             if item.source:
                 st.markdown(f"[Эх сурвалж — Шилэн данс]({item.source})")
+            for number, source in enumerate(item.related_sources, 2):
+                st.markdown(f"[Эх сурвалж {number} — Шилэн данс]({source})")
 
 
 def review_tab() -> None:
@@ -324,6 +326,13 @@ def review_tab() -> None:
     st.subheader("Бусдаас ялгаатай гүйлгээ (машин сургалт)")
     st.caption(review.ML_NOTE)
     _show_items(_review("unusual_payments", None, path, stamp))
+
+    st.subheader("Ижил дүнтэй төлбөрийн хосыг нягтлах")
+    st.caption("Долоо хоногийн доторх гүйлгээнээс тушаалын дугаарын бичлэг өөр боловч бусад утга нь таарсан "
+               "хосыг харуулав. Хос бүрийг баримттай тулгаж нягтална.")
+    repeats, pair_count = _review("repeat_variant_payments", None, path, stamp)
+    st.caption(f"{pair_count:,} хос олдов. Дүнгээр эрэмбэлж эхний 10 хүртэлхийг харуулав.")
+    _show_items(repeats)
 
     st.subheader("Худалдан авалтын дээд хязгаараас яг доогуур, хувааж төлсөн байж болзошгүй")
     st.caption(review.CEILING_NOTE)

@@ -22,7 +22,7 @@ _METRIC_PATTERNS = (
 )
 _PERIOD = re.compile(r"өмнөх\s+(?:он|жил)|өнгөрсөн\s+онтой", re.I)
 _UNSUPPORTED = re.compile(
-    r"\b(?:аймаг|сум|дүүрэг|нийслэл|улирал|хагас\s+жил|сараар|сард|өдөр|гадаад|дотоод)\w*\b"
+    r"\b(?:айм(?:аг|г)|сум|дүүр(?:эг|г)|нийслэл|улирал|хагас\s+жил|сараар|сард|өдөр|гадаад|дотоод)\w*\b"
     r"|анх\s+батал|тодотг|төсвийн\s+төсөл|хөрөнгө\s+оруулалт|урсгал\s+зард"
     r"|хөтөлбөр|нээгдсэн|ашиглалтад|давхардалгүй|1[ ,]?000\s+хүн|хүн\s+амд"
     r"|спортын\s+салбар|аялал\s+жуулчлалын\s+салбар|залуучуудын\s+салбар",
@@ -51,9 +51,9 @@ def is_budget_outcomes_question(question: str) -> bool:
 
 def budget_outcomes_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     if (_UNSUPPORTED.search(question) or MONTH.search(question) or organizations_asked(connection, question)):
-        return SqlResult(MISSING.text, (), summary=MISSING.text + ". "
+        return SqlResult(MISSING.text + ". "
                          "Салбарын жилийн дүн болон тухайн байгууллага, байршил, төсвийн төрөл эсвэл "
-                         "хугацааны дүн өөр өөр хамрах хүрээтэй.")
+                         "хугацааны дүн өөр өөр хамрах хүрээтэй.", ())
     metrics = [metric for metric, pattern in _METRIC_PATTERNS if pattern.search(question)]
     metrics = metrics or ["museum", "center", "arts"]
     service = {metric: {row["year"] for row in _series(connection, NATIONAL, metric, set())} for metric in metrics}
@@ -79,7 +79,8 @@ def budget_outcomes_answer(connection: sqlite3.Connection, question: str) -> Sql
     cohort = set.intersection(*(set(items) for items in available.values())) if available else set()
     panels, sources, detail = [], [], []
     if cohort:
-        summary = [f"**Төсөв ба зарцуулалт · Соёлын харьяа ижил {len(cohort)} байгууллага · маягт 1590**"]
+        match_label = "ижил " if len(available) > 1 else ""
+        summary = [f"**Төсөв ба зарцуулалт · Соёлын харьяа {match_label}{len(cohort)} байгууллага · маягт 1590**"]
         amounts = []
         for year, items in available.items():
             selected = [items[org] for org in sorted(cohort)]
@@ -92,11 +93,15 @@ def budget_outcomes_answer(connection: sqlite3.Connection, question: str) -> Sql
             detail.append(f"- {year} онд батлагдсан {_format_mnt(approved)}, зарцуулсан {_format_mnt(spent)}.")
             sources.extend(_execution_source(item) for item in selected)
         if len(amounts) > 1:
-            first, _, before = amounts[0]
-            last, _, after = amounts[-1]
-            if before:
-                change = Decimal(after - before) * 100 / before
-                summary.append(f"- {first}–{last} оны зарцуулалтын өөрчлөлт **{change:+.1f}%**.")
+            first, old_budget, old_spending = amounts[0]
+            last, new_budget, new_spending = amounts[-1]
+            changes = []
+            for label, before, after in (("батлагдсан төсөв", old_budget, new_budget),
+                                         ("зарцуулалт", old_spending, new_spending)):
+                if before:
+                    changes.append(f"{label} **{Decimal(after - before) * 100 / before:+.1f}%**")
+            if changes:
+                summary.append(f"- {first}–{last} онд " + ", ".join(changes) + " өөрчлөгдсөн.")
         panels.append("\n".join(summary))
         omitted = [name for org, name in culture_orgs.items() if org not in cohort]
         detail.insert(0, "12-р сараар тасалсан, ашиглах боломжтой тайлан нь харуулсан он бүрд байгаа "
@@ -109,20 +114,27 @@ def budget_outcomes_answer(connection: sqlite3.Connection, question: str) -> Sql
         panels.append(f"**{missing} оны харьцуулах боломжтой бүтэн жилийн төсөв, зарцуулалт.** {MISSING.text}")
 
     service_panels, service_sources = [], []
-    same_years = set.intersection(*(service[metric] for metric in metrics), set(years))
-    if same_years:
-        labels = {"museum": "музей", "center": "соёлын төв", "arts": "урлагийн байгууллага"}
-        subjects = ", ".join(labels[metric] for metric in metrics)
-        listed = ", ".join(map(str, sorted(same_years)))
+    labels = {"museum": "музей", "center": "соёлын төв", "arts": "урлагийн байгууллага"}
+    requested_years = set(years)
+    by_years = {}
+    for metric in metrics:
+        matched = tuple(sorted(service[metric] & requested_years))
+        if matched:
+            by_years.setdefault(matched, []).append(metric)
+    for matched, group in by_years.items():
+        subjects = ", ".join(labels[metric] for metric in group)
+        listed = ", ".join(map(str, matched))
         stats = statistics_answer(connection, f"Улсын хэмжээнд {listed} онд {subjects} үйлчлүүлэгчдийн тоо")
         if stats.source_lines:
             service_panels.append(stats.summary)
             service_sources.extend(stats.source_lines)
-    if set(years) - same_years:
-        missing = ", ".join(map(str, sorted(set(years) - same_years)))
-        service_panels.append(f"**{missing} оны хүссэн үзүүлэлт бүрийн улсын статистик.** {MISSING.text}")
+    for metric in metrics:
+        missing = requested_years - service[metric]
+        if missing:
+            listed = ", ".join(map(str, sorted(missing)))
+            service_panels.append(f"**{listed} он · {METRICS[metric][0]}**. {MISSING.text}")
     if not (sources or service_sources):
-        return SqlResult(MISSING.text, (), summary=f"{MISSING.text}. " + _NEEDS_MEASUREMENT)
+        return SqlResult(f"{MISSING.text}. " + _NEEDS_MEASUREMENT, ())
 
     panels.extend(service_panels)
     panels.append("Төсвийн дүн нь яамны харьяа байгууллагуудын тайлангаас, үйлчилгээний тоо нь улсын жилийн "

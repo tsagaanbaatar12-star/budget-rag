@@ -14,6 +14,7 @@ from budget_rag.anomaly import (
     mask_people,
     ranked,
     reasons,
+    repeat_variant_pairs,
     review_list,
     score,
 )
@@ -248,3 +249,44 @@ def test_a_payment_far_above_its_payers_usual_one_is_measured_and_explained():
     assert "Төлсөн байгууллагын ердийн (медиан) төлбөрөөс 20 дахин их" in reasons(features.iloc[-1], features)
     small = build_features(frame(rows[:5] + rows[-1:]))             # under GROUP_MIN rows: no "usual" payment
     assert (small["log_ratio_to_payer"] == 0).all()
+
+def test_variants_keep_order_number_payer_category_and_billing_period():
+    rows = frame([
+        ("2025-01-01", 12_000_000, "ХХК", "128 тоот тушаалын 1-р сарын үлдэгдэл"),
+        ("2025-01-08", 12_000_000, "ХХК", "А/128 тоот тушаалын 1-р сарын үлдэгдэл"),
+        ("2025-01-02", 12_000_000, "ХХК", "А/129 тоот тушаалын 1-р сарын үлдэгдэл"),
+        ("2025-01-02", 12_000_000, "ХХК", "А/128 тоот тушаалын 2-р сарын үлдэгдэл"),
+        ("2025-01-02", 12_000_000, "ХХК", "Б/128 тоот тушаалын 1-р сарын үлдэгдэл"),
+        ("2025-01-02", 12_000_000, "Өөр ХХК", "А/128 тоот тушаалын 1-р сарын үлдэгдэл"),
+        ("2025-01-02", 12_000_000, "ХХК", "А/128 тоот тушаалын 1-р сарын үлдэгдэл"),
+        ("2025-01-02", 12_000_000, "ХХК", "А/128 тоот тушаалын 1-р сарын үлдэгдэл"),
+        ("2025-01-20", 12_000_000, "ХХК", "А/128 тоот тушаалын 1-р сарын үлдэгдэл"),
+    ])
+    rows["org_id"] = [1, 1, 1, 1, 1, 1, 2, 1, 1]
+    rows["econ_code"] = ["210801"] * 7 + ["210802", "210801"]
+    rows["econ_name"] = ""
+    assert repeat_variant_pairs(rows) == [(0, 1)]
+    features = build_features(rows)
+    assert features["notation_variant_repeats"].tolist() == [1, 1, 0, 0, 0, 0, 0, 0, 0]
+    assert features["same_amount_repeats"].tolist()[:2] == [0, 1]
+    assert "тушаалын дугаарын бичлэгийг ижилсүүлэхэд" in " ".join(reasons(features.iloc[0], features))
+
+
+def test_repeat_review_cites_both_rows_and_masks_person(load_transactions):
+    from budget_rag.review import repeat_variant_payments
+
+    first = tx("2025-01", "12000000", "Б.Дулмаа", description="128 тоот тушаал Б.Дулмаа")
+    second = tx("2025-02", "12000000", "Б.Дулмаа", description="А/128 тоот тушаал Б.Дулмаа")
+    first['transaction_date'], second['transaction_date'] = '2025-01-28', '2025-02-02'
+    db = load_transactions([first, second])
+    items, count = repeat_variant_payments(db)
+    assert count == 1
+    [item] = items
+    assert "Дулмаа" not in repr(item) and "нэрийг нууцалсан" in item.title
+    assert "2025-01-28, 2025-02-02" in " ".join(item.lines)
+    assert item.source and len(item.related_sources) == 1 and item.source != item.related_sources[0]
+
+
+def test_single_transaction_produces_no_ml_candidate(load_transactions):
+    db = load_transactions([tx("2025-01", "12000000", "Нийлүүлэгч ХХК")])
+    assert review_list(db).empty

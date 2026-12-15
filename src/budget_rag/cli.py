@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .answer import answer_question
 from .config import INDEX_PATH, PUBLIC_INDEX_PATH, Settings
-from .db import connect
+from .db import connect, connect_readonly
 from .ingestion import ingest_all
 
 
@@ -35,6 +35,8 @@ def _parser() -> argparse.ArgumentParser:
     anomalies.add_argument("--runs", type=int, default=10, help="үнэлгээг хэдэн удаа санамсаргүй давтах")
     anomalies.add_argument("--with-ceiling", action="store_true",
                            help="үнэлгээнд худалдан авалтын хязгаарын 2 шинжийг загварт нэмж харьцуулах")
+    anomalies.add_argument("--with-repeat-variants", action="store_true",
+                           help="өөр бичлэгтэй тушаалын дугаар бүхий зохиомол давталтаар үнэлэх")
     anomalies.add_argument("--index", type=Path, default=INDEX_PATH)
     evaluate = sub.add_parser("eval", help="20 асуултын үнэлгээ (eval/questions.csv), үр дүн eval/results/-д")
     evaluate.add_argument("--llm", action="store_true", help="тайлбарыг Gemini-ээр бичүүлж үнэлэх (үнэгүй хязгаарт)")
@@ -151,11 +153,27 @@ def _print_ceiling(connection: sqlite3.Connection, top: int) -> None:
         print(f"   Эх сурвалж: {row['source_url']} (CSV мөр {row['csv_row']})\n")
 
 
-def _print_evaluation(connection: sqlite3.Connection, runs: int, *, with_ceiling: bool = False) -> None:
+def _print_repeat_pairs(connection: sqlite3.Connection, top: int) -> None:
+    from .review import repeat_variant_payments
+
+    items, count = repeat_variant_payments(connection, top=top)
+    print(f"ТУШААЛЫН ДУГААРЫН БИЧЛЭГ ӨӨР — НЯГТЛАХ. {count} хос.")
+    for item in items:
+        print(item.title)
+        for line in item.lines:
+            print(f"   • {line}")
+        for source in (item.source, *item.related_sources):
+            if source:
+                print(f"   Эх сурвалж: {source}")
+
+
+def _print_evaluation(connection: sqlite3.Connection, runs: int, *, with_ceiling: bool = False,
+                      with_repeat_variants: bool = False) -> None:
     from .anomaly import CEILING_FEATURES, EXCLUSION_REASONS, FEATURES, INJECTION_TYPES, evaluate
 
-    result = evaluate(connection, runs=runs)
-    with_rules = evaluate(connection, runs=runs, columns=FEATURES + CEILING_FEATURES) if with_ceiling else None
+    result = evaluate(connection, runs=runs, description_variants=with_repeat_variants)
+    with_rules = (evaluate(connection, runs=runs, columns=FEATURES + CEILING_FEATURES,
+                           description_variants=with_repeat_variants) if with_ceiling else None)
     excluded = result["excluded"]
     print(f"ML-д оруулаагүй {sum(excluded.values())} мөр (хариулт эдгээрийг нийтэлснээр нь харуулна):")
     for key, label in EXCLUSION_REASONS.items():
@@ -178,6 +196,16 @@ def _print_evaluation(connection: sqlite3.Connection, runs: int, *, with_ceiling
         print(f"\nХязгаарын 2 шинжийг загварт нэмбэл: Isolation Forest {mean:.1%} ± {std:.1%} (нэмээгүй: "
               f"{result['recall']['isolation_forest'][0]:.1%}). Төрлөөр: "
               + ", ".join(f"{kind} {share:.0%}" for kind, share in with_rules["by_type"]["isolation_forest"].items()))
+
+    if with_repeat_variants:
+        with_variants = evaluate(connection, runs=runs, columns=[*FEATURES, "notation_variant_repeats"],
+                                 description_variants=True)
+        before = result["by_type"]["isolation_forest"]["duplicate_payment"]
+        after = with_variants["by_type"]["isolation_forest"]["duplicate_payment"]
+        mean, std = with_variants["recall"]["isolation_forest"]
+        print(f"\nБичлэгийн ялгаатай давталтын шинжийг загварт нэмэхэд нийт Recall {mean:.1%} ± {std:.1%}.")
+        print(f"Давталтын Recall {before:.1%} → {after:.1%}. "
+              f"Хос олох дүрэм зохиомол давталтын {result['notation_variant_recall']:.1%}-д таарсан.")
 
 
 def _print_retrieval(connection: sqlite3.Connection, settings: Settings) -> int:
@@ -353,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not args.index.is_file():
             raise FileNotFoundError(f"Индекс олдсонгүй: {args.index}. Эхлээд `python -m budget_rag ingest` ажиллуулна уу.")
-        connection = connect(args.index)
+        connection = connect_readonly(args.index) if args.command == "anomalies" else connect(args.index)
         try:
             if args.command == "reembed":
                 from .ingestion import reembed
@@ -375,9 +403,11 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.command == "anomalies":
                 if args.evaluate:
-                    _print_evaluation(connection, args.runs, with_ceiling=args.with_ceiling)
+                    _print_evaluation(connection, args.runs, with_ceiling=args.with_ceiling,
+                                      with_repeat_variants=args.with_repeat_variants)
                 else:
                     _print_review(connection, args.top)
+                    _print_repeat_pairs(connection, args.top)
                     _print_ceiling(connection, args.top)
                 return 0
             print("Төсвийн мэдээлэл хайх горим. Гарахдаа exit эсвэл quit бичнэ үү.")

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -56,6 +56,10 @@ CEILING_FEATURES = [
 #   so a repeat must also have the same description to count as a possible double payment.
 REPEAT_WINDOW_DAYS = 7
 MONTH_END_DAYS = 5
+# Normalize a known order-number notation only when the surrounding text identifies an order.
+_ORDER_NUMBER = re.compile(r"(?<![\w/№-])(?:[аa]\s*/\s*|№\s*)?([0-9]+)"
+                           r"(?=\s*(?:тоот|дугаар)\s+тушаал)", re.I)
+
 
 # Procurement ceilings, Government resolution No. 02 of 2024-01-03 (verified 2026-12-09, CLAUDE.md): direct
 # purchase ≤ 20M ₮ (goods, works, services); price comparison ≤ 100M (goods, services), ≤ 150M (works). The
@@ -181,8 +185,45 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
             gap_days = np.abs((dates - date) / np.timedelta64(1, "D"))
             repeats[positions[index]] = int((gap_days <= REPEAT_WINDOW_DAYS).sum()) - 1  # minus itself
     out["same_amount_repeats"] = repeats
+    variants = np.zeros(len(out), dtype=int)
+    for left, right in repeat_variant_pairs(out):
+        variants[left] += 1
+        variants[right] += 1
+    out["notation_variant_repeats"] = variants
     _ceiling_features(out)
     return out
+
+
+def repeat_variant_pairs(rows: pd.DataFrame) -> list[tuple[int, int]]:
+    """Pairs by position. A document notation may vary while the rest of the description must match."""
+    candidates = rows.reset_index(drop=True).copy()
+    candidates["description_key"] = candidates["transaction_description"].fillna("").map(_order_description_key)
+    candidates = candidates[candidates["description_key"].notna()].copy()
+    candidates["date"] = pd.to_datetime(candidates["transaction_date"], errors="coerce")
+    if "econ_key" not in candidates:
+        from .overview import econ_key
+
+        candidates["econ_key"] = [econ_key(code, name) for code, name in
+                                  zip(candidates["econ_code"], candidates["econ_name"])]
+    keys = ["org_id", "recipient_canonical", "amount_100th_mnt", "econ_key", "description_key"]
+    pairs = []
+    localized = candidates.dropna(subset=["date"])
+    for _, group in localized[localized.duplicated(keys, keep=False)].groupby(keys):
+        window = deque()
+        for position, row in group.sort_values(["date", "csv_row"]).iterrows():
+            date = row["date"]
+            while window and (date - window[0][1]).days > REPEAT_WINDOW_DAYS:
+                window.popleft()
+            for prior, _, description in window:
+                if description != row["transaction_description"]:
+                    pairs.append((prior, position))
+            window.append((position, date, row["transaction_description"]))
+    return pairs
+
+
+def _order_description_key(description: str) -> str | None:
+    words = " ".join(description.casefold().split())
+    return _ORDER_NUMBER.sub(r"\1", words) if _ORDER_NUMBER.search(words) else None
 
 
 GROUP_MIN = 10  # rows a payer or category needs before "its usual payment" means anything
@@ -238,6 +279,9 @@ def score(features: pd.DataFrame, *, seed: int = 42, columns: list[str] | None =
     Features are standardized (mean 0, std 1) so that no feature dominates the
     distance LOF uses just because of its units.
     """
+    if len(features) < 2:
+        # A single recorded payment has no peer to compare against.
+        return Scores(np.zeros(len(features)), np.zeros(len(features)))
     X = StandardScaler().fit_transform(features[columns or FEATURES].to_numpy(dtype=float))
     forest = IsolationForest(n_estimators=300, random_state=seed).fit(X)
     lof = LocalOutlierFactor(n_neighbors=min(20, len(X) - 1)).fit(X)
@@ -323,6 +367,8 @@ def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
         )
         if row["missing_before"]:
             found.append(f"Өмнөх сарын ({row['missing_before']}) тайлан алга — хоцорсон төлбөр байж болно")
+    if row.get("notation_variant_repeats", 0):
+        found.append("Ижил дүнтэй өөр гүйлгээний утга тушаалын дугаарын бичлэгийг ижилсүүлэхэд таарч байна")
     if row["is_year_end"]:
         found.append(f"Жилийн эцэст ({row['date'].month}-р сар) хийгдсэн")
     if row["is_month_end"]:
@@ -344,7 +390,7 @@ def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
 def review_list(connection: sqlite3.Connection, *, top: int = 10, seed: int = 42) -> pd.DataFrame:
     """Top rows by Isolation Forest, with LOF rank and reasons, names masked."""
     features = build_features(load_transactions(connection))
-    result = ranked(features, score(features, seed=seed)).head(top).copy()
+    result = ranked(features, score(features, seed=seed)).head(top if len(features) > 1 else 0).copy()
     result["reasons"] = [reasons(row, features) for _, row in result.iterrows()]
     person = [is_individual(n, i) for n, i in zip(result["recipient_canonical"], result["recipient_id"])]
     result["recipient_display"] = [
@@ -380,7 +426,8 @@ def ceiling_list(connection: sqlite3.Connection, *, top: int = 10) -> tuple[pd.D
 INJECTION_TYPES = ("amount_x100", "duplicate_payment", "year_end_x10", "month_end_x5", "split_below_ceiling")
 
 
-def inject_anomalies(df: pd.DataFrame, *, per_type: int = 4, seed: int = 0) -> pd.DataFrame:
+def inject_anomalies(df: pd.DataFrame, *, per_type: int = 4, seed: int = 0,
+                     description_variants: bool = False) -> pd.DataFrame:
     """Copy real rows and distort them into 5 kinds of fake anomalies (CEO: 20 rows = 5 kinds x 4).
 
     amount_x100       amount multiplied by 100
@@ -392,6 +439,7 @@ def inject_anomalies(df: pd.DataFrame, *, per_type: int = 4, seed: int = 0) -> p
                       without CEILING_FEATURES, is not expected to catch it: it measures that gap)
     """
     rng = np.random.default_rng(seed)
+    df = df.copy() if description_variants else df
     real = df[~df["is_injected"]]
     fakes = []
     next_row = int(df["csv_row"].max()) + 1
@@ -407,6 +455,11 @@ def inject_anomalies(df: pd.DataFrame, *, per_type: int = 4, seed: int = 0) -> p
                 amount *= 100
             elif kind == "duplicate_payment":
                 date += pd.Timedelta(days=int(rng.integers(0, 4)))
+                if description_variants:
+                    number = int(source_index) + 1000
+                    original = fake["transaction_description"]
+                    df.loc[source_index, "transaction_description"] = f"{number} тоот тушаал {original}"
+                    fake["transaction_description"] = f"А/{number} тоот тушаал {original}"
             elif kind == "year_end_x10":
                 date = pd.Timestamp(year=date.year, month=12, day=int(rng.integers(26, 32)))
                 amount *= 10
@@ -433,7 +486,7 @@ def _recall_at(order: np.ndarray, is_fake: np.ndarray, k: int) -> float:
 
 
 def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 4,
-             columns: list[str] | None = None) -> dict:
+             columns: list[str] | None = None, description_variants: bool = False) -> dict:
     """Recall@K (K = number of fakes) over several random injections.
 
     Also reports two baselines, so we can see whether ML adds anything:
@@ -443,13 +496,18 @@ def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 
     excluded = Counter(excluded_rows(connection).values())
     totals = {"isolation_forest": [], "lof": [], "largest_amount": []}
     by_type = {name: {kind: [] for kind in INJECTION_TYPES} for name in totals}
+    variant_hits = []
     for run in range(runs):
-        data = build_features(inject_anomalies(real, per_type=per_type, seed=run))
+        data = build_features(inject_anomalies(real, per_type=per_type, seed=run,
+                                               description_variants=description_variants))
+        if description_variants:
+            duplicates = data["injection_type"] == "duplicate_payment"
+            variant_hits.append(float((data.loc[duplicates, "notation_variant_repeats"] > 0).mean()))
         scores = score(data, seed=run, columns=columns)
         is_fake = data["is_injected"].to_numpy()
         k = int(is_fake.sum())
         orders = {
-            "isolation_forest": np.argsort(-scores.isolation_forest),
+            "isolation_forest": np.argsort(-scores.isolation_forest, kind="stable"),
             "lof": np.argsort(-scores.lof),
             "largest_amount": np.argsort(-data["amount_mnt"].to_numpy()),
         }
@@ -468,5 +526,6 @@ def evaluate(connection: sqlite3.Connection, *, runs: int = 10, per_type: int = 
         "recall": {name: (float(np.mean(v)), float(np.std(v))) for name, v in totals.items()},
         "chance": per_type * len(INJECTION_TYPES) / n_rows,
         "by_type": {name: {kind: float(np.mean(v)) for kind, v in kinds.items()} for name, kinds in by_type.items()},
+        "notation_variant_recall": float(np.mean(variant_hits)) if variant_hits else None,
         "excluded": dict(excluded),  # rows left out of the ML, by reason (EXCLUSION_REASONS)
     }
