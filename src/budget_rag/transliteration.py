@@ -27,7 +27,7 @@ from .config import Settings
 
 # Words of questions that the documents rarely contain.
 QUESTION_WORDS = (
-    "вэ бэ юу юуг юунд яагаад яаж хэн хэнд хэнээс хэзээ хаана хаанаас ямар хэрхэн хэд хэдэн хэдийг аль "
+    "вэ бэ юу юуг юунд яагаад яаж хэн хэнд хэнээс хэзээ хаана хаанаас ямар хэр хэрхэн хэд хэдэн хэдийг аль "
     "гэж гэсэн бол уу үү болох байна байсан байгаа хамгийн их бага нийт дундаж хувь төгрөг сая тэрбум "
     "мөнгө мөнгийг мөнгөө авсан авагч хүлээн төлсөн төлөх зарцуулсан зарцуулалт бүрдүүлэгч бүрдүүлэгчид "
     "бүрдүүлдэг орсон харуул жагсаа эрэмбэл яам яамны яаманд яамнаас манай улсын оны онд "
@@ -59,7 +59,7 @@ CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна",
               "tegvel": "тэгвэл", "tegwel": "тэгвэл", "tegeed": "тэгээд", "yronhii": "ерөнхий",
               # "uur" was read as "үр", "ug" as "уг"
               "uur": "өөр", "ugnuu": "өгнө үү", "uguuch": "өгөөч", "ugooch": "өгөөч", "ogooch": "өгөөч",
-              "zadlaj": "задалж", "hd": "хэд", "hhd": "хэд", "hdn": "хэдэн", "tusv": "төсөв"}
+              "zadlaj": "задалж", "hd": "хэд", "hhd": "хэд", "hdn": "хэдэн", "tusv": "төсөв", "hir": "хэр"}
 KNOWN_PREFIX = 5  # Vocabulary.knows: "метроны" is unknown, "төсвийн" known
 MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
 

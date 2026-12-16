@@ -83,6 +83,24 @@ _SPENT_MONEY = re.compile(r"мөнг|төсөв|төсв|зардал|зарла
 _OTHER_SUBJECT = re.compile(r"яагаад|шалтгаан|гэж\s+юу|аудит|орлог|татвар|цалин|ажилтан|компан|гүйлгээ", re.IGNORECASE)
 
 
+_PORTFOLIO_SECTOR = re.compile(
+    r"(?:спортын|соёлын|аялал\s+жуулчлалын|залуучуудын)\s+салбар\w*|"
+    r"(?:аль|ямар)\s+салбар\w*|салбар(?:ууд\w*|\s+бүр\w*|аар)", re.I,
+)
+
+
+def is_ministry_sector_share(question: str) -> bool:
+    if _NATIONAL.search(question) or _PROJECT.search(question) or _OTHER_SUBJECT.search(question):
+        return False
+    if not (_PORTFOLIO_SECTOR.search(question) and _SPENT_MONEY.search(question)
+            and re.search(r"хув(?:ь|ий|иа)|эзлэх\s+жин|%", question, re.I)):
+        return False
+    if mentions_ministry(question) or not _STATE.search(question):
+        return bool(not re.search(r"гүйцэтгэлийн\s+хувь", question, re.I)
+                    or re.search(r"эзлэх|хувь\s+нь", question, re.I))
+    return False
+
+
 def is_spending_by_sector_question(question: str) -> bool:
     """Which sectors or ministries the state gives its money to; not our ministry's own sectors."""
     if mentions_ministry(question) or _OTHER_SUBJECT.search(question) or _PROJECT.search(question):
@@ -117,6 +135,20 @@ def is_funded_organization_list(question: str) -> bool:
             and not re.search(r"хэд|ямар\s+дүн|эх\s+үүсвэр|хаанаас", question, re.I)):
         return False
     return not re.search(r"яагаад|хэрхэн|гэж\s+юу|хамгийн|эрэмб", question, re.I)
+
+
+_RECEIVED_FUNDING = re.compile(
+    r"санхүүжилт\w*\s+(?:(?:хэр\s+их|хэд(?:эн)?(?:\s+төгрөг\w*)?)\s+)?(?:хүлээн\s+)?ав(?:сан|ч\s+байгаа)\b",
+    re.I,
+)
+_FUNDING_AMOUNT = re.compile(r"\b(?:хэр\s+их|хэчнээн|хэд(?:эн|ийг)?|санхүүжилт\w*\s+хэмжээ)\b", re.I)
+
+
+def is_received_funding_amount(question: str) -> bool:
+    return bool(_RECEIVED_FUNDING.search(question) and _FUNDING_AMOUNT.search(question)
+                and not re.search(r"хэдэн\s+байгууллаг|хамгийн|эрэмб|харьцуул|хэдэн\s+хувь|улирал|"
+                                  r"хандив|тэтгэлэг|хөрөнгө\s+оруулалт|орон\s+нутгийн\s+төсвөөс", question, re.I)
+                and not _PROJECT.search(question))
 
 
 def is_revenue_sources_question(question: str) -> bool:
@@ -280,7 +312,8 @@ class Route:
     @property
     def allow_reread(self) -> bool:
         return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center",
-                                                          "place_projects", "programme", "event", "budget_outcomes", "funded_organizations"}
+                                                          "place_projects", "programme", "event", "budget_outcomes",
+                                                          "funded_organizations", "received_funding", "sector_share"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -334,12 +367,19 @@ def route_question(question: str) -> Route:
         return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
     if is_calculation(question):
         return Route("sql", "calculation", "Асуултад өгсөн тоонуудаар бодно.")
+    if is_ministry_sector_share(question):
+        from .salary import _OTHER_MINISTRY
+
+        if not _OTHER_MINISTRY.search(question):
+            return Route("sql", "sector_share", "Ижил сар хүртэлх гүйцэтгэлийн тайланг салбараар тооцно.")
     if is_funded_organization_list(question):
         from .salary import _OTHER_MINISTRY
 
         if _OTHER_MINISTRY.search(question):
             return Route("unsupported_sql", "funded_organizations")
         return Route("sql", "funded_organizations", "Байгууллага бүрийн тайлагнасан төсвийн санхүүжилтийг шалгана.")
+    if is_received_funding_amount(question):
+        return Route("sql", "received_funding", "Авсан төсвийн санхүүжилтийг байгууллагын тайлангаас шалгана.")
     if is_oirad_impact_question(question):
         return Route("unsupported_sql", "impact", "Театрын өмнөх ба дараах хэмжилт шаардлагатай.")
     if is_project_cost_change(question):

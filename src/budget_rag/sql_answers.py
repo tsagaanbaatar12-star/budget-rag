@@ -27,7 +27,7 @@ from .recipients import loose_key
 from .shilendans import MINISTRY_ID
 from .sql_execution import (
     EXECUTION_SOURCE, OrgExecution, _execution_answer, compare_execution, execution_by_org, execution_component,
-    execution_cutoff, funded_organizations,
+    execution_cutoff, funded_organizations, received_funding, sector_share,
 )
 from .sql_investments import investment_by_place_answer, local_center_answer, place_projects_answer, project_answer, project_fields
 from .sql_national import _REVENUE_QUESTION, _national_answer
@@ -48,7 +48,7 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
         return dataset
     if dataset in {"investment_by_place", "place_projects"}:  # project templates: no new topic in the Supabase check
         return "project_metrics"
-    if dataset in {"execution", "spending_kind", "budget_outcomes", "funded_organizations"}:  # both from form 1590: no new topic in the Supabase check
+    if dataset in {"execution", "spending_kind", "budget_outcomes", "funded_organizations", "received_funding", "sector_share"}:  # both from form 1590: no new topic in the Supabase check
         return "budget_execution"
     if dataset == "reporting_gaps":
         return "coverage"
@@ -167,8 +167,12 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
         return _governor_answer(connection, question)
     if dataset == "execution":
         return _execution_answer(connection, question)
+    if dataset == "sector_share":
+        return sector_share(connection, question)
     if dataset == "funded_organizations":
         return funded_organizations(connection, question)
+    if dataset == "received_funding":
+        return received_funding(connection, question)
     if dataset == "salary":
         return salary_answer(connection, question)
     if dataset == "spending_kind":

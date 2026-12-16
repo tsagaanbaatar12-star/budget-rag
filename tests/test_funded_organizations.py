@@ -67,10 +67,78 @@ def test_revenue_sources_stays_a_distinct_question():
 
 
 @pytest.mark.skipif(not PUBLIC_INDEX_PATH.is_file(), reason="needs the published index")
-def test_screenshot_question_on_published_index(monkeypatch):
+@pytest.mark.parametrize("question", [
+    LATIN,
+    "Yamnaas sanhuujdeg gol baiguullaguudiig haruulaach",
+    "Яамнаас санхүүждэг гол байгууллагуудыг харуулаач",
+])
+def test_screenshot_question_on_published_index(monkeypatch, question):
+    from budget_rag import answer as answer_module
+
+    def unexpected(*args):
+        pytest.fail("The funded-organization route should use the published reports directly")
+
+    monkeypatch.setattr(answer_module, "_checked_reading", unexpected)
+    settings = Settings("gemini", "gemini-embedding-001", "gemini", "test", None, None, 5, 15, reread="always")
     monkeypatch.setattr(usage, "today", lambda: "2026-12-15")
     with connect_readonly(PUBLIC_INDEX_PATH) as connection:
-        answer, route, _ = answer_turn(connection, OFFLINE, LATIN)
+        answer, route, _ = answer_turn(connection, settings, question)
     assert route.dataset == "funded_organizations"
     assert "2026 онд" in answer.short and "rf=1590" in answer.short
     assert "Улсын төсвийн зарлага" not in answer.short
+
+
+@pytest.mark.skipif(not PUBLIC_INDEX_PATH.is_file(), reason="needs the published index")
+@pytest.mark.parametrize(("question", "year", "month", "amount"), [
+    ("Монгол улсын үндэсний номын сан hir ih sanhuujilt awsan be", 2026, 10, "3,160,141,800.00"),
+    ("Монгол улсын үндэсний номын сан 2025 онд хэдэн төгрөгийн санхүүжилт авсан бэ?", 2025, 12, "4,306,631,100.00"),
+])
+def test_library_funding_amount_uses_form_1590(monkeypatch, question, year, month, amount):
+    from budget_rag import answer as answer_module
+
+    def unexpected(*args):
+        pytest.fail("Actual funding is read directly from form 1590")
+
+    monkeypatch.setattr(answer_module, "_checked_reading", unexpected)
+    monkeypatch.setattr(usage, "today", lambda: "2026-12-15")
+    settings = Settings("gemini", "gemini-embedding-001", "gemini", "test", None, None, 5, 15, reread="always")
+    with connect_readonly(PUBLIC_INDEX_PATH) as connection:
+        answer, route, _ = answer_turn(connection, settings, question)
+    assert route.dataset == "received_funding"
+    assert f"{year} оны 1–{month}-р сарын өссөн дүн" in answer.short and amount in answer.short
+    assert f"ry={year}" in answer.sources[0] and f"rm={month}" in answer.sources[0]
+    assert "40340" in answer.sources[0] and "мөр " in answer.sources[0]
+    if "hir" in question:
+        assert "хэр их" in answer.note
+
+
+def test_received_amount_deduplicates_only_matching_values_in_the_same_account(index):
+    index.execute(
+        """INSERT INTO budget_execution
+           SELECT org_id,year,report_month,3,account,econ_code,econ_name,is_detail,account_check,
+                  approved_year_100th_mnt,executed_100th_mnt,source_url
+           FROM budget_execution WHERE org_id=1 AND year=2026 AND line_no=1"""
+    )
+    question = "Нэгдүгээр музей хэр их санхүүжилт авсан бэ?"
+    answer, route, _ = answer_turn(index, OFFLINE, question)
+    assert route.dataset == "received_funding" and "200.00 төгрөг" in answer.short
+
+    index.execute("UPDATE budget_execution SET executed_100th_mnt = 30000 WHERE org_id=1 AND year=2026 AND line_no=3")
+    answer, _, _ = answer_turn(index, OFFLINE, question)
+    assert "өөр өөр дүнтэй" in answer.short
+    assert "100.00 төгрөг" in answer.short and "300.00 төгрөг" in answer.short
+    assert "400.00 төгрөг" not in answer.short
+
+
+def test_requested_month_does_not_substitute_a_different_report(index):
+    question = "Нэгдүгээр музей 2026 оны 10 сард хэр их санхүүжилт авсан бэ?"
+    answer, route, _ = answer_turn(index, OFFLINE, question)
+    assert route.dataset == "received_funding"
+    assert answer.short.startswith("Энэ талаарх мэдээлэл одоогийн санд алга.")
+    assert "2026-10" in answer.short
+
+
+def test_reported_zero_is_distinct_from_missing_funding(index):
+    answer, route, _ = answer_turn(index, OFFLINE, "Хоёрдугаар музей 2026 онд хэр их санхүүжилт авсан бэ?")
+    assert route.dataset == "received_funding"
+    assert "**0.00 төгрөг**" in answer.short and "org=2" in answer.sources[0]

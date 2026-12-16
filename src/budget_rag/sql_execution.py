@@ -96,34 +96,41 @@ def _execution_source(item: OrgExecution) -> str:
     return f"[{item.name} — Шилэн дансны {item.report_month} төсвийн гүйцэтгэлийн тайлан (маягт 1590)]({item.source_url})"
 
 
-def funded_organizations(connection: sqlite3.Connection, question: str) -> SqlResult:
-    """Organizations with a positive actual budget funding line in their latest report for the year."""
+def _report_year(question: str) -> int | None:
     from .usage import today
 
     years = {int(year) for year in re.findall(r"\b(?:19|20)\d{2}\b", question)}
-    if len(years) > 1:
-        return SqlResult("Санхүүжилт авсан байгууллагуудыг аль оноор харах вэ? Нэг оныг бичнэ үү.", ())
     if years:
-        year, = years
-    else:
-        year = int(today()[:4])
-        if re.search(r"(?:өнгөрсөн|өмнөх)\s+(?:жил|он)\w*", question, re.I):
-            year -= 1
+        return next(iter(years)) if len(years) == 1 else None
+    year = int(today()[:4])
+    return year - 1 if re.search(r"(?:өнгөрсөн|өмнөх)\s+(?:жил|он)\w*", question, re.I) else year
 
-    # The same code appears on unrelated totals in some exports. Require the funding label as well.
+
+def _funding_rows(connection: sqlite3.Connection, year: int,
+                  org_id: int | None = None, report_month: str | None = None) -> list[sqlite3.Row]:
+    # Require the funding label as well as its code because the same code appears on unrelated report totals.
     labels = {"төсвөөс санхүүжих", "улсын төсвөөс санхүүжих", "төсвөөс сахнүүжих"}
-    confirmed = {}
-    for row in connection.execute(
+    rows = connection.execute(
         "WITH latest AS (SELECT org_id, MAX(report_month) AS month FROM budget_execution "
-        "WHERE year = ? GROUP BY org_id) "
-        "SELECT o.org_id, o.org_name, e.report_month, e.econ_name, e.source_url FROM latest "
+        "WHERE year = ? AND (? IS NULL OR org_id = ?) AND (? IS NULL OR report_month = ?) GROUP BY org_id) "
+        "SELECT o.org_id, o.org_name, e.report_month, e.econ_name, e.source_url, e.line_no,"
+        " e.account, e.executed_100th_mnt FROM latest "
         "JOIN budget_execution e ON e.org_id = latest.org_id AND e.report_month = latest.month "
         "JOIN organizations o ON o.org_id = e.org_id "
-        "WHERE e.year = ? AND e.org_id <> ? AND e.econ_code = '122005' AND e.executed_100th_mnt > 0 "
-        "ORDER BY o.org_name, o.org_id, e.line_no",
-        (year, year, MINISTRY_ID),
-    ):
-        if " ".join(row["econ_name"].casefold().replace("ї", "ү").split()) in labels:
+        "WHERE e.year = ? AND e.econ_code = '122005' ORDER BY o.org_name, o.org_id, e.line_no",
+        (year, org_id, org_id, report_month, report_month, year),
+    )
+    return [row for row in rows if " ".join(row["econ_name"].casefold().replace("ї", "ү").split()) in labels]
+
+
+def funded_organizations(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """Organizations with a positive actual budget funding line in their latest report for the year."""
+    year = _report_year(question)
+    if year is None:
+        return SqlResult("Санхүүжилт авсан байгууллагуудыг аль оноор харах вэ? Нэг оныг бичнэ үү.", ())
+    confirmed = {}
+    for row in _funding_rows(connection, year):
+        if row["org_id"] != MINISTRY_ID and row["executed_100th_mnt"] > 0:
             confirmed.setdefault(row["org_id"], row)
 
     if not confirmed:
@@ -141,6 +148,54 @@ def funded_organizations(connection: sqlite3.Connection, question: str) -> SqlRe
                "Тайлангийн сар байгууллага бүрээр өөр байж болно. Санд тайлан нь дутуу байгууллагын "
                "санхүүжилтийг энэ жагсаалтаар тогтоох боломжгүй.")
     return SqlResult("\n".join(lines), (EXECUTION_SOURCE,), caveats)
+
+
+def received_funding(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """Use actual funding recorded by one named organization, with the report's cumulative cutoff."""
+    from .sql_transactions import MONTH
+
+    year = _report_year(question)
+    if year is None:
+        return SqlResult("Санхүүжилтийн дүнг аль оноор харах вэ? Нэг оныг бичнэ үү.", ())
+    organizations = organizations_asked(connection, question)
+    if len(organizations) != 1:
+        return SqlResult("Санхүүжилтийн дүнг харах байгууллагын бүтэн нэрийг бичнэ үү.", ())
+    (org_id, name), = organizations
+    requested_month = MONTH.search(question) or re.search(r"\b(\d{1,2})\s+сар(?:д|ын|аар)?\b", question, re.I)
+    report_month = f"{year}-{int(requested_month[1]):02d}" if requested_month else None
+    rows = _funding_rows(connection, year, org_id, report_month)
+    if not rows:
+        url = f"{SHILENDANS_URL}/organization/{org_id}"
+        period = f"{report_month} сарын" if report_month else f"{year} оны"
+        return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. {name} · {period} "
+                         "тайлангаас санхүүжилтийн гүйцэтгэлийг тогтоох мөр олдсонгүй.",
+                         (f"[{name} · Шилэн данс]({url})",))
+
+    month = rows[0]["report_month"]
+    amounts: dict[str, dict[int, sqlite3.Row]] = {}
+    source_rows: dict[str, list[int]] = {}
+    for row in rows:
+        amounts.setdefault(row["account"], {}).setdefault(row["executed_100th_mnt"], row)
+        url = row["source_url"] or f"{SHILENDANS_URL}/organization/{org_id}"
+        source_rows.setdefault(url, []).append(row["line_no"])
+    citations = tuple(
+        f"[{name} · Шилэн данс, маягт 1590 · {month} · «Төсвөөс санхүүжих», мөр "
+        f"{', '.join(map(str, line_numbers))}]({url})"
+        for url, line_numbers in source_rows.items()
+    )
+
+    heading = f"**{name} · {year} оны 1–{int(month[-2:])}-р сарын өссөн дүн**"
+    if any(len(values) > 1 for values in amounts.values()):
+        details = [
+            f"- {row['econ_name']}, мөр {row['line_no']} · {_format_mnt(value)}"
+            for values in amounts.values() if len(values) > 1 for value, row in values.items()
+        ]
+        return SqlResult("\n".join([heading, "", "Нэг дансны санхүүжилтийн мөрүүд өөр өөр дүнтэй тайлагнагджээ.",
+                                     *details, "", "Нийт дүнг тогтоохын тулд эдгээр мөрийг нягтална уу."]), citations)
+
+    total = sum(next(iter(values)) for values in amounts.values())
+    return SqlResult(f"{heading}\n\nТөсвөөс авсан санхүүжилтийн гүйцэтгэл **{_format_mnt(total)}**.", citations,
+                     ("Дүнг байгууллагын гүйцэтгэлийн тайлангийн «Төсвөөс санхүүжих» мөрөөс авав.",))
 
 
 _AUDIT_AMOUNTS = re.compile(
@@ -646,6 +701,84 @@ def compare_execution(connection: sqlite3.Connection, plan: ExecutionComparisonP
         notes.append("Тайланд орсон 0 дүнг нийтэлснээр нь ашигласан.")
     text = "\n".join([f"**{labels[measure].capitalize()} · Шилэн дансны маягт 1590**", "", *lines])
     return SqlResult(text, tuple(sources), tuple(notes), summary=text)
+
+
+def sector_share(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """Use comparable form 1590 reports for spending shares by organization sector."""
+    from .planner import MISSING
+    from .sql_transactions import MONTH
+
+    year = _report_year(question)
+    if year is None:
+        return SqlResult("Салбаруудын хувийг аль оноор харах вэ? Нэг оныг бичнэ үү.", ())
+    if re.search(r"анх\s+батал|тодотгосон|төсвийн\s+хуулиар|улирал", question, re.I):
+        return SqlResult(f"{MISSING}. Маягт 1590-өөр байгууллагуудын жилийн тайлагнасан төсөв эсвэл ижил "
+                         "сар хүртэлх өссөн зарлагыг салбараар харуулж болно.", (EXECUTION_SOURCE,))
+
+    sport, culture, central = "Спортын салбар", "Соёлын салбар", "Яамны төв аппарат"
+    asked = [label for label in (sport, culture, "Аялал жуулчлалын салбар", "Залуучуудын салбар")
+             if re.search(rf"\b{label.casefold()}", question, re.I)]
+    known = [label for label in asked if label in {sport, culture}]
+    unavailable = [label for label in asked if label not in known]
+    if unavailable and not known:
+        return SqlResult(f"{MISSING}. {', '.join(unavailable)} · тайлангийн бүртгэлд тусдаа байгууллагын "
+                         "бүлэг байхгүй.", (EXECUTION_SOURCE,))
+
+    sectors = {row[0]: central if row[1] == "Яам" else {"Соёл": culture, "Спорт": sport}.get(row[2])
+               for row in connection.execute("SELECT org_id, org_group, sector FROM organizations")}
+    by_month: dict[str, list[OrgExecution]] = {}
+    for item in execution_by_org(connection, year):
+        if _usable(item) and sectors.get(item.org_id):
+            by_month.setdefault(item.report_month, []).append(item)
+    requested = MONTH.search(question) or re.search(r"\b(\d{1,2})\s+сар(?:д|ын|аар)?\b", question, re.I)
+    common = [month for month, items in by_month.items()
+              if {culture, sport} <= {sectors[item.org_id] for item in items}]
+    cutoff = f"{year}-{int(requested[1]):02d}" if requested else max(common, default="")
+    if cutoff not in common:
+        return SqlResult(f"{MISSING}. {cutoff or year} хугацаанд соёл, спортын байгууллагуудын ашиглах боломжтой "
+                         "ижил сар хүртэлх тайлан хэрэгтэй.", (EXECUTION_SOURCE,))
+
+    selected = by_month[cutoff]
+    approved = bool(re.search(r"батлагдсан|төлөвлө|хуваарил|ногд", question, re.I)
+                    and not re.search(r"зарцуул|бодит|гүйцэтгэл", question, re.I))
+    measure = "Жилийн тайлагнасан батлагдсан төсөв" if approved else "Тайлагнасан зарлага"
+    amounts: dict[str, list[int]] = {}
+    for item in selected:
+        bucket = amounts.setdefault(sectors[item.org_id], [0, 0])
+        bucket[0] += item.approved if approved else item.executed
+        bucket[1] += 1
+    total = sum(value for value, _ in amounts.values())
+    if not total:
+        return SqlResult(f"{MISSING}. Хамрагдсан тайлангийн нийлбэр 0 тул хувь бодох боломжгүй.",
+                         tuple(_execution_source(item) for item in selected))
+
+    month = int(cutoff[-2:])
+    percentages = {label: Decimal(value) * 100 / total for label, (value, _) in amounts.items()}
+    ranked = sorted(amounts, key=percentages.get, reverse=True)
+    heading = f"**{year} оны 1–{month}-р сарын тайлан · {measure}**"
+    coverage = f"Ижил сар хүртэлх ашиглах боломжтой {len(selected)}/{len(sectors)} байгууллагын тайланг хамруулав."
+    lines = [heading, "", coverage, f"Хувь тооцох суурь дүн **{_format_mnt(total)}**.", ""]
+    for label in known or ranked:
+        value, count = amounts[label]
+        lines.append(f"- {label} · **{percentages[label]:.1f}%** · {_format_mnt(value)} · {count} байгууллага")
+    lines.extend(("", f"**Яамны нийт төсвийн салбарын задаргаа.** {MISSING}."))
+    if unavailable:
+        lines.append(f"{', '.join(unavailable)}-ын тусдаа хувь. {MISSING}.")
+    caveats = (
+        "Байгууллагыг бүртгэсэн салбараар нь бүлэглэв. Яамны төв аппаратыг тусад нь харуулав. "
+        "Салбар хоорондын шилжүүлэг давхар бүртгэгдсэн байж болно.",
+        "Аялал жуулчлал, залуучуудын чиглэлийн тусдаа байгууллагын бүлэг энэ тайлангийн бүртгэлд байхгүй.",
+    )
+    chart = make_chart(
+        "bars", f"{measure} · салбараар", "Салбар", ["Хамрагдсан дүнд эзлэх хувь (%)"],
+        [ChartRow(label, (percentages[label],), (_format_mnt(amounts[label][0]), str(amounts[label][1])))
+         for label in ranked],
+        unit=PERCENT, columns=("Дүн", "Тайлангийн тоо"), subtitle=cutoff, source="Шилэн данс, маягт 1590",
+    )
+    ordered = sorted(selected, key=lambda item: (sectors[item.org_id] not in known, item.name))
+    sources = tuple(_execution_source(item) for item in ordered)
+    text = "\n".join(lines)
+    return SqlResult(text, sources, caveats, summary=text, chart=chart)
 
 
 # "Өнгөрсөн онтой харьцуулахад … төсөв хэдэн хувиар өссөн … Ямар салбарт хамгийн их өөрчлөлт орсон бэ?" (owner's test

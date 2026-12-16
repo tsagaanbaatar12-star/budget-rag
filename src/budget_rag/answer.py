@@ -414,7 +414,7 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
         layers = _sql_layers(answer_sql(connection, "transactions", question), connection)
         partial = bool(layers.payment_ranking and NO_INFO in layers.short)
         return replace(layers, note=understood.note if understood else "", partially_answered=partial), route, question, None
-    if route.dataset not in {"impact", "coverage", "funded_organizations"} and statistics_limits(question):
+    if route.dataset not in {"impact", "coverage", "funded_organizations", "received_funding", "sector_share"} and statistics_limits(question):
         route = Route("sql", "coverage", reason="Статистикийн давтамж, хамрах хүрээг шалгав.")
         return _sql_layers(answer_sql(connection, "coverage", question), connection), route, question, None
     # Every template Gemini can pick names one organization, so a question naming two is never re-read.
@@ -556,7 +556,10 @@ def _answer_with_data(
     if route.dataset and route.kind in {"sql", "mixed"}:
         sql_result = answer_sql(connection, route.dataset, question)
         if route.kind == "sql":
-            return _sql_layers(sql_result, connection), route
+            layers = _sql_layers(sql_result, connection)
+            if route.dataset == "sector_share" and sql_result.summary:
+                layers = replace(layers, partially_answered=True)
+            return layers, route
 
     if route.analysis:
         policy = find_policy_answer(connection, question)
