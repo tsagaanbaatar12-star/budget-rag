@@ -10,6 +10,7 @@ from decimal import Decimal
 from .ingestion import is_financing_received, is_repayable_loan
 from .months import missing_months
 from .privacy import display_name, payment_description
+from .recipients import company_candidates, company_marker, named_payment, payment_names
 from .verification import PaymentClaim
 from .sql_common import PaymentRanking, PaymentScope, SqlResult, _PORTFOLIO, _YEAR, _format_mnt, _match_parties, _readable
 
@@ -144,6 +145,13 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
             return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. {wanted} сарын гүйлгээ санд байхгүй. Санд "
                              f"{available[0]} – {available[-1]} хугацааных бий.", (TRANSACTION_SOURCE,))
     recipient, payer = (saved_recipient, saved_scope.payer) if saved_scope else _match_parties(connection, question)
+    if not breakdown and named_payment(question) and not payment_rank_dimension(question):
+        choices = company_candidates(connection, question)
+        if len(choices) > 1 or not choices and (company_marker(question) or not recipient):
+            return SqlResult("Хүлээн авагчийн бүтэн нэрийг тодруулна уу. " + ", ".join(choices),
+                             (TRANSACTION_SOURCE,))
+        if choices:
+            recipient = next(iter(choices))
     category_limit = spending_category_limit(question)
     rent = saved_scope.rent if saved_scope else is_reported_rent_question(question)
     if rent and not payer:
@@ -179,8 +187,12 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
             "ORDER BY (recipient_id LIKE 'person:%') DESC, recipient_id DESC LIMIT 1", (recipient,),
         ).fetchone()
         recipient_label = display_name(recipient, identity[0] if identity else "")
-        scope_where += " AND recipient_canonical = ?"
-        params.append(recipient)
+        names = payment_names(connection, recipient)
+        if not names:
+            return SqlResult("Ижил нэртэй хэд хэдэн регистр байна. Хүлээн авагчийн регистрийг нягтална уу.",
+                             (TRANSACTION_SOURCE,))
+        scope_where += " AND recipient_canonical IN (" + ",".join("?" for _ in names) + ")"
+        params.extend(names)
     if payer:
         scope_where += " AND org_id = ?"
         params.append(payer[0])
@@ -359,6 +371,19 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
     if breakdown:
         short.extend(("", "**Төлбөрийн тайлбар**", ""))
         short.extend(_breakdown_line(row, show_payer=payer is None) for row in matched)
+
+    if recipient and identity and identity[0].isdigit() and any(company_marker(n) for n in names):
+        conflicts = connection.execute(
+            "SELECT * FROM transactions WHERE recipient_id = ? AND recipient_canonical NOT IN (" +
+            ",".join("?" for _ in names) + ") AND report_month LIKE ? AND duplicate_of IS NULL "
+            "AND non_spending = ? AND (? IS NULL OR org_id = ?) "
+            "AND (? = 0 OR econ_code = '210304' OR econ_name = '210304') ORDER BY report_month, csv_row",
+            (identity[0], *names, params[0], asked, payer and payer[0], payer and payer[0], int(rent))).fetchall()
+        if conflicts:
+            short.extend(("", "**Нягтлах** · Ижил регистртэй ч нэр зөрсөн тул нийлбэрт оруулаагүй.", ""))
+            for row in conflicts:
+                short.append(_breakdown_line(row, show_payer=True) + " · " +
+                             display_name(row["recipient_name"], row["recipient_id"]))
 
     org_count = connection.execute("SELECT COUNT(*) FROM organizations").fetchone()[0]
     if org_count > 1:

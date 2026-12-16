@@ -17,14 +17,14 @@ from .config import Settings
 from .multipart import _FULL_SUBJECT, grouped_parts
 from .payment_evidence import work_section
 from .payment_requests import (
-    AskBack, PaymentRequest, asks_for_payments, follow_up, latin_names, merged, standalone,
-    without_subject,
+    AskBack, PaymentRequest, asks_company_amount, asks_for_payments, company_request, follow_up, latin_names,
+    merged, standalone, without_subject,
 )
 from .planner import (
     MISSING, BudgetPlan, ExecutionComparisonPlan, ExecutionComponentPlan, ExecutionPlan, ProjectPlan, _named_org,
     _named_orgs, _project_measures, plan_question, plan_route,
 )
-from .recipients import loose_key
+from .recipients import loose_key, named_payment
 from .routing import Route, mentions_ministry, route_question
 from .salary import _OTHER_MINISTRY
 from .shilendans import MINISTRY_ID
@@ -422,11 +422,17 @@ def _payment_turn(connection: sqlite3.Connection, settings: Settings, question: 
     from the request before it, else from the last answer. None: no part of the message asks for payments."""
     ranking = context.payment_ranking if context else None
     recipient = context.payment_recipient if context else None
-    if not ranking and not asks_for_payments(question):
+    if not (ranking or asks_for_payments(question) or named_payment(question) or asks_company_amount(question)):
         return None
     sections: list[PaymentRequest | AskBack | str] = []
     for part in grouped_parts(question) or [question]:
-        request = follow_up(connection, part, ranking, recipient) if ranking else None
+        request = company_request(connection, part)
+        if ranking and not isinstance(request, AskBack):
+            if isinstance(request, PaymentRequest) and not _YEAR.search(part) and not request.scope.payer:
+                request = replace(request, scope=replace(ranking.scope, month=request.scope.month or ranking.scope.month),
+                                  carried=True)
+            elif not request:
+                request = follow_up(connection, part, ranking, recipient)
         request = request or standalone(connection, part) or (None if ranking else without_subject(part))
         if isinstance(request, PaymentRequest):
             ranking, recipient = request.ranking, request.recipient

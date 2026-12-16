@@ -16,6 +16,7 @@ evidence in a comment. Never guess.
 from __future__ import annotations
 
 import re
+import sqlite3
 from dataclasses import dataclass
 
 
@@ -120,7 +121,7 @@ def find_mention(question: str, keys: dict[str, str]) -> Mention | None:
     q = loose_key(question)
     best: Mention | None = None
     for key, canonical in keys.items():
-        if not key:
+        if not key or key not in q:
             continue
         match = re.search(rf"(?<![0-9a-zа-яёөү]){re.escape(key)}", q)
         if match and (best is None or match.end() - match.start() > best.end - best.start):
@@ -144,3 +145,70 @@ def recipient_keys(canonical_names: list[str]) -> dict[str, str]:
     known = set(canonical_names)
     keys.update({loose_key(spelling): canonical for spelling, canonical in ALIASES.items() if canonical in known})
     return keys
+
+
+_COMPANY = re.compile(r"\b(?:ххк|хк|llc|компани)(?:ар|аар|аас|ас|д|дээр|ийн|йн|ны|тай|тайгаа)?\b", re.I)
+_TO_NAME = re.compile(r"[а-яёөүa-z»”]-д\b.*(?:хэд|шилжүүл|төлс|гүйлгээ)", re.I)
+
+
+def company_key(name: str) -> str:
+    return re.sub(r"\s+", "", re.sub(r" (?:ххк|хк|llc|компани)$", "", loose_key(name)))
+
+
+def company_marker(question: str) -> bool:
+    return bool(_COMPANY.search(question))
+
+
+def named_payment(question: str) -> bool:
+    return company_marker(question) or bool(_TO_NAME.search(question))
+
+
+def company_candidates(connection: sqlite3.Connection, question: str) -> dict[str, set[str]]:
+    """Match whole company names. Only collapse spelling variants backed by one register."""
+    words = loose_key(question).split()
+    ends = [i for i, word in enumerate(words) if _COMPANY.fullmatch(word)]
+    if not ends:
+        ends = [i for i, word in enumerate(words) if word == "д" and i] or list(range(1, len(words) + 1))
+    minimum = 2 if named_payment(question) else 5
+    spans = {}
+    for end in ends:
+        for start in range(end):
+            phrase = " ".join(words[start:end])
+            key = phrase.replace(" ", "")
+            if len(key) >= minimum:
+                spans[key] = phrase
+    found = {}
+    for name, register in connection.execute(
+        "SELECT DISTINCT recipient_canonical, recipient_id FROM transactions WHERE recipient_id NOT LIKE 'person:%'"
+    ):
+        key = company_key(name)
+        if key in spans and (_COMPANY.search(name) or register.isdigit()):
+            found.setdefault(key, []).append((name, register))
+    result = {}
+    for key, pairs in found.items():
+        phrase = spans[key]
+        if any(phrase != spans[k] and f" {phrase} " in f" {spans[k]} " for k in found):
+            continue
+        ids = {reg for _, reg in pairs}
+        if not any(_COMPANY.search(name) for name, _ in pairs) and not _COMPANY.search(question):
+            continue
+        if len(ids) == 1 and "" not in ids:
+            pairs = [max(pairs, key=lambda pair: (len(pair[0]), pair[0]))]
+        for name, _ in pairs:
+            result[name] = {phrase}
+    return result
+
+
+def payment_names(connection: sqlite3.Connection, name: str) -> tuple[str, ...]:
+    """An exact spelling may expand only to names with the same unambiguous organization ID."""
+    ids = [row[0] for row in connection.execute(
+        "SELECT DISTINCT recipient_id FROM transactions WHERE recipient_canonical = ?", (name,))]
+    if len(ids) > 1 and company_marker(name):
+        return ()
+    if len(ids) != 1 or not ids[0].isdigit():
+        return (name,)
+    rows = connection.execute(
+        "SELECT DISTINCT recipient_canonical FROM transactions WHERE recipient_id = ? "
+        "AND recipient_canonical NOT IN (SELECT recipient_canonical FROM transactions WHERE recipient_id <> ?)",
+        (ids[0], ids[0]))
+    return tuple(sorted({name} | {r[0] for r in rows if company_key(r[0]) == company_key(name)}))

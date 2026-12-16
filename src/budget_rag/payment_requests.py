@@ -10,7 +10,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, field, replace
 
-from .recipients import loose_key, recipient_keys
+from .recipients import company_candidates, company_marker, loose_key, named_payment, recipient_keys
 from .routing import route_question
 from .salary import _OTHER_MINISTRY
 from .sql_common import PaymentRanking, PaymentScope, _YEAR, _match_parties
@@ -19,7 +19,10 @@ from .sql_transactions import MONTH, is_reported_rent_question, payment_rank_dim
 _ENDING = r"(?:ын|ийн|ны|ний|д|т|нд|аас|ээс|оос|өөс|наас|нээс|ноос|нөөс)?"
 _DETAILS = re.compile(r"\bзад(?:аргаа|ал|ла)\w*|\bгүйлгээ(?:ний|г|нүүд\w*)?\s+(?:дэлгэрэнгүй|бүр|харуул|жагсаа|нэгбүрчлэн)",
                       re.I)
-_WORK = re.compile(r"\bю(?:у|уг)\s+(?:хийсэн|хийв|хийжээ|гүйцэтгэсэн)\b|"
+_WORK = re.compile(r"\b(?:юу|ямар\s+аж\w+)\s+(?:хийлгэ\w*|хийж\s+өг\w*|худалдаж\s+ав\w*)|"
+                   r"\bямар\s+(?:үйлчилгээ|тендер|бараа|ажил)\s+(?:үзүүл|ав|нийлүүл|гүйцэтг)\w*|"
+                   r"\bямар\s+ажлын\s+төлөө|\bюуны\s+төлөө|"
+                   r"\bю(?:у|уг)\s+(?:хийсэн|хийв|хийжээ|гүйцэтгэсэн)\b|"
                    r"\bямар\s+(?:ажил|ажлыг|ажлууд|ажлуудыг)\s+(?:хийсэн|хийв|хийжээ|гүйцэтгэсэн)\b|"
                    r"\bюунд\s+(?:зарцуулсан|зориулсан|ашигласан)\b|"
                    r"\b(?:хийсэн|гүйцэтгэсэн)\s+аж(?:ил|л)\w*|\bажл(?:ын|уудын)\s+(?:гүйцэтгэл|үр\s+дүн)\w*", re.I)
@@ -56,6 +59,42 @@ class AskBack:
 
 def asks_for_payments(question: str) -> bool:
     return bool(_DETAILS.search(question) or _WORK.search(question))
+
+
+def asks_company_amount(question: str) -> bool:
+    return bool(re.search(r"хэд(?:эн|ийг)?\s+(?:төгрөг|мөнгө|төлбөр)?\s*(?:авсан|төлсөн|шилжүүлсэн)", question, re.I))
+
+
+def company_request(connection: sqlite3.Connection, question: str) -> PaymentRequest | AskBack | None:
+    """Resolve a named supplier before a re-read can turn its work into a portfolio total."""
+    work = bool(_WORK.search(question))
+    explicit = named_payment(question)
+    if not (work or _DETAILS.search(question) or asks_company_amount(question) or explicit and _MONEY.search(question)):
+        return None
+    if payment_rank_dimension(question) or re.search(r"журам|зөрч|дундаж|хэдэн\s+гүйлгээ", question, re.I):
+        return None
+    found = company_candidates(connection, question)
+    if not found:
+        if (explicit and not _REFERENCE.search(question)
+                and (company_marker(question) or not _named(connection, question))):
+            return _which(())
+        return None
+    if len(found) > 1:
+        return _which(found)
+    recipient, spellings = next(iter(found.items()))
+    years = set(map(int, _YEAR.findall(question)))
+    months = set(map(int, MONTH.findall(question)))
+    if len(years) > 1 or len(months) > 1 or _OTHER_SCOPE.search(question):
+        return AskBack("Гүйлгээний задаргааг аль он, сараар харах вэ?")
+    rest = _without(loose_key(question), spellings)
+    if _OTHER_MINISTRY.search(rest):
+        return AskBack("Төлсөн байгууллагын нэрийг тодруулна уу.")
+    _, payer = _match_parties(connection, rest)
+    if not payer and re.search(r"\b(?:музей|театр|яам|номын сан)\w*", rest):
+        return AskBack("Төлсөн байгууллагын нэрийг тодруулна уу.")
+    scope = PaymentScope(next(iter(years), None), next(iter(months), None), payer, "",
+                         is_reported_rent_question(question))
+    return PaymentRequest(scope, recipient, work)
 
 
 def _recipient_names(connection: sqlite3.Connection, scope: PaymentScope | None = None) -> dict[str, str]:

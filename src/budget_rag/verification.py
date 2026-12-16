@@ -118,16 +118,20 @@ def verify_payments(connection: sqlite3.Connection, result: SqlResult) -> tuple[
     if claim is None:
         return ()
     from .sql_transactions import _monthly_sources
+    from .recipients import payment_names
+
+    names = payment_names(connection, claim.recipient) if claim.recipient else (None,)
+    placeholders = ",".join("?" for _ in names)
 
     rows = connection.execute(
         "SELECT csv_row, report_month, source_row_no, amount_100th_mnt, source_url, org_id, org_name "
         "FROM transactions WHERE (? IS NULL OR substr(report_month, 1, 4) = ?) "
         "AND (? IS NULL OR substr(report_month, 6, 2) = ?) "
-        "AND (? IS NULL OR org_id = ?) AND (? IS NULL OR recipient_canonical = ?) "
+        f"AND (? IS NULL OR org_id = ?) AND (? IS NULL OR recipient_canonical IN ({placeholders})) "
         "AND non_spending = ? AND duplicate_of IS NULL AND (? = 0 OR econ_code = '210304' OR econ_name = '210304') "
         "ORDER BY report_month, org_id, csv_row",
         (claim.year, str(claim.year), claim.month, f"{claim.month or 0:02d}", claim.payer_id, claim.payer_id,
-         claim.recipient, claim.recipient, claim.kind, int(claim.rent)),
+         claim.recipient, *names, claim.kind, int(claim.rent)),
     ).fetchall()
     issues = []
     if tuple(row["csv_row"] for row in rows) != claim.csv_rows:

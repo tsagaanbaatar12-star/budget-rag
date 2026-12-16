@@ -59,7 +59,10 @@ CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна",
               "tegvel": "тэгвэл", "tegwel": "тэгвэл", "tegeed": "тэгээд", "yronhii": "ерөнхий",
               # "uur" was read as "үр", "ug" as "уг"
               "uur": "өөр", "ugnuu": "өгнө үү", "uguuch": "өгөөч", "ugooch": "өгөөч", "ogooch": "өгөөч",
-              "zadlaj": "задалж", "hd": "хэд", "hhd": "хэд", "hdn": "хэдэн", "tusv": "төсөв", "hir": "хэр"}
+              "zadlaj": "задалж", "hd": "хэд", "hhd": "хэд", "hdn": "хэдэн", "tusv": "төсөв", "hir": "хэр",
+              "ym": "юм", "company": "компани", "companyaar": "компаниар", "kompaniar": "компаниар",
+              "kompani": "компани", "hhk": "ХХК", "khkhk": "ХХК", "hiilgesen": "хийлгэсэн",
+              "hiilgej": "хийлгэж", "hiij": "хийж", "ugsun": "өгсөн", "uilchilgee": "үйлчилгээ"}
 KNOWN_PREFIX = 5  # Vocabulary.knows: "метроны" is unknown, "төсвийн" known
 MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
 
@@ -135,6 +138,7 @@ class Vocabulary:
     """Cyrillic words with their frequency, looked up by latin_key."""
 
     def __init__(self, texts: Iterable[str]) -> None:
+        self.companies: dict[str, str] = {}
         counts = Counter(word.casefold() for text in texts for word in _CYRILLIC_WORD.findall(text))
         counts.update({word: 1000 for word in QUESTION_WORDS})  # common in questions, rare in documents
         self._prefixes = {word[:KNOWN_PREFIX] for word in counts}
@@ -309,6 +313,10 @@ def to_cyrillic(question: str, vocabulary: Vocabulary, keep: tuple[str, ...] = (
             # The planner reads the Latin project prefix UT under its indexed spelling, УТ.
             return "УТ" if _PROJECT_UT.match(question, match.start()) else word
         ordinal = bool(_LATIN_ORDINAL.match(question, max(0, match.start() - 1)))
+        company = vocabulary.companies.get(word.casefold().replace("kh", "h"))
+        if company:
+            words += 1
+            return _same_case(word, company)
         if mixed and not (_is_request_word(word) or ordinal) and (
             len(word) == 1 or word.isupper() or word[0].isupper() and not vocabulary.has(word)
         ):
@@ -325,6 +333,7 @@ def to_cyrillic(question: str, vocabulary: Vocabulary, keep: tuple[str, ...] = (
         return _same_case(word, found)
 
     text = _LATIN_WORD.sub(convert, question)
+    text = re.sub(r"\bкомпани-аар\b", "компаниар", text, flags=re.I)
     for pattern, spelling in _ORGANIZATION_SPELLINGS:
         text = pattern.sub(spelling, text)
     return Conversion(text, tuple(unknown), words)
@@ -397,4 +406,20 @@ def _build_vocabulary(connection: sqlite3.Connection) -> Vocabulary:
             texts.extend(row[0] for row in connection.execute(query))
         except sqlite3.Error:  # an older index without that table
             continue
-    return Vocabulary(texts)
+    vocabulary = Vocabulary(texts)
+    # Whole company names only. Never learn personal names or fuzzy-match a supplier.
+    from .recipients import company_key
+    try:
+        rows = connection.execute("SELECT DISTINCT recipient_canonical FROM transactions "
+                                  "WHERE recipient_id NOT LIKE 'person:%'")
+    except sqlite3.OperationalError:
+        return vocabulary
+    for (name,) in rows:
+        if not re.search(r" (?:ХХК|ХК)$", name, re.I):
+            continue
+        base = company_key(name)
+        key = _romanize(base)
+        if len(key) >= 5 and key.isascii() and key.isalpha():
+            if vocabulary.companies.setdefault(key, base) != base:
+                vocabulary.companies[key] = ""
+    return vocabulary

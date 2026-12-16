@@ -17,7 +17,7 @@ from .glossary import (
 from . import question_types
 from .policy_analysis import find_answer as find_policy_answer
 from .interpretation import asks_figure, interpret, keeps_subject, unclear_reason
-from .recipients import loose_key
+from .recipients import loose_key, named_payment
 from .retrieval import (WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, names_governor,
                         only_other_governors, other_governors, rank)
 from .multipart import Part, grouped_parts, resolve_part
@@ -467,6 +467,8 @@ def _checked_reading(settings: Settings, original: str, question: str):
     """Gemini's reading of the question as typed; one that lost the question's subject is not used (its `need`
     still counts). `question` is the Cyrillic form, so a Latin "tsalind" is checked too."""
     reading = interpret(settings, original, cached_glossary(GLOSSARY_PATH))
+    if reading and reading.intent == "payments_total" and named_payment(question):
+        return replace(reading, canonical="")
     if reading and reading.canonical and not keeps_subject(question, reading.canonical):
         return replace(reading, canonical="")
     return reading
