@@ -18,6 +18,7 @@ def entry(term: str, row: int = 2) -> GlossaryEntry:
 GLOSSARY = [
     entry("батлагдсан төсөв", 2),
     entry("тодотгосон төсөв", 3),
+    entry("тодотгосон хууль", 8),
     entry("үлдэгдэл", 4),
     entry("санхүүжилт", 5),
     entry("гадаад зээл, тусламжийн санхүүжилт", 6),
@@ -44,6 +45,9 @@ def terms(question: str) -> list[str]:
         ("ТЕЗ гэж хэн бэ?", ["төсвийн ерөнхийлөн захирагч"]),
         ("Тезис гэж юу вэ?", []),
         ("Тодотгол гэж юу вэ?", ["тодотгосон төсөв"]),
+        # the law's amended version is its own term, not the amended budget (owner's screenshot, 2026-12-16)
+        ("тодотгосон хууль гэж юу вэ", ["тодотгосон хууль"]),
+        ("Тодотгосон хуулийн утгыг тайлбарла", ["тодотгосон хууль"]),
     ],
 )
 def test_find_terms(question, expected):
@@ -80,3 +84,14 @@ def test_standalone_definition_excludes_a_combined_definition_and_number_request
     entries = tuple(GLOSSARY)
     assert standalone_definition("Тодотгосон төсөв гэж юу вэ?", entries) == [entries[1]]
     assert standalone_definition("Тодотгосон төсөв гэж юу вэ, 2026 онд хэд вэ?", entries) == []
+
+
+def test_the_real_glossary_has_the_amended_law_as_its_own_term():
+    from budget_rag.config import GLOSSARY_PATH
+    from budget_rag.glossary import cached_glossary
+
+    real = cached_glossary(GLOSSARY_PATH)
+    assert [e.term for e in find_terms("тодотгосон хууль гэж юу вэ", real)] == ["тодотгосон хууль"]
+    assert [e.term for e in find_terms("тодотгосон төсөв гэж юу вэ", real)] == ["тодотгосон төсөв"]
+    law = next(e for e in real if e.term == "тодотгосон хууль")
+    assert "Жишээ (хийсвэр)" in law.example and ";" not in law.explanation
