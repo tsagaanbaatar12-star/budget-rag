@@ -13,6 +13,7 @@ from budget_rag.budget_law import AMENDED, ORIGINAL, parse_law
 from budget_rag.db import connect
 from budget_rag.routing import route_question
 from budget_rag.sql_answers import MINISTER, answer_sql
+from budget_rag.sql_coverage import CoverageQuery, check_coverage
 
 URL = "https://legalinfo.mn/mn/detail?lawId=1"
 AMENDMENT_NOTE = "<p>/Энэ зүйлд 2026 оны 10 дугаар сарын 16-ны өдрийн хуулиар өөрчлөлт оруулсан./</p>"
@@ -325,6 +326,20 @@ def test_what_the_database_holds_is_counted_from_the_tables(two_years):
     assert not any("Шилэн данс" in line for line in lines)   # no payments in this index: not claimed
     assert lines[-1].endswith("одоогийн санд алга.")
     assert result.source_lines[0].startswith("[Монгол Улсын 2026 оны төсвийн тухай хууль")  # the newest law first
+
+
+def test_law_coverage_tells_years_and_versions_apart(two_years):
+    held = check_coverage(two_years, CoverageQuery("budget_law"))
+    assert held.periods == {ORIGINAL: ("2026",), AMENDED: ("2025", "2026")}
+    missing = check_coverage(two_years, CoverageQuery("budget_law", year=2025, version=ORIGINAL))
+    assert missing.status == "not_in_index" and "одоогийн санд алга" in missing.message
+    assert AMENDED in missing.nearby[0].message and f"({URL}2025)" in missing.nearby[0].sources[0]
+    year = check_coverage(two_years, CoverageQuery("budget_law", year=2027))
+    assert year.status == "not_in_index" and "2025, 2026" in year.nearby[0].message
+    month = check_coverage(two_years, CoverageQuery("budget_law", year=2026, month=3))
+    assert month.status == "not_in_index"
+    both = check_coverage(two_years, CoverageQuery("budget_law", year=2026, scope="state"))
+    assert both.status == "available" and len(both.sources) == 2
 
 
 # --- which sectors get the most money (owner's screenshot, 2026-12-12: "санд алга" although the law has it) ---
