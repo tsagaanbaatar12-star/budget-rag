@@ -18,6 +18,7 @@ def entry(term: str, row: int = 2) -> GlossaryEntry:
 GLOSSARY = [
     entry("батлагдсан төсөв", 2),
     entry("тодотгосон төсөв", 3),
+    entry("тодотгосон хууль", 8),
     entry("үлдэгдэл", 4),
     entry("санхүүжилт", 5),
     entry("гадаад зээл, тусламжийн санхүүжилт", 6),
@@ -44,6 +45,9 @@ def terms(question: str) -> list[str]:
         ("ТЕЗ гэж хэн бэ?", ["төсвийн ерөнхийлөн захирагч"]),
         ("Тезис гэж юу вэ?", []),
         ("Тодотгол гэж юу вэ?", ["тодотгосон төсөв"]),
+        # the law's amended version is its own term, not the amended budget (owner's screenshot, 2026-12-16)
+        ("тодотгосон хууль гэж юу вэ", ["тодотгосон хууль"]),
+        ("Тодотгосон хуулийн утгыг тайлбарла", ["тодотгосон хууль"]),
     ],
 )
 def test_find_terms(question, expected):
@@ -74,3 +78,14 @@ def test_two_sources_of_a_term_are_not_parted_by_a_semicolon():
     """Owner, 2026-12-11: citizens read ";" as an error; the CSV keeps it, the answer says "ба"."""
     two = replace(entry("үлдэгдэл", 4), source="Төсвийн тухай хууль, 4.1 (https://a); Шилэн данс (https://b)")
     assert entry_layers([two])[2][0].startswith("Төсвийн тухай хууль, 4.1 (https://a) ба Шилэн данс (https://b) [")
+
+
+def test_the_real_glossary_has_the_amended_law_as_its_own_term():
+    from budget_rag.config import GLOSSARY_PATH
+    from budget_rag.glossary import cached_glossary
+
+    real = cached_glossary(GLOSSARY_PATH)
+    assert [e.term for e in find_terms("тодотгосон хууль гэж юу вэ", real)] == ["тодотгосон хууль"]
+    assert [e.term for e in find_terms("тодотгосон төсөв гэж юу вэ", real)] == ["тодотгосон төсөв"]
+    law = real[-1]
+    assert law.term == "тодотгосон хууль" and "Жишээ (хийсвэр)" in law.example and ";" not in law.explanation
