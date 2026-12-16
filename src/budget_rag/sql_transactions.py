@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from .ingestion import is_financing_received, is_repayable_loan
 from .months import missing_months
+from .privacy import display_name, payment_description
 from .verification import PaymentClaim
 from .sql_common import PaymentRanking, PaymentScope, SqlResult, _PORTFOLIO, _YEAR, _format_mnt, _match_parties, _readable
 
@@ -123,10 +124,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
     year = saved_scope.year if saved_scope else (years[0] if years else None)
     available = sorted(row[0] for row in connection.execute("SELECT DISTINCT report_month FROM transactions"))
     if not available:
-        return SqlResult("Гүйлгээний мэдээлэл одоогийн санд алга.", (TRANSACTION_SOURCE,))
+        return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга. Гүйлгээний мэдээлэл байхгүй.", (TRANSACTION_SOURCE,))
     if year is not None and not any(month.startswith(f"{year}-") for month in available):
         return SqlResult(
-            f"{year} оны гүйлгээний мөр одоогийн санд алга. Санд {available[0]} – {available[-1]} хугацааны гүйлгээ байна.",
+            f"Энэ талаарх мэдээлэл одоогийн санд алга. {year} оны гүйлгээний мэдээлэл байхгүй. "
+            f"Санд {available[0]} – {available[-1]} хугацааны гүйлгээ байна.",
             (TRANSACTION_SOURCE,),
         )
     period = f"{year} оны" if year else f"{available[0]} – {available[-1]} хугацааны"
@@ -170,7 +172,13 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
         )
     scope_where = "report_month LIKE ?"
     params: list[object] = [(f"{year}-" if year else "%-") + (f"{month:02d}" if month else "%")]
+    recipient_label = ""
     if recipient:
+        identity = connection.execute(
+            "SELECT recipient_id FROM transactions WHERE recipient_canonical = ? "
+            "ORDER BY (recipient_id LIKE 'person:%') DESC, recipient_id DESC LIMIT 1", (recipient,),
+        ).fetchone()
+        recipient_label = display_name(recipient, identity[0] if identity else "")
         scope_where += " AND recipient_canonical = ?"
         params.append(recipient)
     if payer:
@@ -189,7 +197,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
     counted_where = scope_where + " AND duplicate_of IS NULL"
     where = counted_where + f" AND non_spending = '{asked}'"
     matched = connection.execute(
-        f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, source_url, "
+        f"SELECT csv_row, report_month, source_row_no, amount_100th_mnt, recipient_name, recipient_id, source_url, "
         f"date_month_mismatch, late_payment_for, org_id, org_name, internal_transfer, econ_code, econ_name, "
         f"transaction_description, transaction_date, date_blank FROM transactions WHERE {where} ORDER BY report_month, org_id, csv_row",
         params,
@@ -205,7 +213,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
         if payer:
             subject += f" {payer[1]} (төлөгч)"
         if recipient:
-            subject += f" {recipient} хүлээн авагчийн"
+            subject += f" {recipient_label} хүлээн авагчийн"
         if rent:
             return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга", (TRANSACTION_SOURCE,))
         what = _NON_SPENDING_NOUNS.get(asked, "гүйлгээний")
@@ -231,7 +239,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
     amount_question = re.search(r"дундаж|average", question, re.I)
     scope = f"{period} Шилэн дансны {len(matched)} гүйлгээний"
     if recipient:
-        scope += f" {recipient} хүлээн авагчийн"
+        scope += f" {recipient_label} хүлээн авагчийн"
     if asked:
         text = (f"{period} {NON_SPENDING_LABELS[asked]}: {len(matched)} гүйлгээ, нийт {_format_mnt(total)}.\n"
                 + _by_org_year(matched, top=15))
@@ -255,7 +263,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
     elif rank_question and not recipient:
         grouped = connection.execute(
             f"SELECT recipient_canonical, SUM(amount_100th_mnt) AS amount, COUNT(*) AS n, "
-            f"MAX(internal_transfer) AS internal, GROUP_CONCAT(csv_row) AS csv_rows "
+            f"MAX(internal_transfer) AS internal, GROUP_CONCAT(csv_row) AS csv_rows, "
+            f"CASE WHEN MAX(recipient_id LIKE 'person:%') THEN 'person:hidden' ELSE MAX(recipient_id) END AS recipient_id "
             f"FROM transactions WHERE {where} GROUP BY recipient_canonical ORDER BY amount DESC, recipient_canonical LIMIT 10",
             params,
         ).fetchall()
@@ -265,7 +274,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
         paid_by = f" — төлөгч нь {payer[1]}" if payer else ""
         lines = [f"{period} хамгийн их мөнгө хүлээн авсан 10{paid_by} (давхардсан байж болзошгүй мөрийг хассан):"]
         lines.extend(
-            f"{i}. {row['recipient_canonical']}{' (яамны багцын байгууллага)' if row['internal'] else ''}"
+            f"{i}. {display_name(row['recipient_canonical'], row['recipient_id'])}{' (яамны багцын байгууллага)' if row['internal'] else ''}"
             f" — {_format_mnt(row['amount'])} ({row['n']} мөр)" + _marks(row["csv_rows"], doubtful, financing, loans)
             for i, row in enumerate(grouped, 1)
         )
@@ -274,7 +283,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
         for i, row in enumerate(grouped, 1):
             marks = _marks(row["csv_rows"], doubtful, financing, loans)
             sign = " ⚠" if "⚠" in marks else " ℹ" if "ℹ" in marks else ""
-            short.append(f"{i}. {row['recipient_canonical']}{' (яамны багцын байгууллага)' if row['internal'] else ''}"
+            short.append(f"{i}. {display_name(row['recipient_canonical'], row['recipient_id'])}{' (яамны багцын байгууллага)' if row['internal'] else ''}"
                          f" — {_readable(row['amount'])}{sign}")
         if any(line.endswith(("⚠", "ℹ")) for line in short):
             short.append("⚠ / ℹ тэмдгийн учрыг «Дэлгэрэнгүй» хэсгээс харна уу.")
@@ -458,7 +467,7 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
         )
     if month_mismatches:
         caveats.append(f"report_month ба transaction_date сар зөрсөн {month_mismatches} мөр байна. Тайлангийн сарыг хугацааны шүүлтэд ашиглав.")
-    spellings = sorted({row["recipient_name"] for row in matched})
+    spellings = sorted({display_name(row["recipient_name"], row["recipient_id"]) for row in matched})
     if recipient and len(spellings) > 1:
         caveats.append(
             f"Эх сурвалжид энэ хүлээн авагчийг {len(spellings)} янзаар бичсэн ({', '.join(spellings)}). "
@@ -476,7 +485,8 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
 
 
 def _breakdown_line(row: sqlite3.Row, *, show_payer: bool) -> str:
-    description = " ".join(row["transaction_description"].split()) or "Тайлбар бичээгүй"
+    safe_text = payment_description(row["transaction_description"], row["recipient_name"], row["recipient_id"])
+    description = " ".join(safe_text.split()) or "Тайлбар бичээгүй"
     description = re.sub(r"([\\`*_\[\]<>])", r"\\\1", description)
     date = "Огноо бичээгүй" if row["date_blank"] else row["transaction_date"]
     row_no = row["source_row_no"] or "дугааргүй"
@@ -536,7 +546,9 @@ def _listed(rows: list[sqlite3.Row], top: int = 5) -> str:
     largest = sorted(rows, key=lambda row: -int(row["amount_100th_mnt"]))
     listed = ", ".join(
         f"CSV мөр {row['csv_row']}: {_format_mnt(row['amount_100th_mnt'])} ({row['org_name']} → "
-        f"{row['recipient_name']}, \"{row['transaction_description']}\", {row['source_url']})" for row in largest[:top])
+        f"{display_name(row['recipient_name'], row['recipient_id'])}, "
+        f'"{payment_description(row["transaction_description"], row["recipient_name"], row["recipient_id"])}", '
+        f"{row['source_url']})" for row in largest[:top])
     return listed + (f" … +{len(rows) - top}" if len(rows) > top else "")
 
 

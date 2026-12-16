@@ -82,7 +82,7 @@ def test_ranking_groups_case_variants(load_transactions):
 def test_year_not_in_data_is_reported_not_guessed(load_transactions):
     connection = load_transactions([tx("2025-01", "1000000.00", "Сангийн яам")])
     result = answer_sql(connection, "transactions", "2023 онд нийт хэдэн төгрөг зарцуулсан бэ?")
-    assert "2023 оны гүйлгээний мөр одоогийн санд алга" in result.text
+    assert result.text.startswith("Энэ талаарх мэдээлэл одоогийн санд алга. 2023 оны")
 
 
 def test_unknown_recipient_is_not_matched_to_another(load_transactions):
@@ -129,7 +129,7 @@ def test_no_year_means_whole_period_and_gaps_are_reported(load_transactions):
 def test_year_outside_data_says_which_period_exists(load_transactions):
     connection = load_transactions([tx("2025-01", "1000000.00", DIPLOMAT)])
     result = answer_sql(connection, "transactions", f"2019 онд {DIPLOMAT}т хэдэн төгрөг шилжүүлсэн бэ?")
-    assert "2019 оны гүйлгээний мөр одоогийн санд алга" in result.text
+    assert result.text.startswith("Энэ талаарх мэдээлэл одоогийн санд алга. 2019 оны")
     assert "2025-01 – 2025-01" in result.text
 
 

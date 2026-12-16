@@ -17,6 +17,8 @@ import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from .privacy import payment_description
+
 # Spending codes: 21.. current, 22.. capital. Other lines (1.. income, 26.., 3.. balances and
 # financing) are not spending. Checked on the ministry's 2025 report: its 21.. detail lines add up
 # exactly to "НИЙТ ЗАРЛАГА" (7,075,728,586.03).
@@ -453,7 +455,7 @@ def describe(item: OrgYear, display_name=lambda name, recipient_id="": name) -> 
     if item.excess_100th_mnt:
         lines.append(excess_sentence(item) + " Хамгийн том гүйлгээ:")
         lines += [f"  {p.month} — {_million(p.amount_100th_mnt)} — {display_name(p.recipient, p.recipient_id)}: "
-                  f"\"{p.description}\" ({p.source_url})"
+                  f"\"{payment_description(p.description, p.recipient, p.recipient_id)}\" ({p.source_url})"
                   + (f" ⚠ дүн алдаатай байж болзошгүй: {p.doubtful}" if p.doubtful else "") for p in item.largest]
     if item.missing_months:
         lines.append(f"Гүйлгээний тайлангүй сар: {', '.join(item.missing_months)}")

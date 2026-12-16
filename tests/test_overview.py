@@ -226,7 +226,7 @@ def test_public_index_copy_hides_citizen_register_hashes(index, tmp_path):
     source = Path(index.execute("PRAGMA database_list").fetchone()[2])
     index.close()
     result = publish_index(source, tmp_path / "public" / "index.sqlite3")
-    assert result["hidden_registers"] == 1
+    assert result["hidden_registers"] == 1 and result["private_rows"] >= 1
     raw = (tmp_path / "public" / "index.sqlite3").read_bytes()
     assert b"person:0123456789ab" not in raw and b"person:hidden" in raw
     assert b"person:0123456789ab" in source.read_bytes()  # the local index is unchanged

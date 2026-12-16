@@ -91,6 +91,26 @@ def is_definition_question(question: str) -> bool:
     return bool(_DEFINITION.search(question))
 
 
+_STANDALONE_DEFINITION = re.compile(
+    r"^\s*(?:төсвийн\s+тайланд\s+гардаг\s+)?(?P<term>.+?)\s+"
+    r"(?:(?:гэж|гэдэг(?:\s+нь)?)\s+(?:юу|хэн|ямар\s+утгатай)\s+(?:вэ|бэ)|"
+    r"(?:гэсэн\s+(?:үгийг|нэр\s+томьёог)\s+)?(?:энгийнээр\s+)?"
+    r"(?:тайлбарла(?:ач|ж\s+өгөөч)?|ойлгуулаад\s+өгөөч))\s*[.?!]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def standalone_definition(question: str, entries: tuple[GlossaryEntry, ...]) -> list[GlossaryEntry]:
+    """Find a whole-term request before its words can be mistaken for a calculation."""
+    match = _STANDALONE_DEFINITION.fullmatch(question)
+    if match is None:
+        return []
+    subject = _normalize(match["term"].strip(" «»“”\"'"))
+    matching_term = next((_normalize(term) for alias, term in ALIASES.items()
+                          if _normalize(alias) == subject), subject)
+    return [entry for entry in entries if _normalize(entry.term) == matching_term]
+
+
 def find_terms(question: str, entries: tuple[GlossaryEntry, ...] | list[GlossaryEntry]) -> list[GlossaryEntry]:
     """All glossary entries mentioned in the question, in the order they appear.
 

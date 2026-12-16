@@ -93,7 +93,7 @@ def reporting_gaps(connection: sqlite3.Connection, year: int | None = None) -> l
 
 
 def doubtful_payments(connection: sqlite3.Connection) -> list[ReviewItem]:
-    from .anomaly import display_name, is_individual, mask_people
+    from .privacy import display_name, payment_description
     from .completeness import doubtful_amounts
 
     reasons = doubtful_amounts(connection)
@@ -106,8 +106,7 @@ def doubtful_payments(connection: sqlite3.Connection) -> list[ReviewItem]:
         "ORDER BY amount_100th_mnt DESC", list(reasons)).fetchall()
     items = []
     for row in rows:
-        person = is_individual(row["recipient_canonical"], row["recipient_id"] or "")
-        description = mask_people(row["transaction_description"] or "", row["recipient_name"] if person else "")
+        description = payment_description(row["transaction_description"], row["recipient_name"], row["recipient_id"])
         items.append(ReviewItem(
             f"{row['transaction_date']} — {readable_amount(row['amount_100th_mnt'] / 100)} — {row['org_name']}",
             (f"Хүлээн авагч: {display_name(row['recipient_canonical'], row['recipient_id'] or '')}",

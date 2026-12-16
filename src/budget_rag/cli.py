@@ -349,7 +349,8 @@ def main(argv: list[str] | None = None) -> int:
 
             result = publish_index(args.index, args.target)
             print(f"{args.target}: {result['bytes'] / 1_000_000:.1f} MB; хувь хүний регистрийн хэш нуусан: "
-                  f"{result['hidden_registers']} мөр. Git-д commit хийж push хийхэд апп шинэчлэгдэнэ.")
+                  f"{result['hidden_registers']} мөр. Хүлээн авагчийг нууцалсан {result['private_rows']} мөр. "
+                  "Git-д commit хийж push хийхэд апп шинэчлэгдэнэ.")
             return 0
         if args.command == "collect-revenue":
             import time

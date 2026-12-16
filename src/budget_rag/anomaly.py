@@ -27,6 +27,7 @@ from .completeness import doubtful_amounts
 from .db import reported_months
 from .ingestion import is_financing_received
 from .months import missing_months_before
+from .privacy import display_name, is_individual, mask_people, payment_description
 from .shilendans import BLANK_RECIPIENT, MINISTRY_ID
 
 # 2026-12-10: log_ratio_to_payer replaced log_amount (still computed, used in the reasons). 88 organizations
@@ -302,46 +303,6 @@ def ranked(features: pd.DataFrame, scores: Scores) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- explanations
 
-_ORG_WORDS = re.compile(
-    r"ххк|\bхк\b|газар|яам|сан\b|хороо|төв|театр|музей|сургууль|холбоо|нийгэмлэг|ордон|алба|"
-    r"комисс|захиргаа|байгууллага|undp|нүб|llc|ltd|трейвэл|н\.с",
-    re.IGNORECASE,
-)
-_INITIAL_NAME = re.compile(r"\b[А-ЯӨҮЁ]\.\s?[А-ЯӨҮЁ][а-яөүё]+")
-
-
-def is_individual(name: str, recipient_id: str = "") -> bool:
-    """Is the recipient probably a private person? When unsure, say yes (privacy first).
-
-    Strongest evidence is the register column of Shilendans: "***" (hidden by
-    Shilendans itself) or a citizen register "АБ12345678" become "person:..."
-    in shilendans.recipient_id. A digits-only register is an organization.
-    Without a register, use the name: "Б.Дулмаа", "ДОРЖ БОЛД" (two plain
-    words) or a single plain word ("Ганцэцэг") with no organization word.
-    """
-    if recipient_id.startswith("person:"):
-        return True
-    if recipient_id:
-        return False
-    name = " ".join(name.split())
-    if _INITIAL_NAME.fullmatch(name):
-        return True
-    return len(name.split()) in (1, 2) and not _ORG_WORDS.search(name)
-
-
-def display_name(name: str, recipient_id: str = "") -> str:
-    return "Хувь хүн (нэрийг нууцалсан)" if is_individual(name, recipient_id) else name
-
-
-def mask_people(text: str, person_name: str = "") -> str:
-    """Hide "О.Сараа"-style names, and the recipient's own name words if it is a person."""
-    text = _INITIAL_NAME.sub("[хувь хүн]", text)
-    for word in person_name.split():
-        if len(word) >= 3:
-            text = re.sub(re.escape(word), "[хувь хүн]", text, flags=re.IGNORECASE)
-    return text
-
-
 def reasons(row: pd.Series, all_rows: pd.DataFrame) -> list[str]:
     """Plain-Mongolian reasons why a row looks unusual (facts only, no judgement)."""
     found = []
@@ -392,12 +353,10 @@ def review_list(connection: sqlite3.Connection, *, top: int = 10, seed: int = 42
     features = build_features(load_transactions(connection))
     result = ranked(features, score(features, seed=seed)).head(top if len(features) > 1 else 0).copy()
     result["reasons"] = [reasons(row, features) for _, row in result.iterrows()]
-    person = [is_individual(n, i) for n, i in zip(result["recipient_canonical"], result["recipient_id"])]
-    result["recipient_display"] = [
-        "Хувь хүн (нэрийг нууцалсан)" if p else n for p, n in zip(person, result["recipient_canonical"])
-    ]
+    result["recipient_display"] = [display_name(n, i) for n, i in zip(result["recipient_canonical"], result["recipient_id"])]
     result["description_display"] = [
-        mask_people(d, n if p else "") for p, d, n in zip(person, result["transaction_description"], result["recipient_name"])
+        payment_description(d, n, i)
+        for d, n, i in zip(result["transaction_description"], result["recipient_name"], result["recipient_id"])
     ]
     return result
 
@@ -413,10 +372,10 @@ def ceiling_list(connection: sqlite3.Connection, *, top: int = 10) -> tuple[pd.D
     both = features[(features["near_ceiling"] == 1) & (features["split_over_ceiling"] == 1)]
     result = both.sort_values(["split_total_mnt", "amount_mnt"], ascending=False).head(top).copy()
     result["reasons"] = [reasons(row, features) for _, row in result.iterrows()]
-    person = [is_individual(n, i) for n, i in zip(result["recipient_canonical"], result["recipient_id"])]
     result["recipient_display"] = [display_name(n, i) for n, i in zip(result["recipient_canonical"], result["recipient_id"])]
     result["description_display"] = [
-        mask_people(d, n if p else "") for p, d, n in zip(person, result["transaction_description"], result["recipient_name"])
+        payment_description(d, n, i)
+        for d, n, i in zip(result["transaction_description"], result["recipient_name"], result["recipient_id"])
     ]
     return result, counts
 

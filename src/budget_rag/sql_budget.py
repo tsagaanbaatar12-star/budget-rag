@@ -381,7 +381,7 @@ def _budget_answer(connection: sqlite3.Connection, question: str, *, fiscal_year
         measures = ["нийт зардал", "нийт"] if measure == "нийт зардал" else [measure]
     elif re.search(r"урсгал", question, re.I):
         measures = ["урсгал зардал"]
-    elif re.search(r"хөрөнгө\s+оруулалт", question, re.I):
+    elif re.search(r"хөрөнгө\s+оруулалт|хөрөнгийн\s+зард(?:ал|л)", question, re.I):
         measures = ["хөрөнгө оруулалтын зардал"]
         if status_filter == "тодотголын хөрөнгө оруулалтын хавсралт":
             measures = ["2026 оны санхүүжилт", "төслүүдийн олон жилийн нийт өртөг"]

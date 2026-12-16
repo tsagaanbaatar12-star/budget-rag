@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from dataclasses import replace
+from decimal import Decimal
 
 from .planner import (
     MISSING, BudgetPlan, Clarification, ExecutionComparisonPlan, ExecutionComponentPlan, ExecutionCutoffPlan, ExecutionPlan,
@@ -26,7 +27,7 @@ from .recipients import loose_key
 from .shilendans import MINISTRY_ID
 from .sql_execution import (
     EXECUTION_SOURCE, OrgExecution, _execution_answer, compare_execution, execution_by_org, execution_component,
-    execution_cutoff,
+    execution_cutoff, funded_organizations,
 )
 from .sql_investments import investment_by_place_answer, local_center_answer, place_projects_answer, project_answer, project_fields
 from .sql_national import _REVENUE_QUESTION, _national_answer
@@ -47,7 +48,7 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
         return dataset
     if dataset in {"investment_by_place", "place_projects"}:  # project templates: no new topic in the Supabase check
         return "project_metrics"
-    if dataset in {"execution", "spending_kind", "budget_outcomes"}:  # both from form 1590: no new topic in the Supabase check
+    if dataset in {"execution", "spending_kind", "budget_outcomes", "funded_organizations"}:  # both from form 1590: no new topic in the Supabase check
         return "budget_execution"
     if dataset == "reporting_gaps":
         return "coverage"
@@ -104,6 +105,43 @@ def execute_plan(connection: sqlite3.Connection, plan: QueryPlan) -> SqlResult:
     raise TypeError(type(plan).__name__)
 
 
+_BUDGET_CHECK = re.compile(r"\b(?:үнэн|зөв)\s+үү|\bбайсан\s+уу|таарч\s+байна\s+уу", re.I)
+_APPROVED_QUOTE = re.compile(r"батлагдсан\s+төс[өв]\w*|төсөв\s+батлуул", re.I)
+_QUOTED_MNT = re.compile(
+    r"(?<![\w.,+-])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*"
+    r"(?:(тэрбум|сая|мянга|мянган)\b(?:\s+төгрөг\w*)?|төгрөг\w*|₮)", re.I,
+)
+_QUOTE_FOLLOWUP = re.compile(
+    r"(?:батлагдсан\s+дүн\s+нь\s+хэд\s+вэ|яг\s+хэд\s+вэ|"
+    r"буруу\s+бол\s+зөв\s+дүнг\s+нь\s+хэлнэ\s+үү)[.?!]*", re.I,
+)
+_MNT_SCALE = {"мянга": 1_000, "мянган": 1_000, "сая": 1_000_000, "тэрбум": 1_000_000_000}
+
+
+def check_quoted_budget(connection: sqlite3.Connection, question: str) -> SqlResult | None:
+    """Compare one stated amount with one named organization's approved budget."""
+    confirmation = _BUDGET_CHECK.search(question)
+    if not (confirmation and _APPROVED_QUOTE.search(question[:confirmation.start()])):
+        return None
+    tail = question[confirmation.end():].strip(" ,.!?")
+    if tail and not _QUOTE_FOLLOWUP.fullmatch(tail):
+        return None
+    years = set(_YEAR.findall(question))
+    amounts = list(_QUOTED_MNT.finditer(question[:confirmation.start()]))
+    if len(years) != 1 or len(amounts) != 1:
+        return None
+    organizations = organizations_asked(connection, question)
+    if len(organizations) != 1:
+        return None
+    whole, fraction, scale = amounts[0].groups()
+    value = Decimal(whole.replace(",", "") + ("." + fraction if fraction else ""))
+    multiplier = _MNT_SCALE.get((scale or "").casefold(), 1) * 100
+    half_unit = Decimal(multiplier).scaleb(-len(fraction or "")) / 2
+    report = ExecutionPlan(int(next(iter(years))), *organizations[0])
+    return execution_component(connection, ExecutionComponentPlan(report, "approved"),
+                               quoted_budget=(value * multiplier, half_unit))
+
+
 def payment_breakdown(connection: sqlite3.Connection, scope: PaymentScope, recipient: str) -> SqlResult:
     return _transaction_answer(connection, "", breakdown=(scope, recipient))
 
@@ -129,6 +167,8 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
         return _governor_answer(connection, question)
     if dataset == "execution":
         return _execution_answer(connection, question)
+    if dataset == "funded_organizations":
+        return funded_organizations(connection, question)
     if dataset == "salary":
         return salary_answer(connection, question)
     if dataset == "spending_kind":

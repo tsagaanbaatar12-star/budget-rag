@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from budget_rag.glossary import GlossaryEntry, entry_layers, find_terms, is_definition_question
+from budget_rag.glossary import GlossaryEntry, entry_layers, find_terms, is_definition_question, standalone_definition
 
 
 def entry(term: str, row: int = 2) -> GlossaryEntry:
@@ -74,3 +74,9 @@ def test_two_sources_of_a_term_are_not_parted_by_a_semicolon():
     """Owner, 2026-12-11: citizens read ";" as an error; the CSV keeps it, the answer says "ба"."""
     two = replace(entry("үлдэгдэл", 4), source="Төсвийн тухай хууль, 4.1 (https://a); Шилэн данс (https://b)")
     assert entry_layers([two])[2][0].startswith("Төсвийн тухай хууль, 4.1 (https://a) ба Шилэн данс (https://b) [")
+
+
+def test_standalone_definition_excludes_a_combined_definition_and_number_request():
+    entries = tuple(GLOSSARY)
+    assert standalone_definition("Тодотгосон төсөв гэж юу вэ?", entries) == [entries[1]]
+    assert standalone_definition("Тодотгосон төсөв гэж юу вэ, 2026 онд хэд вэ?", entries) == []

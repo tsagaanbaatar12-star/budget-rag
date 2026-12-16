@@ -9,6 +9,7 @@ from budget_rag import answer, generation
 from budget_rag.config import Settings
 from budget_rag.routing import route_question
 from budget_rag.transliteration import Vocabulary, acceptable, is_latin, latin_key, to_cyrillic, understand
+from conftest import tx
 
 DOCUMENTS = [
     "Яамны 2026 оны төсөв батлагдсан. Төсөвт тодотгол хийсэн шалтгаан. Төсвийн хязгаар.",
@@ -134,3 +135,50 @@ def test_words_spoken_to_the_assistant_are_not_snapped_to_a_document_word():
 def test_a_common_misspelling_of_allocating_is_understood():
     found = to_cyrillic("Mongol uls ymar salbart hamgiin ih mungu huwiarlaj baina we?", Vocabulary(["монгол", "улс"]))
     assert found.text == "Монгол улс ямар салбарт хамгийн их мөнгө хуваарилж байна вэ?" and not found.unknown
+
+@pytest.mark.parametrize(("typed", "expected"), [
+    ("Яамны 2026 оны tusuv хэд вэ?", "Яамны 2026 оны төсөв хэд вэ?"),
+    ("Яамны 2026 оны HED вэ?", "Яамны 2026 оны ХЭД вэ?"),
+    ("2026 оны 11-r сард хэд төлсөн бэ?", "2026 оны 11-р сард хэд төлсөн бэ?"),
+    ("2026 onii tusv hdn bsn?", "2026 оны төсөв хэдэн байсан?"),
+    ("Yam 2026 ond 1.9 terbum zartsuulsan uu?", "Яам 2026 онд 1.9 тэрбум зарцуулсан уу?"),
+    ("Yam 2026 ond heden tugrug tulsun uu?", "Яам 2026 онд хэдэн төгрөг төлсөн үү?"),
+    ("2026 ond OT2024010101 hed ve?", "2026 онд OT2024010101 хэд вэ?"),
+    ("2026 ond UT2024010101 hed ve?", "2026 онд УТ2024010101 хэд вэ?"),
+    ("2026 ond COP17 hed ve?", "2026 онд COP17 хэд вэ?"),
+    ("Yamnii tusuv hed ve? https://example.org/a?y=2026", "Яамны төсөв хэд вэ? https://example.org/a?y=2026"),
+])
+def test_mixed_requests_shorthand_and_identifiers(typed, expected):
+    assert understand(typed, NONE, VOCABULARY).question == expected
+
+
+def test_answer_layers_preserves_a_registered_latin_recipient(load_transactions):
+    connection = load_transactions([
+        tx("2026-01", "7200000", "UNDP"),
+        tx("2026-01", "9000000", "Өөр нийлүүлэгч", row_no="2"),
+    ])
+    layers, route = answer.answer_layers(connection, NONE, "Yam UNDP ruu 2026 ond hed tulsun be?")
+    assert route.dataset == "transactions"
+    assert "UNDP руу" in layers.note and "UNDP" in layers.short
+    assert "7.2 сая" in layers.short
+
+
+def test_model_fallback_preserves_amount_format_name_and_identifier():
+    original = "2026 ond UNDP ruu -1.9 say COP17"
+    keep = ("UNDP",)
+    assert acceptable(original, "2026 онд UNDP руу -1.9 сая COP17", keep)
+    assert not acceptable(original, "2026 онд UNDP руу 1.9 сая COP17", keep)
+    assert not acceptable(original, "2026 онд UNDP руу -1,9 сая COP17", keep)
+    assert not acceptable(original, "2026 онд НҮБ руу -1.9 сая COP17", keep)
+    assert not acceptable(original, "2026 онд UNDP руу -1.9 сая ЦӨӨН17", keep)
+
+
+def test_mixed_script_with_unknown_words_does_not_rewrite_cyrillic_name(monkeypatch):
+    def unexpected(*args):
+        pytest.fail("The converter should keep mixed-script requests local")
+
+    monkeypatch.setattr(generation, "transliterate", unexpected)
+    question = "Хүүхэд залуучуудын театр zadargaa ni shinjilgeenii zuvlumj"
+    understood = understand(question, GEMINI, VOCABULARY)
+    assert understood.question.startswith("Хүүхэд залуучуудын театр задаргаа нь")
+    assert understood.unsure

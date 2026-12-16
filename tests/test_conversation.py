@@ -52,6 +52,34 @@ def question(org_name=MUSEUM):
     return f"{org_name} 2025 онд хэдэн төгрөгийн төсөв батлуулсан бэ?"
 
 
+@pytest.mark.parametrize(("quoted", "verdict"), [
+    ("101 сая", "тайлантай зөрж байна"),
+    ("100 сая", "тайлантай таарч байна"),
+    ("0.10 тэрбум", "тайлантай таарч байна"),
+])
+def test_checking_a_reported_approved_budget_answers_the_confirmation(index, quoted, verdict):
+    asked = f"{MUSEUM} 2025 онд {quoted} төгрөгийн төсөв батлуулсан гэж сонслоо. Үнэн үү? Батлагдсан дүн нь хэд вэ?"
+    answer, route, _ = answer_turn(index, OFFLINE, asked)
+    assert route.dataset == "execution"
+    assert verdict in answer.short and "100,000,000.00 төгрөг" in answer.short
+    assert "org=1" in answer.sources[0]
+
+
+def test_pure_definition_takes_priority_over_execution_and_model_reread(index, monkeypatch):
+    from budget_rag import answer as answer_module
+
+    def unexpected_reread(*args):
+        pytest.fail("A standalone glossary definition should use the local glossary directly")
+
+    monkeypatch.setattr(answer_module, "_checked_reading", unexpected_reread)
+    settings = Settings("gemini", "gemini-embedding-001", "gemini", "test", None, None, 5, 15, reread="always")
+    question = "Төсвийн тайланд гардаг «төсвийн гүйцэтгэл» гэсэн үгийг энгийнээр тайлбарлаач."
+    answer, route, _ = answer_turn(index, settings, question)
+    assert route.kind == "glossary" and answer.topic == "definition"
+    assert "бодитоор" in answer.short and "2025" not in answer.short
+    assert any("мөр 4" in source for source in answer.sources)
+
+
 def test_followup_keeps_organization_year_and_uses_matching_report(index):
     _, _, context = answer_turn(index, OFFLINE, question())
     rate, route, last = answer_turn(index, OFFLINE, "Үүний хэдэн хувийг зарцуулсан юм бэ?", context)

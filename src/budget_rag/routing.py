@@ -8,7 +8,7 @@ from .legal_corpus import source_hint as legal_source_hint
 from .budget_outcomes import is_budget_outcomes_question
 from .culture_statistics import is_local_center_impact_question, is_oirad_impact_question, is_statistics_question
 from .calculator import is_calculation
-from .policy_analysis import direct_answer as direct_policy_answer
+from .policy_analysis import direct_answer as direct_policy_answer, provision_requested
 from .sql_budget import asks_budget_breakdown, is_budget_version_comparison
 from .sql_investments import (
     is_heritage_projects_question, is_investment_by_place_question, is_local_center_question, is_place_projects_question,
@@ -94,6 +94,29 @@ def is_spending_by_sector_question(question: str) -> bool:
 # "Миний төлсөн татвар үүнд хэр орж байгаа вэ?" (owner's test question, 2026-12-14): the citizen's tax, not a
 # payment; "Яам НӨАТ хэд төлсөн бэ?" stays a payment question.
 _TAX_PAID = re.compile(r"(?:төлсөн|төлдөг|төлж\s+буй|төлөх)\s+татвар", re.IGNORECASE)
+
+
+_FUNDING_RECIPIENT = re.compile(
+    r"санхүүждэг|санхүүжсэн|"
+    r"санхүүжилт\w*\s+(?:ав\w*|хүлээн\s+ав\w*)|"
+    r"төсөв\w*\s+(?:авдаг|авсан)", re.I,
+)
+_ORGANIZATION_LIST = re.compile(
+    r"\b(?:ямар|аль)\s+(?:албан\s+)?байгууллаг|байгууллаг\w*.*(?:нэр\w*|жагсаа\w*)|"
+    r"(?:нэр\w*|жагсаа\w*).*байгууллаг", re.I,
+)
+
+
+def is_funded_organization_list(question: str) -> bool:
+    ministry_funds = re.search(r"\bяамнаас\b|байгууллаг(?:уудыг|ыг|уудад|ад)\b", question, re.I) and re.search(
+        r"санхүүжүүл(?:дэг|сэн)|санхүүжилт\s+олгосон", question, re.I)
+    if not (_FUNDING_RECIPIENT.search(question) or ministry_funds):
+        return False
+    if not (_ORGANIZATION_LIST.search(question) or
+            re.search(r"байгууллагууд", question, re.I)
+            and not re.search(r"хэд|ямар\s+дүн|эх\s+үүсвэр|хаанаас", question, re.I)):
+        return False
+    return not re.search(r"яагаад|хэрхэн|гэж\s+юу|хамгийн|эрэмб", question, re.I)
 
 
 def is_revenue_sources_question(question: str) -> bool:
@@ -257,7 +280,7 @@ class Route:
     @property
     def allow_reread(self) -> bool:
         return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center",
-                                                          "place_projects", "programme", "event", "budget_outcomes"}
+                                                          "place_projects", "programme", "event", "budget_outcomes", "funded_organizations"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -311,18 +334,30 @@ def route_question(question: str) -> Route:
         return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
     if is_calculation(question):
         return Route("sql", "calculation", "Асуултад өгсөн тоонуудаар бодно.")
+    if is_funded_organization_list(question):
+        from .salary import _OTHER_MINISTRY
+
+        if _OTHER_MINISTRY.search(question):
+            return Route("unsupported_sql", "funded_organizations")
+        return Route("sql", "funded_organizations", "Байгууллага бүрийн тайлагнасан төсвийн санхүүжилтийг шалгана.")
     if is_oirad_impact_question(question):
         return Route("unsupported_sql", "impact", "Театрын өмнөх ба дараах хэмжилт шаардлагатай.")
     if is_project_cost_change(question):
         return Route("sql", "project_metrics", "Нэг төслийн анхны ба санал болгосон өртгийг хавсралтаас харьцуулна.")
     if is_budget_outcomes_question(question):
         return Route("sql", "budget_outcomes", "Соёлын байгууллагын төсөв болон үйлчилгээний статистикийг харуулна.")
-    if direct_policy_answer(question):
+    if provision_requested(question) or direct_policy_answer(question):
         return Route("rag", "policy_analysis", "Хуулийн холбогдох заалтыг эшилж тайлбарлана.", analysis=True)
     if (legal_source_hint(question)
             and not is_governor_question(question)
             and not re.search(r"(?:хэдэн\s+(?:төгрөг|тэрбум|сая)|(?:нийт|баталсан)\s+төсөв\s+хэд)", question, re.I)):
         return Route("rag", reason="Хууль, бодлогын заалтыг баримтаас хайна.")
+    if (re.search(r"\b(?:яамны|соёлын\s+сайдын)\b", question, re.I)
+            and re.search(r"\b20\d{2}\b", question)
+            and re.search(r"\b(?:урсгал|хөрөнгийн)\s+зард(?:ал|л)\b", question, re.I)
+            and re.search(r"\b(?:хэд\w*|хд)\b", question, re.I)
+            and not re.search(r"гүйцэтгэл|зарцуул|улсын\s+төсөв|байгууллага|яагаад|хэрхэн", question, re.I)):
+        return Route("sql", "budget", "Сайдын багцын тухайн оны зардлыг хуулиас харуулна.")
     if mentions_ministry(question) and not _NATIONAL.search(question) and not _PROJECT.search(question) \
             and asks_budget_breakdown(question):
         return Route("sql", "budget", "Яамны нийт төсөв, урсгал ба хөрөнгийн зардлыг хуулиар харуулна.")

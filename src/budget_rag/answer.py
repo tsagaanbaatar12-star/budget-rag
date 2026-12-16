@@ -11,7 +11,9 @@ from .coverage_requests import statistics_limits
 from .culture_statistics import impact_context
 from .embeddings import create_embedder
 from .generation import LOCAL_AUDIT, OTHER_GOVERNOR, evidence_prompt, generate
-from .glossary import cached_glossary, entry_layers, find_terms, format_related, is_definition_question
+from .glossary import (
+    cached_glossary, entry_layers, find_terms, format_related, is_definition_question, standalone_definition,
+)
 from . import question_types
 from .policy_analysis import find_answer as find_policy_answer
 from .interpretation import asks_figure, interpret, keeps_subject, unclear_reason
@@ -19,9 +21,10 @@ from .recipients import loose_key
 from .retrieval import (WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, names_governor,
                         only_other_governors, other_governors, rank)
 from .multipart import Part, grouped_parts, resolve_part
+from .payment_requests import latin_names
 from .planner import execution_candidate, plan_question, plan_route
 from .routing import Route, route_question
-from .sql_answers import SqlResult, answer_sql, execute_plan
+from .sql_answers import SqlResult, answer_sql, check_quoted_budget, execute_plan
 from .sql_budget import version_difference
 from .sql_common import PaymentRanking, organizations_asked
 from .sql_transactions import payment_rank_dimension
@@ -275,6 +278,14 @@ def answer_question(
     return layers.text, route
 
 
+def budget_confirmation(connection: sqlite3.Connection, question: str) -> tuple[Answer, Route] | None:
+    result = check_quoted_budget(connection, question)
+    if result is None:
+        return None
+    route = Route("sql", "execution", "Хэлсэн дүнг батлагдсан төсөвтэй тулгав.")
+    return _with_kind(connection, _sql_layers(result, connection), route, question, None), route
+
+
 def answer_layers(
     connection: sqlite3.Connection,
     settings: Settings,
@@ -282,6 +293,8 @@ def answer_layers(
     *,
     verbose: bool = False,
 ) -> tuple[Answer, Route]:
+    if confirmation := budget_confirmation(connection, question):
+        return confirmation
     parts = grouped_parts(question)
     if parts:
         return _answer_parts(connection, settings, parts, verbose)
@@ -388,15 +401,20 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     # A question typed in Latin letters is converted to Cyrillic first; the user sees how it was read.
     original = question
     vocabulary = index_vocabulary(connection)
-    understood = understand(question, settings, vocabulary) if needs_conversion(question, vocabulary) else None
-    if understood:
+    understood = None
+    if needs_conversion(question, vocabulary):
+        names = latin_names(connection, question) if connection is not None else ()
+        understood = understand(question, settings, vocabulary, names)
         question = understood.question
+    if definition := _standalone_glossary(question):
+        layers, route = definition
+        return replace(layers, note=understood.note if understood else ""), route, question, None
     route = route_question(question)
     if route.dataset == "transactions" and payment_rank_dimension(question):
         layers = _sql_layers(answer_sql(connection, "transactions", question), connection)
         partial = bool(layers.payment_ranking and NO_INFO in layers.short)
         return replace(layers, note=understood.note if understood else "", partially_answered=partial), route, question, None
-    if route.dataset not in {"impact", "coverage"} and statistics_limits(question):
+    if route.dataset not in {"impact", "coverage", "funded_organizations"} and statistics_limits(question):
         route = Route("sql", "coverage", reason="Статистикийн давтамж, хамрах хүрээг шалгав.")
         return _sql_layers(answer_sql(connection, "coverage", question), connection), route, question, None
     # Every template Gemini can pick names one organization, so a question naming two is never re-read.
@@ -467,8 +485,17 @@ def _reread_note(settings: Settings, canonical: str) -> str:
     return f"Таны асуултыг ингэж ойлголоо: «{canonical}». Буруу ойлгосон бол өөрөөр асууна уу."
 
 
+def _standalone_glossary(question: str) -> tuple[Answer, Route] | None:
+    terms = standalone_definition(question, cached_glossary(GLOSSARY_PATH))
+    if terms:
+        return _glossary_layers(terms), Route("glossary", reason="Нэр томьёоны толиос шууд хариулав.")
+    return None
+
+
 def _layers(connection: sqlite3.Connection, settings: Settings, question: str, verbose: bool) -> tuple[Answer, Route]:
     """The answer to a Cyrillic question: glossary, tables and/or documents."""
+    if definition := _standalone_glossary(question):
+        return definition
     route = route_question(question)
     if route.dataset in {"calculation", "project_metrics", "culture_statistics", "local_center", "place_projects"}:
         return _sql_layers(answer_sql(connection, route.dataset, question), connection), route

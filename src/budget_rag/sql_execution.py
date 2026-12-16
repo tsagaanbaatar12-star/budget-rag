@@ -96,6 +96,53 @@ def _execution_source(item: OrgExecution) -> str:
     return f"[{item.name} — Шилэн дансны {item.report_month} төсвийн гүйцэтгэлийн тайлан (маягт 1590)]({item.source_url})"
 
 
+def funded_organizations(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """Organizations with a positive actual budget funding line in their latest report for the year."""
+    from .usage import today
+
+    years = {int(year) for year in re.findall(r"\b(?:19|20)\d{2}\b", question)}
+    if len(years) > 1:
+        return SqlResult("Санхүүжилт авсан байгууллагуудыг аль оноор харах вэ? Нэг оныг бичнэ үү.", ())
+    if years:
+        year, = years
+    else:
+        year = int(today()[:4])
+        if re.search(r"(?:өнгөрсөн|өмнөх)\s+(?:жил|он)\w*", question, re.I):
+            year -= 1
+
+    # The same code appears on unrelated totals in some exports. Require the funding label as well.
+    labels = {"төсвөөс санхүүжих", "улсын төсвөөс санхүүжих", "төсвөөс сахнүүжих"}
+    confirmed = {}
+    for row in connection.execute(
+        "WITH latest AS (SELECT org_id, MAX(report_month) AS month FROM budget_execution "
+        "WHERE year = ? GROUP BY org_id) "
+        "SELECT o.org_id, o.org_name, e.report_month, e.econ_name, e.source_url FROM latest "
+        "JOIN budget_execution e ON e.org_id = latest.org_id AND e.report_month = latest.month "
+        "JOIN organizations o ON o.org_id = e.org_id "
+        "WHERE e.year = ? AND e.org_id <> ? AND e.econ_code = '122005' AND e.executed_100th_mnt > 0 "
+        "ORDER BY o.org_name, o.org_id, e.line_no",
+        (year, year, MINISTRY_ID),
+    ):
+        if " ".join(row["econ_name"].casefold().replace("ї", "ү").split()) in labels:
+            confirmed.setdefault(row["org_id"], row)
+
+    if not confirmed:
+        return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. {year} оны тайлангаар төсвийн санхүүжилт "
+                         "авсан байгууллагыг баталгаажуулах мөр олдсонгүй.", (EXECUTION_SOURCE,))
+
+    lines = [f"**{year} онд төсвийн санхүүжилт авсан яамны багцын {len(confirmed)} байгууллага**", "",
+             "Байгууллага бүрийн санд байгаа хамгийн сүүлийн тайлангийн «Төсвөөс санхүүжих» мөрийн "
+             "гүйцэтгэлийг шалгав.", ""]
+    for row in confirmed.values():
+        url = row["source_url"] or f"{SHILENDANS_URL}/organization/{row['org_id']}"
+        lines.append(f"- [{row['org_name']}]({url}) · {row['report_month']}")
+    caveats = ("Тайланд төсвөөс санхүүжилт авсан нь бүртгэгдсэн. Яам өөрөө шууд шилжүүлсэн эсэхийг тогтооход "
+               "төлөгчийн гүйлгээний баримт шаардлагатай.",
+               "Тайлангийн сар байгууллага бүрээр өөр байж болно. Санд тайлан нь дутуу байгууллагын "
+               "санхүүжилтийг энэ жагсаалтаар тогтоох боломжгүй.")
+    return SqlResult("\n".join(lines), (EXECUTION_SOURCE,), caveats)
+
+
 _AUDIT_AMOUNTS = re.compile(
     r"([\d,.]+)\s+сая төгрөгийн санхүүжилт батлагдаж,\s*гүйцэтгэлээр\s*([\d,.]+)\s+сая төгрөгийн "
     r"санхүүжилт авч,\s*([\d,.]+)\s+сая төгрөгийг зарцуулж,\s*зарцуулагдаагүй\s*([\d,.]+)\s+сая"
@@ -485,7 +532,8 @@ def execution_cutoff(connection: sqlite3.Connection, plan: ExecutionCutoffPlan) 
     return SqlResult(f"{short}\n\n{context.text}", sources, summary=short)
 
 
-def execution_component(connection: sqlite3.Connection, plan: ExecutionComponentPlan) -> SqlResult:
+def execution_component(connection: sqlite3.Connection, plan: ExecutionComponentPlan, *,
+                        quoted_budget: tuple[Decimal, Decimal] | None = None) -> SqlResult:
     """Read one requested component of a named organization's published form 1590."""
     from .planner import MISSING
 
@@ -510,6 +558,16 @@ def execution_component(connection: sqlite3.Connection, plan: ExecutionComponent
     }
     label, value = fields[plan.component]
     text = f"**{item.name} · {item.report_month}-ын тайлан**\n\n{label} **{value}**."
+    if quoted_budget is not None:
+        quoted, half_unit = quoted_budget
+        difference = abs(item.approved - quoted)
+        if not difference:
+            check = "Таны хэлсэн дүн тайлантай таарч байна."
+        elif difference < half_unit:
+            check = "Таны хэлсэн дүн тайлангийн дүнг тоймлосонтой таарч байна."
+        else:
+            check = "Таны хэлсэн дүн тайлантай зөрж байна."
+        text = f"{check}\n\n{text}"
     caveats = []
     if not item.report_month.endswith("-12"):
         caveats.append("Энэ нь тухайн сар хүртэлх тайлангийн дүн.")

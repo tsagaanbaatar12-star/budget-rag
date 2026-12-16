@@ -9,8 +9,9 @@ first and the user is shown how it was understood.
    the same key — or one or two letters away — becomes the most frequent such Cyrillic word. When the
    nearest word differs only in its ending (an inflection the index never uses: "zartsuulagch" vs
    "зарцуулах"), its stem is kept and the typed ending is spelled letter by letter ("зарцуулагч").
-2. When too many words are not found and Gemini is enabled, Gemini converts the whole question; its
-   result is used only if it is Cyrillic and keeps every number of the original.
+2. When an all-Latin question has too many unknown words and Gemini is enabled, Gemini can propose a
+   conversion. The result must preserve numeric literals and identifiers. Mixed-script text is handled
+   locally so names already written in Cyrillic are carried through.
 """
 from __future__ import annotations
 
@@ -43,7 +44,10 @@ QUESTION_WORDS = (
     "жил жилийн жилүүд жилүүдийн он онууд онуудын асуулт хариулт тайлбар тайлбарла нийтэд байна байдаг "
     "задаргаа задаргааг ерөнхий гүйлгээ гүйлгээг нэгбүрчлэн төсвүүдийг хэлээч өгөөч "
     "болон тухай энэ тэр нь хийсэн ажил ажлыг ажлын гүйцэтгэл дэлгэрэнгүй харуул харуулаач задлаад "
-    "төлбөр төлбөрийн төлбөрөөр мөнгө мөнгийг мөнгөөр"
+    "төлбөр төлбөрийн төлбөрөөр мөнгө мөнгийг мөнгөөр нэрс нэрсийг "
+    "байгууллага байгууллагын байгууллагууд байгууллагуудын "
+    "төсөв төсвийн төсвийг төсвөөс төсвөө урсгал хөрөнгийн зардал зарлага "
+    "оноос оноор харьцуул харьцуулж зарцуулаагүй төлөөгүй"
 ).split()
 # Chat shorthand, whole words only ("bga" is "байгаа", not "бага")
 CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна", "bna": "байна",
@@ -55,7 +59,7 @@ CHAT_SHORT = {"bga": "байгаа", "bgaa": "байгаа", "bn": "байна",
               "tegvel": "тэгвэл", "tegwel": "тэгвэл", "tegeed": "тэгээд", "yronhii": "ерөнхий",
               # "uur" was read as "үр", "ug" as "уг"
               "uur": "өөр", "ugnuu": "өгнө үү", "uguuch": "өгөөч", "ugooch": "өгөөч", "ogooch": "өгөөч",
-              "zadlaj": "задалж"}
+              "zadlaj": "задалж", "hd": "хэд", "hhd": "хэд", "hdn": "хэдэн", "tusv": "төсөв"}
 KNOWN_PREFIX = 5  # Vocabulary.knows: "метроны" is unknown, "төсвийн" known
 MIN_CONFIDENCE = 0.75  # share of words found in the vocabulary; below it Gemini is asked (when enabled)
 
@@ -75,6 +79,14 @@ _LATIN_TO_CYR = [
 ]
 _LATIN_WORD = re.compile(r"[A-Za-zÖÜöü]+")
 _CYRILLIC_WORD = re.compile(r"[Ѐ-ӿ]+")
+_OPAQUE = re.compile(
+    r"https?://[^\s<>«»\"]+|www\.[^\s<>«»\"]+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|"
+    r"(?<!\w)(?:[A-Z]{2,}\d[\w-]*|(?:[Uu][Tt]|[Oo][Tt])\s*\d{8,10})(?!\w)"
+)
+_LATIN_ORDINAL = re.compile(r"(?<=\d)-r\b", re.I)
+_PROJECT_UT = re.compile(r"(?<!\w)ut(?=\s*\d{8,10}(?!\d))", re.I)
+_LITERAL_NUMBER = re.compile(r"[+−-]?\d+(?:[.,:/–-]\d+)*%?")
+_PREVIOUS_WORD = re.compile(r"([A-Za-zÖÜöüЀ-ӿ]+)\s+$")
 
 
 def latin_key(word: str) -> str:
@@ -97,24 +109,26 @@ def _romanize(cyrillic: str) -> str:
 
 def is_latin(question: str) -> bool:
     """Mostly Latin letters: a Mongolian question typed without a Cyrillic keyboard."""
+    question = _OPAQUE.sub(" ", question)
     latin = sum(len(word) for word in _LATIN_WORD.findall(question))
     return latin > 0 and latin > sum(len(word) for word in _CYRILLIC_WORD.findall(question))
 
 
-def _mixed_words(question: str) -> list[str]:
-    """Latin words of a mostly Cyrillic question that may be Mongolian; abbreviations (UNDP, COP17) are names."""
-    return [word for word in _LATIN_WORD.findall(question) if len(word) > 1 and not word.isupper()]
+def _is_request_word(word: str) -> bool:
+    return word.casefold() in CHAT_SHORT or latin_key(word) in _REQUEST_KEYS
 
 
 def needs_conversion(question: str, vocabulary: Vocabulary) -> bool:
-    """Mostly Latin, or a Cyrillic name followed by a request in Latin letters ("… ХОЛБОО zadargaa ni?"). In a
-    Cyrillic question at least half of the Latin words must be ordinary question words: a company's Latin name
-    alone changes nothing."""
+    """Detect Latin requests, including a short Latin phrase inside a mostly Cyrillic question."""
     if is_latin(question):
         return True
-    words = _mixed_words(question)
-    request = [word for word in words if word.casefold() in CHAT_SHORT or latin_key(word) in _REQUEST_KEYS]
-    return bool(request) and 2 * len(request) >= len(words)
+    outside_codes = _OPAQUE.sub(" ", question)
+    if _LATIN_ORDINAL.search(outside_codes):
+        return True
+    words = [word for word in _LATIN_WORD.findall(outside_codes) if len(word) > 1]
+    # An acronym is a candidate only when it also spells a known Mongolian request word.
+    words = [word for word in words if not word.isupper() or _is_request_word(word)]
+    return bool(words) and 2 * sum(_is_request_word(word) for word in words) >= len(words)
 
 
 class Vocabulary:
@@ -199,7 +213,7 @@ def _harmonize(ending: str, vowel: str) -> str:
     are both ө or о after ө / о ("төсв" + "өөс", "өөр"), ү / у after other front / back vowels; the
     plural "ууд" stays ү / у ("төлбөр" + "үүд"); "ii" is "ы" after a back vowel ("театр" + "уудын")."""
     front = vowel in _FRONT_VOWELS
-    if vowel in "өо":
+    if vowel and vowel in "өо":
         rounded = "ө" if front else "о"
         parts = ending.split("ууд")
         ending = ("үүд" if front else "ууд").join(part.replace("у", rounded).replace("о", rounded) for part in parts)
@@ -252,37 +266,79 @@ def _same_case(word: str, cyrillic: str) -> str:
 _REQUEST_KEYS = frozenset(latin_key(_romanize(word)) for word in QUESTION_WORDS)
 
 
+# Normalize common variants only for these full, unambiguous organization names.
+_ORGANIZATION_SPELLINGS = (
+    (re.compile(r"\bхөшөө\s+цайдам(?=\s+музей)", re.I), "Хөшөөцайдам"),
+    (re.compile(r"\bчойжин\s+ламын\s+сум(?=\s+музей)", re.I), "Чойжин ламын сүм"),
+)
+
+
+def _name_matches(question: str, names: tuple[str, ...]) -> list[re.Match[str]]:
+    matches = []
+    for name in names:
+        words = re.findall(r"\w+", name)
+        if words:
+            pattern = r"(?<!\w)" + r"\W+".join(map(re.escape, words)) + r"(?!\w)"
+            matches.extend(re.finditer(pattern, question, re.I))
+    return sorted(matches, key=lambda match: match.start())
+
+
+def _question_particle(question: str, start: int, vocabulary: Vocabulary) -> str:
+    """The unaccented Latin 'uu' follows the preceding word's vowels."""
+    previous = _PREVIOUS_WORD.search(question[:start])
+    if previous is None:
+        return "уу"
+    word = previous[1].casefold()
+    if _LATIN_WORD.fullmatch(word):
+        word = CHAT_SHORT.get(word) or vocabulary.find(word) or _letters(word)
+    vowel = next((letter for letter in reversed(word) if letter in _BACK_VOWELS + _FRONT_VOWELS), "")
+    return "үү" if vowel and vowel in _FRONT_VOWELS else "уу"
+
+
 def to_cyrillic(question: str, vocabulary: Vocabulary, keep: tuple[str, ...] = ()) -> Conversion:
-    """`keep`: names written in Latin letters that stay as they are. In a mostly Cyrillic question abbreviations
-    stay too, and so does a capitalized word no document uses exactly ("Brainstorm")."""
+    """Convert request words while keeping URLs, identifiers and registered Latin names intact."""
     unknown: list[str] = []
     words = 0
     mixed = not is_latin(question)
-    kept = [match.span() for name in keep if name.split() for match in re.finditer(
-        r"(?<!\w)" + r"\W+".join(map(re.escape, re.findall(r"\w+", name))) + r"(?!\w)", question, re.I)]
+    kept = [match.span() for match in (*_OPAQUE.finditer(question), *_name_matches(question, keep))]
 
     def convert(match: re.Match[str]) -> str:
         nonlocal words
         word = match.group(0)
         if any(start <= match.start() < end for start, end in kept):
-            return word
-        if mixed and (len(word) == 1 or word.isupper()
-                      or word[0].isupper() and word.casefold() not in CHAT_SHORT and not vocabulary.has(word)):
+            # The planner reads the Latin project prefix UT under its indexed spelling, УТ.
+            return "УТ" if _PROJECT_UT.match(question, match.start()) else word
+        ordinal = bool(_LATIN_ORDINAL.match(question, max(0, match.start() - 1)))
+        if mixed and not (_is_request_word(word) or ordinal) and (
+            len(word) == 1 or word.isupper() or word[0].isupper() and not vocabulary.has(word)
+        ):
             return word
         words += 1
+        if ordinal:
+            return "р"
+        if word.casefold() == "uu":
+            return _same_case(word, _question_particle(question, match.start(), vocabulary))
         found = CHAT_SHORT.get(word.casefold()) or vocabulary.find(word)
         if found is None:
             unknown.append(word)
             found = _letters(word)
         return _same_case(word, found)
 
-    return Conversion(_LATIN_WORD.sub(convert, question), tuple(unknown), words)
+    text = _LATIN_WORD.sub(convert, question)
+    for pattern, spelling in _ORGANIZATION_SPELLINGS:
+        text = pattern.sub(spelling, text)
+    return Conversion(text, tuple(unknown), words)
 
 
-def acceptable(original: str, converted: str) -> bool:
-    """An LLM conversion is used only if it is Cyrillic, one line, and keeps every number."""
+def acceptable(original: str, converted: str, keep: tuple[str, ...] = ()) -> bool:
+    """Check numeric literals and verbatim identifiers in a suggested conversion."""
+    original_names = [match[0].casefold() for match in _name_matches(original, keep)]
+    converted_names = [match[0].casefold() for match in _name_matches(converted, keep)]
     return (bool(converted) and "\n" not in converted.strip() and not is_latin(converted)
-            and re.findall(r"\d+", original) == re.findall(r"\d+", converted)
+            and bool(_CYRILLIC_WORD.search(converted))
+            and _LITERAL_NUMBER.findall(original) == _LITERAL_NUMBER.findall(converted)
+            and _OPAQUE.findall(original) == _OPAQUE.findall(converted)
+            and original_names == converted_names
             and len(converted) <= 3 * len(original) + 20)
 
 
@@ -293,18 +349,20 @@ class Understood:
     unsure: bool = False  # converted offline with unknown words or low confidence (interpretation.py)
 
 
-def understand(question: str, settings: Settings, vocabulary: Vocabulary) -> Understood:
+def understand(question: str, settings: Settings, vocabulary: Vocabulary, keep: tuple[str, ...] = ()) -> Understood:
     if not needs_conversion(question, vocabulary):
         return Understood(question, "")
-    conversion = to_cyrillic(question, vocabulary)
-    if not conversion.confident and settings.llm_provider == "gemini":
+    conversion = to_cyrillic(question, vocabulary, keep)
+    if conversion.text == question:
+        return Understood(question, "")
+    if not conversion.confident and settings.llm_provider == "gemini" and not _CYRILLIC_WORD.search(question):
         from .generation import LlmError, transliterate
 
         try:
             candidate = transliterate(settings, question).strip()
         except LlmError:
             candidate = ""
-        if acceptable(question, candidate):
+        if acceptable(question, candidate, keep):
             return Understood(candidate, f"Таны асуултыг ингэж ойлголоо: «{candidate}»")
     note = f"Таны асуултыг ингэж ойлголоо: «{conversion.text}»"  # no model or method: not for citizens (2026-12-11)
     if conversion.unknown:

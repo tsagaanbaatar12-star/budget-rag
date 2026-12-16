@@ -7,6 +7,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 
+from .legal_corpus import requested_clause, source_hint
 from .retrieval import RetrievedChunk
 
 
@@ -30,7 +31,7 @@ ANSWERS = (
         "худалдан авалтын төлөвлөгөө, гэрээ ба нэмэлт, төлбөрийн хуваарь, ажил хүлээн авсан акттай тулга. "
         "Ингэж төлбөрүүд нэг ажилд хамаарах эсэхийг тогтооно.",
         direct_pattern=r"(?=.*(?:нийлүүлэгч|компан))(?=.*(?:хэд\s+хэд|давтан|хуваа|ойрхон))(?=.*төл(?:бөр|сөн))"
-                       r"(?=.*(?:худалдан\s+(?:авах|авалт)|журам\s+зөрч)).*(?:зөрч|баримт|тулга|нягтл)",
+                       r"(?=.*(?:худалдан\s+(?:авах|авалт)|журам\s+зөрч|ямар\s+баримт)).*(?:зөрч|баримт|тулга|нягтл)",
     ),
     PolicyAnswer(
         "",
@@ -155,6 +156,8 @@ ANSWERS = (
         "хэрэгжилтийг хэмжихийг мөн тусгасан [E3].",
         "Баталсан ба зарцуулсан төсвийг ажлын биелэлт, үйлчилгээ авсан иргэдийн тоо, хамрах хүрээ, "
         "үйлчилгээний чанар, хоцролтын шалтгаантай хамт харьцуул. Зарцуулалтын хувь дангаараа үйлчилгээ сайжирсан эсэхийг хэмжихгүй.",
+        direct_pattern=r"(?=.*(?:төсв|зарцуул)).*үр\s+ашгийг.*үнэл"
+                       r"|(?=.*тайла)(?=.*(?:гүйцэтгэл|нийт\s+дүн)).*(?:хөтөлбөрөөр|төсөл\s+бүрээр)",
     ),
     PolicyAnswer(
         r"соёлын төв",
@@ -183,27 +186,121 @@ ANSWERS = (
     PolicyAnswer(
         "",
         (("glass", "5.3"), ("glass", "5.1.3"), ("glass", "9.1")),
-        "Яам болон харьяа байгууллагуудын мэдээлэл Шилэн дансны нэгдсэн цахим хуудсанд (shilendans.gov.mn) "
-        "байрлана [E1]. Байгууллагын цахим хуудсанд тодруулга өгөх албан тушаалтны нэр, утас, цахим хаяг байх "
+        "Яам болон харьяа байгууллагуудын мэдээллийг Шилэн данс (shilendans.gov.mn) нэгдсэн цахим хуудаснаас "
+        "харж болно [E1]. Байгууллагын цахим хуудсанд тодруулга өгөх албан тушаалтны нэр, утас, цахим хаяг байх "
         "ёстой [E2]. Зөрчил, дутагдлыг байгууллага хүлээн аваагүй бол төрийн аудитын байгууллагад гомдол, мэдээлэл "
         "гаргана [E3].",
         "shilendans.gov.mn-д байгууллагын нэрээр хайж, сар бүрийн төлбөрийн тайлан, төсвийн гүйцэтгэлийн тайланг "
         "үзнэ. Энэ туслахын хариултад гарсан дүн бүр тэр тайлангийн холбоостой тул тоог эх тайлантай нь тулгаж болно.",
-        direct_pattern=r"(?=.*шилэн\s+данс).*(?:яаж|хэрхэн|хаанаас|хаана)\s+(?:шалга|үз|харах|олох|нягтл)",
+        direct_pattern=r"(?=.*шилэн\s+данс).*(?:яаж|хэрхэн|хаанаас|хаана)\s+(?:шалга|үз|харах|олох|нягтл)"
+                       r"|(?=.*төсв)(?=.*цахим).*хаанаас\s+хяна",
+    ),
+    PolicyAnswer(
+        "", (("glass", "6.4.4"),),
+        "Таван сая төгрөгөөс дээш худалдан авалтад нийлүүлэгчийн нэр, хаяг, авсан бараа, ажил, үйлчилгээний нэр "
+        "болон санхүүжилтийн хэмжээг Шилэн дансны мэдээлэлтэй тулгаж болно [E1].",
+        direct_pattern=r"(?=.*нийлүүлэгч)(?=.*худалдан\s+авалт).*ямар\s+мэдээлэл",
+    ),
+    PolicyAnswer(
+        "", (("glass", "6.1.6"),),
+        "Төсвийн хэмнэлт, хэтрэлт болон шалтгааны тайлбарыг улирал бүр мэдээлнэ [E1].",
+        direct_pattern=r"(?=.*төсв)(?=.*хэмнэ|.*хэмнэлт|.*хэтрэлт)(?=.*тайлбар).*"
+                       r"(?:хэдийд|хэзээ|ямар\s+хугацаанд)",
+    ),
+    PolicyAnswer(
+        "", (("glass", "6.3.2"),),
+        "Батлагдсан төсвийн төлөвлөгөө нь гүйцэтгэлийг харьцуулж, төлөвлөснөөс хэр зөрснийг харах суурь болдог [E1].",
+        direct_pattern=r"(?=.*төсвийн\s+гүйцэтгэл)(?=.*төлөвлөгөө).*(?:яагаад|юутай\s+харьцуул)",
+    ),
+    PolicyAnswer(
+        "", (("glass", "6.3.7"),),
+        "Шилэн дансанд хөрөнгө оруулалтын зарлага, санхүүжилтийг төсөл, объект тус бүрээр мэдээлнэ [E1].",
+        direct_pattern=r"(?=.*хөрөнгө\s+оруулалт)(?=.*зарлаг).*(?:ямар\s+түвшин|хэрхэн\s+зад|төсөл\s+тус\s+бүр)",
+    ),
+    PolicyAnswer(
+        "", (("budget", "16.5.5"),),
+        "Төсвийн шууд захирагч батлагдсан төсвийг баталсан зориулалтын дагуу зарцуулна [E1].",
+        direct_pattern=r"(?=.*(?:баталсан|батлагдсан)\s+төсв).*дурын.*зарцуул",
+    ),
+    PolicyAnswer(
+        "", (("budget", "6.4.4"),),
+        "Нээлттэй сонгон шалгаруулалт нь бараа нийлүүлэгч, ажил гүйцэтгэгч, үйлчилгээ үзүүлэгчийг чөлөөт өрсөлдөөнөөр "
+        "сонгох арга юм. Хуульд өөрөөр заасан тохиолдолд тухайн зохицуулалтыг баримтална [E1].",
+        direct_pattern=r"(?=.*худалдан\s+авалт)(?=.*өрсөлдөөн).*(?:ямар\s+үүрэг|яагаад|хэрхэн)",
+    ),
+    PolicyAnswer(
+        "", (("budget", "6.4.5"),),
+        "Төсвийн захирагч төсвийн орлогыг барьцаалах, түүгээр баталгаа гаргахгүй байх үүрэгтэй [E1].",
+        direct_pattern=r"(?=.*төсвийн\s+захирагч)(?=.*орлог).*барьцаал",
+    ),
+    PolicyAnswer(
+        "", (("budget", "6.4.8"),),
+        "Төсвийг зохистой удирдаж, авлага болон өр төлбөр үүсгэхгүй байх зарчимтай [E1].",
+        direct_pattern=r"(?=.*төсөв\s+захир)(?=.*өр\s+төлбөр).*үүсгэ",
+    ),
+    PolicyAnswer(
+        "", (("glass", "6.1.5"),),
+        "Аудитын тайлан, дүгнэлтэд туссан асуудлаар авч хэрэгжүүлсэн арга хэмжээг тухайн жилийн "
+        "7-р сарын 1-ний дотор мэдээлнэ [E1].",
+        direct_pattern=r"(?=.*аудитын\s+(?:зөвлөмж|тайлан|дүгнэлт))(?=.*(?:хэрэгжүүл|авч\s+хэрэгж)).*"
+                       r"(?:хэдийд|хэзээ|ямар\s+хугацаанд)",
     ),
 )
 
 
 def direct_answer(question: str) -> PolicyAnswer | None:
     """Recognize recurring legal and policy questions before broad budget routing."""
-    if re.search(r"\bаудит|хэрэгжилтийн\s+тайлан|хэдэн\s+(?:төгрөг|сая|тэрбум|хувь)|хэд\s+байсан|хэд\s+вэ", question, re.I):
+    if re.search(r"хэрэгжилтийн\s+тайлан|хэдэн\s+(?:төгрөг|сая|тэрбум|хувь)|хэд\s+байсан|хэд\s+вэ", question, re.I):
         return None
     return next((answer for answer in ANSWERS
                  if answer.direct_pattern and re.search(answer.direct_pattern, question, re.I)), None)
 
 
+_GLASS_TOPICS = (
+    (r"дараа\s+жилийн\s+төсвийн\s+төслийг.*(?:хугацаа|хэзээ|хэдийд)", "6.1.3"),
+    (r"аудитын\s+дүгнэлт\w*\s+бүрэн\s+эх.*(?:хэд|хугацаа|хэзээ)", "6.1.5"),
+    (r"хөрөнгө\s+оруулалт\w*\s+зарлаг.*(?:хэрхэн|яаж).*задл", "6.3.7"),
+)
+
+
+def provision_requested(question: str) -> tuple[str, str] | None:
+    """Find explicit legal clauses, or a filing rule identified by its subject."""
+    hint = source_hint(question)
+    # A question about when an audit opinion must be published explicitly names the Glass Account Law.
+    if hint is None and re.search(r"шилэн\s+дансны\s+тухай\s+хуул", question, re.I):
+        hint = "LEGAL-glass"
+    clause = requested_clause(question)
+    if hint in {"LEGAL-budget", "LEGAL-glass"} and clause and "." in clause:
+        return hint.removeprefix("LEGAL-"), clause
+    if hint == "LEGAL-glass":
+        for pattern, section in _GLASS_TOPICS:
+            if re.search(pattern, question, re.I):
+                return "glass", section
+    return None
+
+
+def _provision(connection: sqlite3.Connection, name: str, section: str) -> RetrievedChunk | None:
+    row = connection.execute(
+        "SELECT chunk_id, body, metadata_json FROM evidence_chunks WHERE chunk_id LIKE ? "
+        "AND (json_extract(metadata_json, '$.page_or_section') = ? "
+        "OR json_extract(metadata_json, '$.page_or_section') LIKE ?) "
+        "ORDER BY CASE WHEN body LIKE ? THEN 0 ELSE 1 END, chunk_id LIMIT 1",
+        (f"LEGAL-{name}:%", section, f"{section} · %", f"{section}.%"),
+    ).fetchone()
+    return RetrievedChunk(row[0], row[1], json.loads(row[2]), 1.0) if row else None
+
+
 def find_answer(connection: sqlite3.Connection, question: str) -> tuple[PolicyAnswer, list[RetrievedChunk]] | None:
-    """Use a prepared answer only when every cited provision exists in the active index."""
+    """Resolve named provisions directly and check the sources used in prepared explanations."""
+    if reference := provision_requested(question):
+        chunk = _provision(connection, *reference)
+        if chunk:
+            heading = "Төсвийн тухай хууль" if reference[0] == "budget" else "Шилэн дансны тухай хууль"
+            body = re.sub(r"^" + re.escape(reference[1]) + r"\.\s*", "", chunk.body, count=1)
+            body = body[:1].upper() + body[1:].rstrip(" .;,")
+            finding = f"**{heading} · {reference[1]}**\n\n{body}. [E1]"
+            return PolicyAnswer("", (reference,), finding), [chunk]
+
     answer = direct_answer(question) or next(
         (item for item in ANSWERS if item.pattern and re.search(item.pattern, question, re.I)), None,
     )
@@ -211,14 +308,8 @@ def find_answer(connection: sqlite3.Connection, question: str) -> tuple[PolicyAn
         return None
     chunks = []
     for name, section in answer.references:
-        row = connection.execute(
-            "SELECT chunk_id, body, metadata_json FROM evidence_chunks WHERE chunk_id LIKE ? "
-            "AND (json_extract(metadata_json, '$.page_or_section') = ? "
-            "OR json_extract(metadata_json, '$.page_or_section') LIKE ?) "
-            "ORDER BY CASE WHEN body LIKE ? THEN 0 ELSE 1 END, chunk_id LIMIT 1",
-            (f"LEGAL-{name}:%", section, f"{section} · %", f"{section}.%"),
-        ).fetchone()
-        if row is None:
+        chunk = _provision(connection, name, section)
+        if chunk is None:
             return None
-        chunks.append(RetrievedChunk(row[0], row[1], json.loads(row[2]), 1.0))
+        chunks.append(chunk)
     return answer, chunks

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from tempfile import TemporaryDirectory
 from contextlib import closing
 from pathlib import Path
 
@@ -186,24 +187,61 @@ ADDITIVE_SINCE = {13, 14, 15, 16}
 
 
 def publish_index(source: Path, target: Path) -> dict[str, int]:
-    """Copy the index for the public web app (owner, 2026-12-10: the copy goes into the public repo).
+    """Publish a scrubbed SQLite copy and leave the source index untouched."""
+    from .privacy import HIDDEN_RECIPIENT_PREFIX, hide_recipient, mask_identifiers, payment_description
 
-    Citizens' register numbers are stored as an unsalted hash (shilendans.recipient_id). A register is two
-    letters and a birth date, so trying every one reverses such a hash in minutes: in the public copy each
-    one becomes "person:hidden" (the app only needs to know that the recipient is a person). VACUUM INTO
-    and the final VACUUM leave no old values in free pages."""
-    with closing(connect_readonly(source)) as connection:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.unlink(missing_ok=True)
-        connection.execute("VACUUM INTO ?", (str(target),))
-    with closing(sqlite3.connect(target)) as copy:
-        with copy:
-            hidden = copy.execute(
-                "UPDATE transactions SET recipient_id = 'person:hidden' "
-                "WHERE recipient_id LIKE 'person:%' AND recipient_id != 'person:hidden'"
-            ).rowcount
-        copy.execute("VACUUM")
-    return {"bytes": target.stat().st_size, "hidden_registers": hidden}
+    if source.resolve() == target.resolve():
+        raise ValueError("The public copy must have a different path from the source index.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Publish only after redacting and compacting the entire copy.
+    with TemporaryDirectory(dir=target.parent) as directory:
+        staging = Path(directory) / "index.sqlite3"
+        with closing(connect_readonly(source)) as connection:
+            connection.execute("VACUUM INTO ?", (str(staging),))
+        with closing(sqlite3.connect(staging)) as copy:
+            rows = copy.execute(
+                "SELECT id, recipient_name, recipient_canonical, recipient_id, transaction_description, econ_name "
+                "FROM transactions ORDER BY id"
+            ).fetchall()
+            hidden = {}
+            # Give the whole existing group one label, including spelling variants and rows with a missing ID.
+            used_names = {canonical for _, _, canonical, _, _, _ in rows}
+            label_number = 0
+            for _, name, canonical, register, _, _ in rows:
+                if canonical.startswith(HIDDEN_RECIPIENT_PREFIX) or canonical in hidden:
+                    continue
+                if hide_recipient(name, register) or hide_recipient(canonical, register):
+                    label_number += 1
+                    label = f"{HIDDEN_RECIPIENT_PREFIX}{label_number}"
+                    while label in used_names:
+                        label_number += 1
+                        label = f"{HIDDEN_RECIPIENT_PREFIX}{label_number}"
+                    hidden[canonical] = label
+
+            updates = []
+            registers = 0
+            private_rows = 0
+            for row_id, name, canonical, register, description, econ_name in rows:
+                label = hidden.get(canonical)
+                public_id = register
+                if label:
+                    private_rows += 1
+                    description = payment_description(description, name, "person:hidden")
+                    if canonical != name:
+                        description = payment_description(description, canonical, "person:hidden")
+                    name = canonical = label
+                    public_id = "person:hidden"
+                registers += register.startswith("person:") and register != public_id
+                updates.append((name, canonical, public_id, mask_identifiers(description),
+                                mask_identifiers(econ_name), row_id))
+            with copy:
+                copy.executemany(
+                    "UPDATE transactions SET recipient_name=?, recipient_canonical=?, recipient_id=?, "
+                    "transaction_description=?, econ_name=? WHERE id=?", updates
+                )
+            copy.execute("VACUUM")
+        staging.replace(target)
+    return {"bytes": target.stat().st_size, "hidden_registers": registers, "private_rows": private_rows}
 
 
 def connect_readonly(path: Path) -> sqlite3.Connection:

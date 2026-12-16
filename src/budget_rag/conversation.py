@@ -10,7 +10,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, replace
 
-from .answer import Answer, _answer_parts, _sql_layers, _with_kind, answer_layers
+from .answer import Answer, _answer_parts, _sql_layers, _with_kind, answer_layers, budget_confirmation
 from .budget_law import AMENDED, ORIGINAL
 from .charts import view_request
 from .config import Settings
@@ -479,6 +479,9 @@ def _answer_turn(connection: sqlite3.Connection, settings: Settings, question: s
         return replace(answer, note=" ".join(filter(None, (reading, answer.note)))), route, after
     if context and context.payment_ranking:
         context = None
+    if confirmation := budget_confirmation(connection, normal):
+        answer, route = confirmation
+        return replace(answer, note=reading), route, None
     explicit = _explicit_plan(connection, normal)
     if explicit:
         answer, route = _planned_answer(connection, explicit, normal)
