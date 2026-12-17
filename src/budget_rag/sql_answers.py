@@ -55,6 +55,8 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
         return "budget_execution"
     if dataset == "reporting_gaps":
         return "coverage"
+    if dataset == "audit_contracts":  # read from the audit reports: no new topic in the Supabase check
+        return "documents"
     if dataset in {"budget", "investment"}:
         years_named = years_compared(question)
         many = len(years_named) >= 2 or (not years_named and _MANY_YEARS.search(question)

@@ -5,6 +5,7 @@ import sqlite3
 import re
 from dataclasses import dataclass, replace
 
+from .audit_contracts import answer as audit_contract_answer
 from .charts import Chart
 from .config import GLOSSARY_PATH, Settings
 from .coverage_requests import statistics_limits
@@ -415,6 +416,13 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
     if definition := _standalone_glossary(question):
         layers, route = definition
         return replace(layers, note=understood.note if understood else ""), route, question, None
+    # Contractors named in the internal audits (audit_contracts.json): a fixed list, not the model's reading of
+    # an excerpt; document search found the festival's inspection for an additional-work question (2026-12-17).
+    if contracts := audit_contract_answer(question):
+        result, chunks = contracts
+        route = Route("sql", "audit_contracts", "Дотоод аудитын тайланд нэрлэсэн гэрээ, гүйцэтгэгчийг харуулна.")
+        layers = replace(_sql_layers(result), evidence=chunks, note=understood.note if understood else "")
+        return layers, route, question, None
     route = route_question(question)
     if route.dataset == "transactions" and payment_rank_dimension(question):
         layers = _sql_layers(answer_sql(connection, "transactions", question), connection)
