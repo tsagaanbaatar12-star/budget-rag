@@ -2,6 +2,9 @@
 the owner's test questions 4 and 8 (2026-12-14)."""
 import pytest
 
+from budget_rag import generation
+from budget_rag.answer import answer_layers
+from budget_rag.config import Settings
 from budget_rag.routing import route_question
 from budget_rag.spending_kind import spending_by_org
 from budget_rag.sql_answers import answer_sql, template_of
@@ -67,9 +70,45 @@ def test_what_for_questions_go_to_form_1590(question):
     "Шинэ соёлын төв барьсны дараа жил бүр ямар зардал гарах вэ?",  # a policy question
     "Хүүхдийн төв номын сан 2025 онд Шилэн дансанд ямар зардлууд мэдээлсэн бэ? Хамгийн их гурвыг нь харуул.",
     "Яам ажилчдынхаа цалинд хэд зарцуулдаг вэ?",
+    "Улсын төсвийн задаргаа байна уу?",
+    "Театрын хөрөнгө оруулалтын төслийн төсвийн задаргаа байна уу?",
+    "Театрын төлбөрийн задаргаа байна уу?",
 ])
 def test_other_questions_keep_their_route(question):
     assert route_question(question).dataset != "spending_kind"
+
+
+def test_budget_breakdown_from_mixed_script_uses_latest_full_year_and_cites_report(index):
+    with index:
+        index.execute(
+            "INSERT INTO budget_execution SELECT org_id, 2025, '2025-11', line_no, account, econ_code, econ_name, "
+            "is_detail, account_check, approved_year_100th_mnt, executed_100th_mnt, source_url "
+            "FROM budget_execution WHERE org_id = 47094 AND year = 2024"
+        )
+    settings = Settings("gemini", "gemini-embedding-001", "none", "", None, None, 5, 15)
+    answer, route = answer_layers(index, settings, "Драмын эрдмийн театр tusuwiin zadargaa baina uu")
+    assert route.dataset == "spending_kind"
+    assert "2024-12" in answer.short
+    assert "Драмын эрдмийн театр" in answer.short
+    assert "Батлагдсан 40,000,000.00" in answer.details and "зарцуулсан 50,000,000.00" in answer.details
+    assert "rf=1590&org=47094" in answer.sources[0]
+
+    explicit, _ = answer_layers(index, settings, "Драмын эрдмийн театрын 2025 оны төсвийн задаргаа")
+    assert "2025 оны эхний 11 сард" in explicit.short
+
+
+def test_budget_breakdown_names_unusable_report(index, monkeypatch):
+    def fail(*args):
+        pytest.fail("An unusable breakdown must not change to an unrelated query")
+
+    monkeypatch.setattr(generation, "classify", fail)
+    settings = Settings("gemini", "gemini-embedding-001", "gemini", "test", None, None, 5, 15)
+    question = "Ойрад хөгжимт жүжгийн театрын 2024 оны төсвийн задаргаа байна уу?"
+    result, route = answer_layers(index, settings, question)
+    assert route.dataset == "spending_kind"
+    assert result.short.startswith("Энэ талаарх мэдээлэл одоогийн санд алга")
+    assert "нийт дүнтэйгээ таарахгүй" in result.short
+    assert "rf=1590&org=25193" in result.sources[0]
 
 
 def test_detail_lines_are_added_by_group_and_broken_accounts_left_out(index):

@@ -25,7 +25,7 @@ from .multipart import Part, grouped_parts, resolve_part
 from .pdf_text import unwrap
 from .payment_requests import latin_names
 from .planner import execution_candidate, plan_question, plan_route
-from .routing import Route, route_question
+from .routing import Route, is_org_budget_breakdown, route_question
 from .sql_answers import SqlResult, answer_sql, check_quoted_budget, execute_plan
 from .sql_audit import programme_answer
 from .sql_budget import version_difference
@@ -432,7 +432,9 @@ def _read_and_answer(connection: sqlite3.Connection, settings: Settings, questio
         route = Route("sql", "coverage", reason="Статистикийн давтамж, хамрах хүрээг шалгав.")
         return _sql_layers(answer_sql(connection, "coverage", question), connection), route, question, None
     # Every template Gemini can pick names one organization, so a question naming two is never re-read.
-    rereadable = settings.llm_provider != "gemini" or len(organizations_asked(connection, question)) < 2
+    breakdown = route.dataset == "spending_kind" and is_org_budget_breakdown(question)
+    rereadable = not breakdown and (settings.llm_provider != "gemini"
+                                   or len(organizations_asked(connection, question)) < 2)
     plan = plan_question(connection, question, route)
     if plan is not None:
         layers = _sql_layers(execute_plan(connection, plan), connection)

@@ -329,8 +329,23 @@ _NOT_KIND = re.compile(r"яагаад|шалтгаан|гэж\s+юу|аудит|
                        r"|\bяамд\b|аль\s+яам|ямар\s+яам|хөрөнгө\s+оруулалт|төсл|төсөл", re.IGNORECASE)
 
 
+_BUDGET_BREAKDOWN = re.compile(r"\bтөс(?:вийн|өв(?:ийн)?)\s+(?:зарлагын\s+|зардлын\s+)?задаргаа\w*", re.I)
+_BREAKDOWN_EXCLUDED = re.compile(
+    r"хөтөлбөр|арга\s+хэмжээ|орлог|анх\s+батал|тодотго|харьцуул|оноор|жил\s+бүр|"
+    r"\b(?:энэ|ирэх|өмнөх|өнгөрсөн)\s+(?:жил|он)|\bсар\w*|улирал|улирлын|хагас\s+жил", re.I)
+
+
+def is_org_budget_breakdown(question: str) -> bool:
+    return bool(_BUDGET_BREAKDOWN.search(question) and not (_NATIONAL.search(question)
+                                                          or _BREAKDOWN_EXCLUDED.search(question)))
+
+
 def is_spending_kind_question(question: str) -> bool:
-    if _TO_WHOM.search(question) or _NOT_KIND.search(question) or not _KIND_MONEY.search(question):
+    if _TO_WHOM.search(question) or _NOT_KIND.search(question):
+        return False
+    if is_org_budget_breakdown(question):
+        return True
+    if not _KIND_MONEY.search(question):
         return False
     if _WHAT_FOR.search(question):
         return True
