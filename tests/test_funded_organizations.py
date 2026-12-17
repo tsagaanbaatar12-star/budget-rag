@@ -142,3 +142,97 @@ def test_reported_zero_is_distinct_from_missing_funding(index):
     answer, route, _ = answer_turn(index, OFFLINE, "Хоёрдугаар музей 2026 онд хэр их санхүүжилт авсан бэ?")
     assert route.dataset == "received_funding"
     assert "**0.00 төгрөг**" in answer.short and "org=2" in answer.sources[0]
+
+
+# Owner's screenshot, 2026-12-17: "Ene jil hamgiin ih sanhuujilt awsan baiguullaguud yu yu baina" said "санд алга".
+RANKING = "Энэ жил хамгийн их санхүүжилт авсан байгууллагууд юу юу байна"
+
+
+@pytest.mark.parametrize("question", [
+    RANKING,
+    "2025 онд хамгийн бага санхүүжилт авсан байгууллага аль вэ?",
+    "Хамгийн их санхүүжилттэй байгууллага аль вэ?",
+])
+def test_funding_ranking_questions_go_to_form_1590(question):
+    route = route_question(question)
+    assert (route.kind, route.dataset) == ("sql", "funded_organizations")
+
+
+@pytest.mark.parametrize("question", [
+    "Энэ жил хамгийн их мөнгө хүлээн авсан байгууллагууд",   # payments: the payment table
+    "Хамгийн их санхүүжилт авсан спортын холбоо аль вэ?",    # an association is paid, not funded
+    "Хамгийн их санхүүжилт авсан төсөл аль вэ?",             # a project: the investment annex
+    "Эрүүл мэндийн яамнаас хамгийн их санхүүжилт авсан байгууллага",
+])
+def test_other_rankings_are_not_funding_rankings(question):
+    assert route_question(question).dataset != "funded_organizations"
+
+
+def test_funding_ranking_ranks_the_newest_reports_and_names_the_rest(index):
+    # An organization whose newest report is older is named, not ranked against November's cumulative amounts.
+    index.execute("INSERT INTO organizations SELECT 6, 'Зургаадугаар музей', org_group, sector, location, budget_governor, '' FROM organizations WHERE org_id = 1")
+    index.execute(
+        """INSERT INTO budget_execution
+           SELECT 6,year,'2026-10',line_no,account,econ_code,econ_name,is_detail,account_check,
+                  approved_year_100th_mnt,90000000,source_url
+           FROM budget_execution WHERE org_id=1 AND year=2026 AND line_no=1"""
+    )
+    # The ministry's report is December's in the fixture: November is the month most reports reach.
+    index.execute("UPDATE budget_execution SET report_month = '2026-11' WHERE org_id = 4076 AND year = 2026")
+    answer, route, _ = answer_turn(index, OFFLINE, RANKING)
+    assert route.dataset == "funded_organizations"
+    short = answer.short
+    assert "2026 оны 1–11 сард" in short and "хамгийн их санхүүжилт" in short
+    assert short.index(MINISTRY["org_name"]) < short.index("Нэгдүгээр музей")   # 1,000 before 100 + 100
+    assert "Зургаадугаар музей" not in short and "1 байгууллагын хамгийн сүүлийн тайлан" in short
+    assert "санхүүжилтийг 0 гэж тайлагнасан" in short                              # the 2nd and 5th museums
+    for name in ("Гуравдугаар", "Дөрөвдүгээр"):  # other funding labels are not the budget's
+        assert name not in answer.text
+    assert answer.charts and [row.label for row in answer.charts[0].rows] == [MINISTRY["org_name"], "Нэгдүгээр музей"]
+    assert answer.charts[0].rows[1].values == (20000,)
+
+    from_ministry, _, _ = answer_turn(index, OFFLINE, "Яамнаас хамгийн их санхүүжилт авсан байгууллагууд аль вэ?")
+    assert MINISTRY["org_name"] not in from_ministry.short and "Нэгдүгээр музей" in from_ministry.short
+
+
+def test_funding_ranking_leaves_out_an_account_with_different_amounts(index):
+    index.execute(
+        """INSERT INTO budget_execution
+           SELECT org_id,year,report_month,3,account,econ_code,econ_name,is_detail,account_check,
+                  approved_year_100th_mnt,30000,source_url
+           FROM budget_execution WHERE org_id=1 AND year=2026 AND line_no=1"""
+    )
+    answer, _, _ = answer_turn(index, OFFLINE, RANKING)
+    assert "Нэгдүгээр музей" not in answer.short and "өөр өөр дүнтэй" in answer.short
+
+
+@pytest.mark.skipif(not PUBLIC_INDEX_PATH.is_file(), reason="needs the published index")
+def test_screenshot_funding_ranking_on_published_index(monkeypatch):
+    from budget_rag import answer as answer_module
+
+    def unexpected(*args):
+        pytest.fail("The funding ranking is read directly from form 1590")
+
+    monkeypatch.setattr(answer_module, "_checked_reading", unexpected)
+    monkeypatch.setattr(usage, "today", lambda: "2026-12-17")
+    settings = Settings("gemini", "gemini-embedding-001", "gemini", "test", None, None, 5, 15, reread="always")
+    with connect_readonly(PUBLIC_INDEX_PATH) as connection:
+        answer, route, _ = answer_turn(connection, settings, "Ene jil hamgiin ih sanhuujilt awsan baiguullaguud yu yu baina")
+    assert route.dataset == "funded_organizations"
+    assert "санд алга" not in answer.short
+    assert "1. Биеийн тамир спортын улсын хороо" in answer.short
+
+
+@pytest.mark.skipif(not PUBLIC_INDEX_PATH.is_file(), reason="needs the published index")
+@pytest.mark.parametrize("question", [
+    "2026 onii hamgiin ih sanhuujilt awsan baiguullagiig helj uguuch",
+    "2026 оны хамгийн их санхүүжилт авсан байгууллагыг хэлж өгөөч",
+])
+def test_single_funding_leader_on_published_index(question):
+    with connect_readonly(PUBLIC_INDEX_PATH) as db:
+        answer, route, _ = answer_turn(db, OFFLINE, question)
+    assert route.dataset == "funded_organizations"
+    assert "Биеийн тамир спортын улсын хороо" in answer.short.splitlines()[0]
+    assert "20.8 тэрбум" in answer.short and "2026 оны 1–11" in answer.short
+    assert "10 байгууллага" not in answer.short
+    assert "1590" in str(answer.sources)

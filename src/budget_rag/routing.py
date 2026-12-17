@@ -154,6 +154,24 @@ def is_received_funding_amount(question: str) -> bool:
                 and not _PROJECT.search(question))
 
 
+# "Энэ жил хамгийн их санхүүжилт авсан байгууллагууд юу юу байна" (owner's screenshot, 2026-12-17) got "санд алга":
+# the list above refuses rankings, and "санхүүжилт" is neither "төсөв" nor "мөнгө". Form 1590's «Төсвөөс санхүүжих»
+# lines rank the organizations (sql_execution.funding_ranking). Payments to companies and associations stay with
+# the payment table ("хамгийн их мөнгө хүлээн авсан").
+_FUNDING_RECEIVED = re.compile(
+    r"санхүүжилт\w*\s+(?:\S+\s+)?(?:хүлээн\s+|хүлээж\s+)?ав(?:сан|даг|ч)|санхүүжилттэй|санхүүж(?:сэн|дэг)\b", re.I)
+_NOT_FUNDING_RANKING = re.compile(
+    r"холбоо|компани|ХХК|ТӨХК|хувь\s+хүн|тамирчин|салбар|хөтөлбөр|тэтгэлэг|грант|хандив|улсын\s+төсөв|\bяамд"
+    r"|аль\s+яам|ямар\s+яам|сайд|аймаг|аймгаас|сум|орон\s+нутгийн\s+төсөв|төсөл|барилг", re.I)
+
+
+def is_funding_ranking(question: str) -> bool:
+    """Which portfolio organizations received the most (or least) budget funding."""
+    return bool(_RANKING.search(question) and _FUNDING_RECEIVED.search(question)
+                and not _NOT_FUNDING_RANKING.search(question) and not _PROJECT.search(question)
+                and not _TRANSACTION.search(question))
+
+
 def is_revenue_sources_question(question: str) -> bool:
     question = _TAX_PAID.sub("татвар", question)
     return bool(_SOURCES.search(question) and _MONEY_WORDS.search(question)
@@ -398,6 +416,11 @@ def route_question(question: str) -> Route:
         if _OTHER_MINISTRY.search(question):
             return Route("unsupported_sql", "funded_organizations")
         return Route("sql", "funded_organizations", "Байгууллага бүрийн тайлагнасан төсвийн санхүүжилтийг шалгана.")
+    if is_funding_ranking(question):
+        from .salary import _OTHER_MINISTRY
+
+        if not _OTHER_MINISTRY.search(question):
+            return Route("sql", "funded_organizations", "Байгууллагуудыг төсвөөс авсан санхүүжилтээр нь эрэмбэлнэ.")
     if is_received_funding_amount(question):
         return Route("sql", "received_funding", "Авсан төсвийн санхүүжилтийг байгууллагын тайлангаас шалгана.")
     if is_oirad_impact_question(question):

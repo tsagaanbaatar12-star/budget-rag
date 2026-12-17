@@ -39,6 +39,8 @@ def reading(**fields) -> Reading | None:
     ({"intent": "payments_total", "year": 2024, "name": "Чингис хаан музей"}, "transactions"),
     ({"intent": "payments_to", "year": 2025, "name": "Шүтээн уул ХХК"}, "transactions"),
     ({"intent": "top_recipients", "year": 2024}, "transactions"),
+    ({"intent": "funding_ranking", "year": 2025}, "funded_organizations"),
+    ({"intent": "funding_ranking", "year": 2026, "rank": "бага"}, "funded_organizations"),
     ({"intent": "balance_returns", "year": 2024}, "transactions"),
     ({"intent": "governor", "year": 2025}, "governor"),
     ({"intent": "salary", "year": 2025}, "salary"),

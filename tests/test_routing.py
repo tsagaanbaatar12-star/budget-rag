@@ -24,7 +24,8 @@ from conftest import tx
         ("Хэн хамгийн их мөнгө авсан бэ?", "sql", "transactions"),
         # Budget allocations per organization are not payments: the approved budgets of form 1590 (2026-12-14).
         ("2024 онд хамгийн их төсөв хүлээн авсан байгууллага аль вэ?", "sql", "execution"),
-        ("2024 онд хамгийн их санхүүжилт хүлээн авсан байгууллага аль вэ?", "unsupported_sql", None),
+        # Funding received from the budget: form 1590's «Төсвөөс санхүүжих» lines ranked (owner's screenshot, 2026-12-17).
+        ("2024 онд хамгийн их санхүүжилт хүлээн авсан байгууллага аль вэ?", "sql", "funded_organizations"),
         # Mongolia's state budget -> the budget law table. Regression: answered with the ministry's figure.
         ("Монгол Улсын 2026 оны нийт төсөв хэд вэ?", "sql", "national"),
         ("Улсын төсвийн орлогыг хамгийн их бүрдүүлдэг нь хэн бэ?", "sql", "national"),

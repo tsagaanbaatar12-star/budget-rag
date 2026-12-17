@@ -128,8 +128,127 @@ def _funding_rows(connection: sqlite3.Connection, year: int,
     return [row for row in rows if " ".join(row["econ_name"].casefold().replace("ї", "ү").split()) in labels]
 
 
+_FUNDING_LISTED = 10
+# "Яамнаас хамгийн их санхүүжилт авсан": funded by the ministry, so its own central office is not among them.
+_FROM_MINISTRY = re.compile(r"\bяамнаас\b", re.IGNORECASE)
+
+
+@dataclass
+class _Funding:
+    org_id: int
+    name: str
+    report_month: str
+    source_url: str
+    accounts: dict[str, set[int]]
+
+    @property
+    def unclear(self) -> bool:  # one account reports different amounts on its funding lines
+        return any(len(values) > 1 for values in self.accounts.values())
+
+    @property
+    def total(self) -> int:  # identical repeated lines of an account once, the accounts added
+        return sum(next(iter(values)) for values in self.accounts.values())
+
+
+def funding_ranking(connection: sqlite3.Connection, question: str) -> SqlResult:
+    """Organizations ranked by the actual funding they received from the budget (form 1590, «Төсвөөс
+    санхүүжих», cumulative to the newest report of the year). Only reports of the same month are ranked
+    together (the month most organizations reach); an organization whose newest report is of another month, whose account reports different amounts, or
+    that received nothing is named, not ranked (owner, 2026-12-17)."""
+    year = _report_year(question)
+    if year is None:
+        return SqlResult("Санхүүжилтийн эрэмбийг аль оноор харах вэ? Нэг оныг бичнэ үү.", ())
+    lowest = bool(_LOWEST.search(question)) and not _HIGHEST.search(question)
+    without_ministry = bool(_FROM_MINISTRY.search(question))
+    found: dict[int, _Funding] = {}
+    for row in _funding_rows(connection, year):
+        if without_ministry and row["org_id"] == MINISTRY_ID:
+            continue
+        url = row["source_url"] or f"{SHILENDANS_URL}/organization/{row['org_id']}"
+        item = found.setdefault(row["org_id"], _Funding(row["org_id"], row["org_name"], row["report_month"], url, {}))
+        item.accounts.setdefault(row["account"], set()).add(int(row["executed_100th_mnt"]))
+    if not found:
+        return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. {year} оны тайлангаас төсвийн санхүүжилтийн "
+                         "мөр олдсонгүй.", (EXECUTION_SOURCE,))
+
+    unclear = [item for item in found.values() if item.unclear]
+    clear = [item for item in found.values() if not item.unclear]
+    none_received = [item for item in clear if item.total <= 0]
+    positive = [item for item in clear if item.total > 0]
+    # The month most organizations' newest report reaches (the newer on a tie): one early report must not
+    # leave everybody else out of the ranking.
+    months = [item.report_month for item in positive]
+    last = max(set(months), key=lambda month: (months.count(month), month), default="")
+    ranked = sorted((item for item in positive if item.report_month == last),
+                    key=lambda item: (item.total, item.name), reverse=not lowest)
+    other_month = sorted((item for item in positive if item.report_month != last), key=lambda item: item.name)
+    if not ranked:
+        return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. {year} оны тайлангаас эрэмбэлэх боломжтой "
+                         "санхүүжилтийн дүн олдсонгүй.", (EXECUTION_SOURCE,))
+
+    single = (re.search(r"\bбайгууллаг(?:а|ыг)\b", question, re.I)
+              and not re.search(r"\b(?:топ|эхний|жагсаа\w*|\d{1,3})\b", question, re.I))
+    listed = ([item for item in ranked if item.total == ranked[0].total]
+              if single else ranked[:_FUNDING_LISTED])
+    full_year = last.endswith("-12")
+    period = f"{year} онд" if full_year else f"{year} оны 1–{int(last[5:])} сард"
+    who = "яамнаас санхүүждэг" if without_ministry else "яамны багцын"
+    word = "бага" if lowest else "их"
+    heading = (f"{period} төсвөөс хамгийн {word} санхүүжилт авсан {len(listed)} байгууллага "
+               f"({who} {len(ranked)} байгууллагаас, Шилэн данс, маягт 1590, «Төсвөөс санхүүжих» мөр):")
+    total = sum(item.total for item in ranked)
+    tail = [f"Эрэмбэлсэн {len(ranked)} байгууллага нийлээд {_readable(total)} санхүүжилт авсан."]
+    notes = []
+    if not full_year:
+        notes.append(f"Дүн нь оны эхнээс {last} хүртэлх өссөн дүн.")
+    if other_month:
+        notes.append(f"{len(other_month)} байгууллагын хамгийн сүүлийн тайлан {last}-ынхаас өөр сарынх тул эрэмбэд "
+                     "оруулаагүй.")
+    if unclear:
+        notes.append(f"{len(unclear)} байгууллагын нэг дансны санхүүжилтийн мөрүүд өөр өөр дүнтэй тул эрэмбэд "
+                     "оруулаагүй.")
+    if none_received:
+        notes.append(f"{len(none_received)} байгууллага санхүүжилтийг 0 гэж тайлагнасан, эрэмбэд оруулаагүй.")
+    pointer = ("ℹ Компани, холбоо зэрэг төлбөр хүлээн авагчдыг «хамгийн их мөнгө хүлээн авсан байгууллага» гэж "
+               "асуувал Шилэн дансны гүйлгээнээс харуулна.")
+
+    short = [heading, *(f"{number}. {item.name}: {_readable(item.total)}" for number, item in enumerate(listed, 1)),
+             "", *tail, *(f"ℹ {note}" for note in notes), pointer]
+    if single:
+        names = ", ".join(item.name for item in listed)
+        short = [f"**{names}** · {_readable(listed[0].total)}" + (" тус бүр" if len(listed) > 1 else ""),
+                 f"{period} {who} {len(ranked)} байгууллагаас төсвөөс хамгийн {word} санхүүжилт авсан "
+                 + ("байгууллагууд." if len(listed) > 1 else "байгууллага."),
+                 "Шилэн данс, маягт 1590, «Төсвөөс санхүүжих» мөр.", *notes]
+    lines = [f"{period} {who} {len(ranked)} байгууллагын санхүүжилтийн эрэмбэ (маягт 1590)", *(f"{number}. [{item.name}]({item.source_url}): {_format_mnt(item.total)} · {item.report_month}"
+                        for number, item in enumerate(ranked, 1)), "", *tail]
+    for title, items in (("Сүүлийн тайлан нь өөр сарынх", other_month), ("Дансны мөрүүд зөрүүтэй", unclear),
+                         ("Санхүүжилтийг 0 гэж тайлагнасан", none_received)):
+        if items:
+            lines += ["", f"{title}:", *(f"- [{item.name}]({item.source_url}) · {item.report_month}" for item in items)]
+    caveats = (
+        "«Төсвөөс санхүүжих» мөр нь байгууллагад төсвөөс бодитоор орж ирсэн санхүүжилт. Байгууллагын өөрийн орлого "
+        "үүнд ороогүй, барилгын хөрөнгө оруулалтын төслүүд хавсралтаар тусдаа санхүүждэг.",
+        "Маягт 1590 нь байгууллагуудын өөрийн дансны тайлан тул хуулийн 6.1-р зүйлийн яамны төсөвтэй нэгтгэхгүй.",
+        "Шилэн дансны гүйлгээ (маягт 1116) нь байгууллага хэнд төлснийг харуулдаг, энэ нь өөр асуулт.",
+    )
+    sources = (*(f"[{item.name} — Шилэн дансны {item.report_month} төсвийн гүйцэтгэлийн тайлан (маягт 1590)]"
+                 f"({item.source_url})" for item in listed[:3]), EXECUTION_SOURCE)
+    chart = make_chart(
+        "bars", f"Хамгийн {word} санхүүжилт авсан {len(listed)} байгууллага · {year}", "Байгууллага",
+        ["Төсвөөс авсан санхүүжилт"],
+        [ChartRow(item.name, (item.total,), (item.report_month,), item.source_url) for item in listed],
+        columns=("Тайлан",),
+        subtitle=f"Шилэн дансны маягт 1590 · «Төсвөөс санхүүжих» · {_cutoff_text(year, last)}",
+        notes=("Тухайн оны хамгийн сүүлийн тайлан нь ижил сарынх байгууллагуудыг л эрэмбэлсэн.",),
+        source="Шилэн данс, маягт 1590")
+    return SqlResult("\n".join(lines), sources, caveats, summary="\n".join(short), chart=chart)
+
+
 def funded_organizations(connection: sqlite3.Connection, question: str) -> SqlResult:
     """Organizations with a positive actual budget funding line in their latest report for the year."""
+    if _HIGHEST.search(question) or _LOWEST.search(question):
+        return funding_ranking(connection, question)
     year = _report_year(question)
     if year is None:
         return SqlResult("Санхүүжилт авсан байгууллагуудыг аль оноор харах вэ? Нэг оныг бичнэ үү.", ())
