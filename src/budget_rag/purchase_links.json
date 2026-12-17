@@ -1,0 +1,374 @@
+[
+  {
+    "keys": [
+      "6d218e21f36f2dc22c08e7b202cdf629eb06d82187a1e2e31f82fee3915113e1",
+      "4a362ea6aea1b9277325620abd36a21633296782bc7cd7e20eedc2523bdc869f"
+    ],
+    "kind": "conflict",
+    "title": "Лабораторийн засварын төлбөрийг тулгасан нь",
+    "note": "3553 маягтын арав, арван нэгдүгээр сарын гэрээний дүн ижил. Арван нэгдүгээр сарын санхүүжилт өссөн дүнгээр гарсан. Аравдугаар сарын хавсралт өөр ажлынх тул хоёр төлбөрийг нэг гэрээнд эцэслэн оноогоогүй.",
+    "sources": [
+      {
+        "form": 3553,
+        "month": 10,
+        "line": 4,
+        "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=263310&rf=3553&rm=10",
+        "digest": "2f350442352817e2a7a1236f0bc5c9fe552f32f8246a7e99380979ba0233e3f7"
+      },
+      {
+        "form": 3553,
+        "month": 11,
+        "line": 1,
+        "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=263310&rf=3553&rm=11",
+        "digest": "c11e1b110d28a1901e66180fa27336d9830061f9ad02ed0caf8fd99f5d9e4af3"
+      },
+      {
+        "form": 1354,
+        "month": 12,
+        "line": 8,
+        "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114405&rf=1354&rm=12",
+        "digest": "89e54954b9d76d140f38fb1846769496f76f29a423af66349b757a2244e16bc0"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "b826bb2d9b0ca2fb4d7db03c84a7c4e494071660e9c96c36afc016a67abf1514"
+    ],
+    "kind": "context",
+    "title": "Хүндэтгэлийн өргөөний тохижилт",
+    "note": "Жилийн тайлангийн гэрээ дуусах огноо нь ажил хүлээн авсан огноог батлахгүй. Төлбөрийн хувь, ажлын биелэлтийг тусад нь үзнэ.",
+    "sources": [
+      {
+        "form": 1354,
+        "month": 12,
+        "line": 2,
+        "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114405&rf=1354&rm=12",
+        "digest": "1fe6ebcc73c0743a0ddc0b157de7cfb5acc1705a51c2252b6e98fc9ad85c5243"
+      },
+      {
+        "form": 3553,
+        "month": 8,
+        "line": 33,
+        "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=263310&rf=3553&rm=8",
+        "digest": "baa0b9c2d970685e5600a4d844ad5fe5c56e2a98c98abfc7f32b314cea1133da"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "a29c814b024cd5dbe925e4a6afe6a685da518ac37713d116e1c24861067f5e00"
+    ],
+    "kind": "context",
+    "title": "Музейн дэлгүүрийн тавилга, тохижилтын тендер",
+    "note": "Ижил нийлүүлэгчийн тухайн жилийн тендер. Аравдугаар сарын тайланд ажлын нэр, гэрээний дугаар байхгүй тул энэ төлбөрийг уг тендерт оноогоогүй.",
+    "sources": [
+      {
+        "form": 1831,
+        "month": 5,
+        "line": 2,
+        "url": "https://shilendans.gov.mn/organization/20758?ry=2026&group=117&rfor=114408&rf=1831&rm=5",
+        "digest": "cce35c2e03fa525eff58473da7a860d06e4ec9ef2fd65b8ff1d2191779f7dcb4"
+      },
+      {
+        "form": 3553,
+        "month": 10,
+        "line": 2,
+        "url": "https://shilendans.gov.mn/organization/20758?ry=2026&group=117&rfor=263310&rf=3553&rm=10",
+        "digest": "051a2bc854e2b29e7fd835d9072fcc06f2bb4aeffdb8123778bc1de80f0838d0"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "1a1a77d959c75de4f8d34ac1067e4222b240a0abc51c478cc43569021198f552",
+      "2bb78a0bc8d3ed7aab169748b37d0afe3d9ee1a8e3cd3f4454087bd2bc2a1c1c"
+    ],
+    "kind": "purchase",
+    "title": "Архивын өрөөний дотор засал, тоног төхөөрөмж",
+    "note": "А/427 тушаалын хавсралтын нийт зардал хоёр төлбөрийн нийлбэртэй таарсан. Жилийн тайланд тендер, гэрээний дугаар ялгаатай. Гэрээний дүнгийн нэгжийг нягтална.",
+    "sources": [
+      {
+        "form": 1354,
+        "month": 12,
+        "line": 10,
+        "url": "https://shilendans.gov.mn/organization/33429?ry=2024&group=117&rfor=20283&rf=1354&rm=12",
+        "digest": "90eb6462ded8bee9ebe81d128db8772d36af063fb80f2ee627120af60276d837"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "ff79d9c79dac246db6bed91551a24345f1550a3c3ac3bb59c75458f6d1366737"
+    ],
+    "kind": "purchase",
+    "title": "Хурлын ширээ, сандал",
+    "note": "Номын сангийн тендер, жилийн тайлангийн гэрээний дугаар, нийлүүлэгч болон дүн таарч, тус байгууллагын энэ нийлүүлэгчид хийсэн тухайн жилийн цорын ганц бүртгэлтэй төлбөртэй тулгав.",
+    "sources": [
+      {
+        "form": 1354,
+        "month": 12,
+        "line": 4,
+        "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=34587&rf=1354&rm=12",
+        "digest": "671fefe40d57753be734fb441f2cc52608f9143c9a731f4b3ca1a84f405dccbd"
+      },
+      {
+        "form": 1831,
+        "month": 12,
+        "line": 1,
+        "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=58875&rf=1831&rm=12",
+        "digest": "815b00456c56ddaa7b6ed3962bdade8fd1de8e87180cf6e9d8d6b52b8695a835"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "bf7f80c359d600196fe29e10f7a82e38569641e0986b0198fbf477f879e57563",
+      "21c3174299ae2905dfbd3c7cacd655a9cbf98bd7e3c7669732ac1d1cc1da3a68"
+    ],
+    "kind": "purchase",
+    "title": "Үндэсний номын сангийн шинэ барилгын нээлтийн арга хэмжээ",
+    "note": "Урьдчилгаа, үлдэгдлийн нийлбэр тендерийн болон жилийн гэрээний дүнтэй таарсан. Сар бүрийн өссөн санхүүжилтийг хооронд нь нэмээгүй.",
+    "sources": [
+      {
+        "form": 1354,
+        "month": 12,
+        "line": 3,
+        "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=34587&rf=1354&rm=12",
+        "digest": "31d40dc97946fbe08c5c45c4200c0c09f988d5ac6ba453df512b8585410546ba"
+      },
+      {
+        "form": 1831,
+        "month": 5,
+        "line": 1,
+        "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=58875&rf=1831&rm=5",
+        "digest": "311a6b82c944409c9b203f2782ea95952019cda9ebc1ff798f68739ab15e5e80"
+      },
+      {
+        "form": 3553,
+        "month": 5,
+        "line": 4,
+        "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=265516&rf=3553&rm=5",
+        "digest": "4ec7df9bad22038e02f67fdd86ab5182b861e33410861935ff5e9a5b084a7c7f"
+      },
+      {
+        "form": 3553,
+        "month": 6,
+        "line": 4,
+        "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=265516&rf=3553&rm=6",
+        "digest": "63c4b527161e27fc753ebfd190c93c98daffc33ec075ba86a0d890fa3c5407c9"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "16f5e369daecf029daa3f9652f72f34cfefbad13bfc6c929cfa1628364929e43",
+      "b67e99eefecfe970f1440f41b20adf0f68c16155112f91465d337dbfb7d1dd59"
+    ],
+    "kind": "purpose",
+    "title": "Улаанбаатар мөнгөн шөнө 2024 тоглолт зохион байгуулах",
+    "note": "А/1486 захирамж, арга хэмжээний нэр, төлбөрийн үе шат тус бүр хоёр тайланд таарсан. Тайлагнасан хувь нь төлбөрийн хуваарь.",
+    "sources": [
+      {
+        "form": 3553,
+        "month": 12,
+        "line": 33,
+        "url": "https://shilendans.gov.mn/organization/47192?ry=2024&group=117&rfor=265783&rf=3553&rm=12",
+        "digest": "96f33cb9d647b63a1ead0d00a35ed9136bd97d7db3e482551d7e91ae8b039384"
+      },
+      {
+        "form": 3553,
+        "month": 12,
+        "line": 50,
+        "url": "https://shilendans.gov.mn/organization/47192?ry=2024&group=117&rfor=265783&rf=3553&rm=12",
+        "digest": "dec977aeb64d7f63ea954d7dca350dd61e95275f1495e4f16abd117e6141fb38"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "902f2addcae5ffa0bd1532b5ce69ac7905f6a1f637ea138074c65c66a677959f",
+      "6c2b3f53983d98311cd2cfe364f2311bc76f77e6871a3ba8033378b281794710"
+    ],
+    "kind": "purchase",
+    "title": "Ариун цэврийн зориулалттай нэг, агуулахын зориулалттай хоёр тохижуулсан контейнер",
+    "note": "Тендерийн ажлын нэр, тоо ширхэг, урьдчилгаа ба үлдэгдлийн нийлбэр таарсан. Есдүгээр сарын гэрээний дүн арван нэгдүгээр сарынхаас зөрсөн тул хоёр дүнг тусад нь харуулав.",
+    "sources": [
+      {
+        "form": 1831,
+        "month": 12,
+        "line": 4,
+        "url": "https://shilendans.gov.mn/organization/33702?ry=2024&group=117&rfor=249196&rf=1831&rm=12",
+        "digest": "2b67791b2e59d0eaa3f0eaef6f8bb50829733404b2acd1f9f9b658e5a0d76abf"
+      },
+      {
+        "form": 3553,
+        "month": 9,
+        "line": 9,
+        "url": "https://shilendans.gov.mn/organization/33702?ry=2024&group=117&rfor=265039&rf=3553&rm=9",
+        "digest": "1f7d6a0f0a151e3294bd60170190cc271a1f048658f76fa8beff3dee785917f3"
+      },
+      {
+        "form": 3553,
+        "month": 11,
+        "line": 8,
+        "url": "https://shilendans.gov.mn/organization/33702?ry=2024&group=117&rfor=265039&rf=3553&rm=11",
+        "digest": "82fdc115897f4f4a35af2738812073027f40191397661c2fc03fd912b7b5cb25"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "c476d13447b1b3ee56ca00e5a4b80b157bf2922bc84eab3f923c930c852082a8"
+    ],
+    "kind": "purpose",
+    "title": "МБАТ наадмын тамирчдын байр",
+    "note": "Байрны зардлыг хоолны төлбөрөөс тусад нь тайлагнасан.",
+    "sources": [
+      {
+        "form": 3553,
+        "month": 9,
+        "line": 10,
+        "url": "https://shilendans.gov.mn/organization/18309?ry=2025&group=117&rfor=262879&rf=3553&rm=9",
+        "digest": "fff5077c43081d62a64046d4c8b20c5f708b59944a2e9bf6d0642dd7931248f5"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "7c8eca5ba44ccd0f3b445540ec1ad45e90a3d69e9dd377ed2fa11acaa6e2a1d4"
+    ],
+    "kind": "purpose",
+    "title": "МБАТ наадмын тамирчдын хоол",
+    "note": "Хоолны зардлыг байрны төлбөрөөс тусад нь тайлагнасан.",
+    "sources": [
+      {
+        "form": 3553,
+        "month": 9,
+        "line": 8,
+        "url": "https://shilendans.gov.mn/organization/18309?ry=2025&group=117&rfor=262879&rf=3553&rm=9",
+        "digest": "92b3f796dd37d9ac9f7251be99279950cd14022ee0998bea06021b8a6caf162a"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "a8f96143863611ac2d9068b2ee4a61827849385278e6051c9a637b18ac1f99ee"
+    ],
+    "kind": "conflict",
+    "title": "Бассейны үсрэлтийн тавцангийн засвар",
+    "note": "Гэрээний дүн болон төлбөр зөрсөн тул нягтална.",
+    "sources": [
+      {
+        "form": 3553,
+        "month": 12,
+        "line": 3,
+        "url": "https://shilendans.gov.mn/organization/18727?ry=2023&group=117&rfor=262948&rf=3553&rm=12",
+        "digest": "867d418076b92015784455badc56d1513dd3821dcd752cd32b31a6bea0186d11"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "543865165fba0065f2dad4534b150d042644eb0906eeb68fbeb68a7ded3c3a49"
+    ],
+    "kind": "purchase",
+    "title": "Компьютер, принтер",
+    "note": "Гүйлгээ, худалдан авалтын тайланд барааны нэр, нийлүүлэгч, дүн таарсан.",
+    "sources": [
+      {
+        "form": 3553,
+        "month": 12,
+        "line": 1,
+        "url": "https://shilendans.gov.mn/organization/33635?ry=2023&group=117&rfor=265026&rf=3553&rm=12",
+        "digest": "eeed3a266bc1831a606e4eeff2e6fdad71afd408b88e35b1cbf8856b7a273684"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "f079680c9c61cfcf8930da39896db952e0755bde442e2c5b369fc8c8abe405e5",
+      "0a1b18bbf4429a6ed2a006bf0fe248103ef93540eb7a79efeafe849ae813f931",
+      "a732a4efc6d0438a11dd770a2b2d8b151051bddba3a6a8c567b0c8d4ec47d593",
+      "c89158148631830caee37c44deab2cc4c0b18215ee34e0257b4ec063df5303b7"
+    ],
+    "kind": "conflict",
+    "title": "Палома компанийн эм, эмнэлгийн хэрэгслийн гурван багц",
+    "note": "Багц бүрийн гэрээний дүнг тусад нь үзүүлэв. Төлбөрийн тайлбар, хавсаргасан актын багцын дугаар зөрсөн тул актуудыг өөр гүйлгээнд шилжүүлж тооцоогүй.",
+    "sources": [
+      {
+        "form": 1354,
+        "month": 12,
+        "line": 1,
+        "url": "https://shilendans.gov.mn/organization/43680?ry=2025&group=117&rfor=50152&rf=1354&rm=12",
+        "digest": "aa439bd0b95b279a4003c6bc3e6c022fb4cb258a68c1cd222502fe231b8da30a"
+      },
+      {
+        "form": 1354,
+        "month": 12,
+        "line": 2,
+        "url": "https://shilendans.gov.mn/organization/43680?ry=2025&group=117&rfor=50152&rf=1354&rm=12",
+        "digest": "94c9c3c58ac8153c5784ad2e9ebaa5438a69f3b06e0f0bfda26602708057a59d"
+      },
+      {
+        "form": 1354,
+        "month": 12,
+        "line": 3,
+        "url": "https://shilendans.gov.mn/organization/43680?ry=2025&group=117&rfor=50152&rf=1354&rm=12",
+        "digest": "9dc8f6107947d1896ac6a96172318d462b82b3fc629783eb7634a18445478bf7"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "6d218e21f36f2dc22c08e7b202cdf629eb06d82187a1e2e31f82fee3915113e1"
+    ],
+    "kind": "conflict",
+    "title": "Аравдугаар сарын гэрээг зургадугаар сарын хавсралттай тулгав",
+    "note": "Хоёр гүйлгээнд Хүндэтгэлийн өргөөний нэг PDF гэрээг давтан хавсаргасан. Зургадугаар сарын мөрд хүлээн авагчаар музейг бичсэн. Уг төлбөрийг компанийн дүнд нэмээгүй. Лабораторийн засвартай холбохын тулд аравдугаар сарын төлбөрийн даалгавар шаардлагатай.",
+    "sources": [
+      {
+        "form": 1116,
+        "key": "6d218e21f36f2dc22c08e7b202cdf629eb06d82187a1e2e31f82fee3915113e1",
+        "data_id": 4403358,
+        "uid": "1cc9cfdd-6106-4d84-8036-eae3fd6b3869",
+        "page": 1,
+        "digest": "067e0bb16ea58a795beeedc7af9e3cdfbf690f82c82e40e2990920dec1e37660"
+      },
+      {
+        "form": 1116,
+        "key": "ab16de528ad4f8ccf4c9993e3c1b711cf44fd743e1705f29be94d2683a6ecfff",
+        "data_id": 3640225,
+        "uid": "cd3689a2-749d-4df1-bc5b-84718c9d2ca8",
+        "page": 1,
+        "digest": "067e0bb16ea58a795beeedc7af9e3cdfbf690f82c82e40e2990920dec1e37660"
+      }
+    ]
+  },
+  {
+    "keys": [
+      "bbc5f420192f51974e9c67e381847bcd02221dbe2add3527991edab87a80a533"
+    ],
+    "kind": "conflict",
+    "title": "А/166 тушаалын хамрах хүрээ",
+    "note": "Ижил тушаалын өөр төлбөрийн акт Хангайн бүсийг заасан. Харин энэ төлбөрт Говийн бүсийн А/168 акт хавсаргасан. Хангайн бүсийн шүүлтийг энэ компани хийснийг батлах тусдаа акт хэрэгтэй.",
+    "sources": [
+      {
+        "form": 1116,
+        "key": "bbc5f420192f51974e9c67e381847bcd02221dbe2add3527991edab87a80a533",
+        "data_id": 5944469,
+        "uid": "d9e9f65d-390e-41a5-9808-21a11cd5e350",
+        "page": 8,
+        "digest": "02b539f964890a58013643653370135497ac01465cf4dc873403fc5ddcf98ab2"
+      },
+      {
+        "form": 1116,
+        "key": "2e330a625dae0649b65f21868503c5986097096720312e62874750efcdf4dcdf",
+        "data_id": 5944469,
+        "uid": "4a3af3a7-d071-4d8b-a5bb-d0588b4fe971",
+        "page": 11,
+        "digest": "f54e6061e3b8b9df89bf6ea13ab71a8bcc6d317d4da22f355df520e3c1642c86"
+      }
+    ]
+  }
+]

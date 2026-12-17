@@ -88,6 +88,47 @@ def tender_comparisons(connection, rows):
         yield f"{item['note']} · {source} · {_format_mnt(item['amount'])}. {parts}{detail}"
 
 
+def purchase_links(connection, rows):
+    """Resolve every fingerprint again, keeping the answer within the selected period."""
+    from .payment_evidence import payments
+    from .sql_common import _format_mnt
+
+    selected = {row.key: row for row in rows}
+    for link in _data().get("purchase_links", ()):
+        keys = set(link["keys"])
+        active = keys.intersection(selected)
+        if not active:
+            continue
+        first = selected[next(iter(active))]
+        ids = tuple(r[0] for r in connection.execute(
+            "SELECT csv_row FROM transactions WHERE org_id=? AND recipient_id=? AND report_month LIKE ? "
+            "AND duplicate_of IS NULL AND non_spending=''", (first.org, first.register, first.period[:4] + "-%")))
+        group = [p for p in payments(connection, ids) if p.key in keys]
+        if not group or len(group) != len(keys):
+            continue
+        refs = []
+        for item in link["reports"]:
+            label = f"{item['month']}-р сар · маягт {item['form']}, мөр {item['line']}"
+            if item["form"] == 1116:
+                ids = tuple(r[0] for r in connection.execute(
+                    "SELECT csv_row FROM transactions WHERE org_id=? AND report_month=? AND source_row_no=?",
+                    (first.org, f"{first.period[:4]}-{item['month']:02}", item["line"])))
+                if not ids or not any(p.key == item["key"] for p in payments(connection, ids)):
+                    break
+                label += f" · хавсралтын {item['page']}-р хуудас"
+                refs.append(f"[{label}]({item['url']})")
+                continue
+            if item["number"]:
+                label += " · " + item["number"]
+            if item["amount"] is not None:
+                label += " · " + _format_mnt(item["amount"])
+            refs.append(f"[{label}]({item['url']})")
+        if len(refs) != len(link["reports"]):
+            continue
+        selected_rows = ", ".join(f"{p.day} (мөр {p.line})" for p in group if p.key in active)
+        yield active, link, selected_rows, refs
+
+
 def purchase_pointers(rows):
     purchases = _data().get("purchases", {})
     for row in rows:

@@ -81,8 +81,17 @@ class Document:
     extra_url: str = ""
     extra_report: str = ""
     extra_sha256: str = ""
+    report_552: str = ""
+    report_line: int = 0
+    report_digest: str = ""
 
     def __post_init__(self):
+        if self.report_552 or self.report_line or self.report_digest:
+            if not (self.payment_key and self.data_id and self.report_line > 0
+                    and re.fullmatch(r"[a-f0-9]{64}", self.report_digest)
+                    and re.fullmatch(r"[a-f0-9]{64}", self.sha256)
+                    and re.fullmatch(r"https://shilendans[.]gov[.]mn/organization/\d+[?]ry=\d{4}&group=117&rfor=\d+&rf=552&rm=\d+", self.report_552)):
+                raise ValueError("Incomplete form 552 review")
         if any((self.extra_title, self.extra_url, self.extra_report, self.extra_sha256)):
             if not (self.extra_title and self.payment_key and self.sha256 and self.data_id
                     and re.fullmatch(r"[a-f0-9]{64}", self.extra_sha256)
@@ -196,9 +205,16 @@ def supporting_document(document, documents):
 
 
 def linked_documents(payment: Payment, documents: tuple[Document, ...]) -> tuple[Document, ...]:
-    review = catalog()[2].get(payment.key)
-    direct = tuple(d for d in documents if review and d.payment_key == payment.key
-                   and (not d.sha256 or d.sha256 == review)
+    from .procurement import _data
+
+    def reviewed(d):
+        if d.report_552:
+            return _data().get("form552", {}).get(payment.key) == [
+                d.report_552, d.report_line, d.report_digest, d.data_id, d.url, d.sha256]
+        digest = catalog()[2].get(payment.key)
+        return digest and (not d.sha256 or d.sha256 == digest)
+
+    direct = tuple(d for d in documents if d.payment_key == payment.key and reviewed(d)
                    and (not d.funding_mnt or sum(d.funding_mnt) * 100 == payment.amount)
                    and (not d.support_key or supporting_document(d, documents)))
     numbers = payment.references or identifiers(payment.description)
@@ -272,12 +288,29 @@ def work_section(connection: sqlite3.Connection, csv_rows: tuple[int, ...],
     incomplete = False
     supporting = []
     lines = [HEADING]
+    scoped_request = fields in ({"purpose"}, {"purchase"})
+    awards = {}
+    if "award" in fields:
+        for found in links.values():
+            for doc in found:
+                if doc.status == "tender" and doc.identifiers and doc.url:
+                    awards[doc.identifiers] = doc
+        lines += ["", "**Тендерийн тайланд баталгаажсан гэрээ**"]
+        for numbers, doc in awards.items():
+            lines.append(f"- {', '.join(numbers)} · {doc.statement} {doc.citation}")
+        if not awards:
+            lines.append(MISSING)
+        lines += ["", "**Төлбөр бүрийн баримт**"]
     for row in rows:
         if not (found := links.get(row.csv_row)):
             continue
         lines += ["", f"**{row.day} өдрийн төлбөр** · {_format_mnt(row.amount)} · {_plain(row.description)}", ""]
         for document in sorted(found, key=lambda doc: doc.published):
             lines.append(f"- {STATUS[document.status]} · {document.statement} {document.citation}")
+            if document.report_552:
+                source = f"[Шилэн данс · маягт 552, мөр {document.report_line}]({document.report_552})"
+                lines.append(f"  - {source}")
+                supporting.append(source)
             if support := supporting_document(document, documents):
                 label = "Ижил гэрээний хүлээн авалтын акт" if document.accepted_on else "Багц ба нийлүүлэгч"
                 lines.append(f"  - {label} · {support.citation}")
@@ -295,6 +328,8 @@ def work_section(connection: sqlite3.Connection, csv_rows: tuple[int, ...],
         if fields_only:
             if any(d.needs_review or d.status == "review" for d in found):
                 incomplete = True
+            continue
+        if scoped_request:
             continue
         if not any(d.status in FINISHED for d in found):
             lines += ["", "**Ажил дууссан эсэх**", "", MISSING]
@@ -346,13 +381,57 @@ def work_section(connection: sqlite3.Connection, csv_rows: tuple[int, ...],
                   "Дээрх дүнд нэмж тооцоогүй. Ажил дууссаныг эдгээр мөрөөр батлахгүй.", ""]
         lines.extend(f"- {pointer}" for pointer in pointers)
         citations.extend(pointers)
-    missing = len(rows) - len(links)
-    if missing:
-        if links:
+    from .procurement import purchase_links
+    supported = set()
+    for active, link, selected_rows, refs in purchase_links(connection, rows):
+        factual = link["kind"] in {"purchase", "purpose"}
+        if factual and (fields == {"purpose"} or link["kind"] == "purchase"):
+            supported.update(active)
+        label = "Тайлагнасан зориулалт" if factual else "Тулгаж нягтлах мэдээлэл"
+        lines += ["", f"**{label} · {link['title']}**", f"1116 маягт · {selected_rows}",
+                  link["note"], *[f"- {ref}" for ref in refs]]
+        citations.extend(refs)
+    if supported:
+        lines.append("Тайлангийн дүнг гүйлгээнд нэмж тооцоогүй. Эдгээр мөр дангаараа хүлээн авалтыг батлахгүй.")
+    if supported and not scoped_request and not fields_only:
+        lines += ["", "**Эдгээр ажлын эцсийн гүйцэтгэл**", MISSING]
+    # A reported purpose never fills an independently requested contract field.
+    if fields_only:
+        supported.clear()
+    missing = sum(row.csv_row not in links and row.key not in supported for row in rows)
+    if missing and (links or pending or pointers or related or fields):
+        lines += ["", "**Баримттай тулгаж чадаагүй төлбөрүүд**"]
+        for row in rows:
+            if row.csv_row in links or row.key in supported:
+                continue
+            citation = f"[{row.period} · 1116 маягт, мөр {row.line}]({row.url})"
+            citations.append(citation)
+            lines.append(f"- {row.day} · {_format_mnt(row.amount)} · {citation}")
+        if fields_only:
+            for field, label in labels.items():
+                if field in fields:
+                    lines.append(f"- {label} · {MISSING}")
+
+        if "award" in fields and not awards:
+            lines.append("Тендерийн шийдвэрийг төлбөрийн тайлбараас тогтоох боломжгүй.")
+        if links and not fields_only:
             lines += ["", f"**Бусад {missing} төлбөрөөр хийсэн ажил**"]
         elif not fields_only and (related or pending or pointers):
             lines += ["", "**Ажил дууссан эсэх**"]
+        if not fields_only:
+            lines += ["", MISSING]
+    elif missing:
         lines += ["", MISSING]
     done = all(any(d.status in FINISHED for d in links.get(row.csv_row, ())) for row in rows)
     sources = tuple(dict.fromkeys(citations))
-    return WorkSection("\n".join(lines), sources, bool(rows) and (not missing if fields_only else done) and not incomplete, links)
+    complete = bool(rows) and (not missing if fields_only else done) and not incomplete
+    if scoped_request:
+        complete = bool(rows) and all(row.key in supported for row in rows)
+    if "award" in fields:
+        # An ambiguous payment cannot establish a new award. Keep the warning,
+        # and require each payment to reference a separately documented tender.
+        covered = bool(awards) and all(
+            any(doc.identifiers in awards for doc in links.get(row.csv_row, ()))
+            for row in rows)
+        complete = covered if fields == {"award"} else covered and complete
+    return WorkSection("\n".join(lines), sources, complete, links)

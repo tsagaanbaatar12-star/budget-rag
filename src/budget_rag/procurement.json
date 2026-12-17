@@ -37573,5 +37573,423 @@
       "url": "https://shilendans.gov.mn/organization/81885?ry=2026&group=117&rfor=266442&rf=3553&rm=6",
       "line": 3
     }
-  }
+  },
+  "form552": {
+    "6623d395126d398a63eb4a9fc69c6c241d208f09eb759f0a572f4eedfed133e7": [
+      "https://shilendans.gov.mn/organization/15981?ry=2024&group=117&rfor=81812&rf=552&rm=7",
+      1,
+      "0ac1d080ce254ad9a93be52ec7c1a4a1468a2decfd4ea4af6918a42f170e0dda",
+      630380,
+      "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=58faac2f-c5de-476c-9c29-5e7bb45fb8e6#page=2",
+      "6ef11837293f18d6d7b87a3eaa52780eca3af967fdcfccb2d538fd731f0f1715"
+    ],
+    "e1237f43373d54339bd9d661cce2e6802b3531cddcbd242a950fa72acbb936b2": [
+      "https://shilendans.gov.mn/organization/30218?ry=2026&group=117&rfor=55658&rf=552&rm=5",
+      6,
+      "3d611686865da914580bb894c4d3911a94452d91e3f9c88b91690499bd1b7b8e",
+      1430577,
+      "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1b431748-8556-44f9-be57-137599e53818#page=1",
+      "2d4fe7226e7688faef8d8a6b45c096456a78d6e579d2ece9da6010375d915df2"
+    ]
+  },
+  "purchase_links": [
+    {
+      "keys": [
+        "6d218e21f36f2dc22c08e7b202cdf629eb06d82187a1e2e31f82fee3915113e1",
+        "4a362ea6aea1b9277325620abd36a21633296782bc7cd7e20eedc2523bdc869f"
+      ],
+      "kind": "conflict",
+      "title": "Лабораторийн засварын төлбөрийг тулгасан нь",
+      "note": "3553 маягтын арав, арван нэгдүгээр сарын гэрээний дүн ижил. Арван нэгдүгээр сарын санхүүжилт өссөн дүнгээр гарсан. Аравдугаар сарын хавсралт өөр ажлынх тул хоёр төлбөрийг нэг гэрээнд эцэслэн оноогоогүй.",
+      "reports": [
+        {
+          "form": 3553,
+          "line": 4,
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=263310&rf=3553&rm=10",
+          "month": 10,
+          "number": "",
+          "amount": 10903804100
+        },
+        {
+          "form": 3553,
+          "line": 1,
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=263310&rf=3553&rm=11",
+          "month": 11,
+          "number": "",
+          "amount": 10903804100
+        },
+        {
+          "form": 1354,
+          "line": 8,
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114405&rf=1354&rm=12",
+          "month": 12,
+          "number": "20240101005",
+          "amount": 10963800000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "b826bb2d9b0ca2fb4d7db03c84a7c4e494071660e9c96c36afc016a67abf1514"
+      ],
+      "kind": "context",
+      "title": "Хүндэтгэлийн өргөөний тохижилт",
+      "note": "Жилийн тайлангийн гэрээ дуусах огноо нь ажил хүлээн авсан огноог батлахгүй. Төлбөрийн хувь, ажлын биелэлтийг тусад нь үзнэ.",
+      "reports": [
+        {
+          "form": 1354,
+          "line": 2,
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114405&rf=1354&rm=12",
+          "month": 12,
+          "number": "20240101013",
+          "amount": 229628800000
+        },
+        {
+          "form": 3553,
+          "line": 33,
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=263310&rf=3553&rm=8",
+          "month": 8,
+          "number": "",
+          "amount": 68888636500
+        }
+      ]
+    },
+    {
+      "keys": [
+        "a29c814b024cd5dbe925e4a6afe6a685da518ac37713d116e1c24861067f5e00"
+      ],
+      "kind": "context",
+      "title": "Музейн дэлгүүрийн тавилга, тохижилтын тендер",
+      "note": "Ижил нийлүүлэгчийн тухайн жилийн тендер. Аравдугаар сарын тайланд ажлын нэр, гэрээний дугаар байхгүй тул энэ төлбөрийг уг тендерт оноогоогүй.",
+      "reports": [
+        {
+          "form": 1831,
+          "line": 2,
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2026&group=117&rfor=114408&rf=1831&rm=5",
+          "month": 5,
+          "number": "ЧХҮМ/20260201011",
+          "amount": 13421911000
+        },
+        {
+          "form": 3553,
+          "line": 2,
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2026&group=117&rfor=263310&rf=3553&rm=10",
+          "month": 10,
+          "number": "",
+          "amount": 5368764400
+        }
+      ]
+    },
+    {
+      "keys": [
+        "1a1a77d959c75de4f8d34ac1067e4222b240a0abc51c478cc43569021198f552",
+        "2bb78a0bc8d3ed7aab169748b37d0afe3d9ee1a8e3cd3f4454087bd2bc2a1c1c"
+      ],
+      "kind": "purchase",
+      "title": "Архивын өрөөний дотор засал, тоног төхөөрөмж",
+      "note": "А/427 тушаалын хавсралтын нийт зардал хоёр төлбөрийн нийлбэртэй таарсан. Жилийн тайланд тендер, гэрээний дугаар ялгаатай. Гэрээний дүнгийн нэгжийг нягтална.",
+      "reports": [
+        {
+          "form": 1354,
+          "line": 10,
+          "url": "https://shilendans.gov.mn/organization/33429?ry=2024&group=117&rfor=20283&rf=1354&rm=12",
+          "month": 12,
+          "number": "БТСУХ/20240102024",
+          "amount": null
+        }
+      ]
+    },
+    {
+      "keys": [
+        "ff79d9c79dac246db6bed91551a24345f1550a3c3ac3bb59c75458f6d1366737"
+      ],
+      "kind": "purchase",
+      "title": "Хурлын ширээ, сандал",
+      "note": "Номын сангийн тендер, жилийн тайлангийн гэрээний дугаар, нийлүүлэгч болон дүн таарч, тус байгууллагын энэ нийлүүлэгчид хийсэн тухайн жилийн цорын ганц бүртгэлтэй төлбөртэй тулгав.",
+      "reports": [
+        {
+          "form": 1354,
+          "line": 4,
+          "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=34587&rf=1354&rm=12",
+          "month": 12,
+          "number": "МУҮНС/20240202004/01/01",
+          "amount": 2490000000
+        },
+        {
+          "form": 1831,
+          "line": 1,
+          "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=58875&rf=1831&rm=12",
+          "month": 12,
+          "number": "МУҮНС/20240202004/01/01",
+          "amount": 2490000000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "bf7f80c359d600196fe29e10f7a82e38569641e0986b0198fbf477f879e57563",
+        "21c3174299ae2905dfbd3c7cacd655a9cbf98bd7e3c7669732ac1d1cc1da3a68"
+      ],
+      "kind": "purchase",
+      "title": "Үндэсний номын сангийн шинэ барилгын нээлтийн арга хэмжээ",
+      "note": "Урьдчилгаа, үлдэгдлийн нийлбэр тендерийн болон жилийн гэрээний дүнтэй таарсан. Сар бүрийн өссөн санхүүжилтийг хооронд нь нэмээгүй.",
+      "reports": [
+        {
+          "form": 1354,
+          "line": 3,
+          "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=34587&rf=1354&rm=12",
+          "month": 12,
+          "number": "МУҮНС/20240203002",
+          "amount": 9167148000
+        },
+        {
+          "form": 1831,
+          "line": 1,
+          "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=58875&rf=1831&rm=5",
+          "month": 5,
+          "number": "МУҮНС/20240203002",
+          "amount": 9167148000
+        },
+        {
+          "form": 3553,
+          "line": 4,
+          "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=265516&rf=3553&rm=5",
+          "month": 5,
+          "number": "",
+          "amount": 9167148000
+        },
+        {
+          "form": 3553,
+          "line": 4,
+          "url": "https://shilendans.gov.mn/organization/40340?ry=2024&group=117&rfor=265516&rf=3553&rm=6",
+          "month": 6,
+          "number": "",
+          "amount": 9167148000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "16f5e369daecf029daa3f9652f72f34cfefbad13bfc6c929cfa1628364929e43",
+        "b67e99eefecfe970f1440f41b20adf0f68c16155112f91465d337dbfb7d1dd59"
+      ],
+      "kind": "purpose",
+      "title": "Улаанбаатар мөнгөн шөнө 2024 тоглолт зохион байгуулах",
+      "note": "А/1486 захирамж, арга хэмжээний нэр, төлбөрийн үе шат тус бүр хоёр тайланд таарсан. Тайлагнасан хувь нь төлбөрийн хуваарь.",
+      "reports": [
+        {
+          "form": 3553,
+          "line": 33,
+          "url": "https://shilendans.gov.mn/organization/47192?ry=2024&group=117&rfor=265783&rf=3553&rm=12",
+          "month": 12,
+          "number": "",
+          "amount": 29408000000
+        },
+        {
+          "form": 3553,
+          "line": 50,
+          "url": "https://shilendans.gov.mn/organization/47192?ry=2024&group=117&rfor=265783&rf=3553&rm=12",
+          "month": 12,
+          "number": "",
+          "amount": 7352000000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "902f2addcae5ffa0bd1532b5ce69ac7905f6a1f637ea138074c65c66a677959f",
+        "6c2b3f53983d98311cd2cfe364f2311bc76f77e6871a3ba8033378b281794710"
+      ],
+      "kind": "purchase",
+      "title": "Ариун цэврийн зориулалттай нэг, агуулахын зориулалттай хоёр тохижуулсан контейнер",
+      "note": "Тендерийн ажлын нэр, тоо ширхэг, урьдчилгаа ба үлдэгдлийн нийлбэр таарсан. Есдүгээр сарын гэрээний дүн арван нэгдүгээр сарынхаас зөрсөн тул хоёр дүнг тусад нь харуулав.",
+      "reports": [
+        {
+          "form": 1831,
+          "line": 4,
+          "url": "https://shilendans.gov.mn/organization/33702?ry=2024&group=117&rfor=249196&rf=1831&rm=12",
+          "month": 12,
+          "number": "СУГ/20240202065",
+          "amount": 8000000000
+        },
+        {
+          "form": 3553,
+          "line": 9,
+          "url": "https://shilendans.gov.mn/organization/33702?ry=2024&group=117&rfor=265039&rf=3553&rm=9",
+          "month": 9,
+          "number": "",
+          "amount": 6700000000
+        },
+        {
+          "form": 3553,
+          "line": 8,
+          "url": "https://shilendans.gov.mn/organization/33702?ry=2024&group=117&rfor=265039&rf=3553&rm=11",
+          "month": 11,
+          "number": "",
+          "amount": 8000000000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "c476d13447b1b3ee56ca00e5a4b80b157bf2922bc84eab3f923c930c852082a8"
+      ],
+      "kind": "purpose",
+      "title": "МБАТ наадмын тамирчдын байр",
+      "note": "Байрны зардлыг хоолны төлбөрөөс тусад нь тайлагнасан.",
+      "reports": [
+        {
+          "form": 3553,
+          "line": 10,
+          "url": "https://shilendans.gov.mn/organization/18309?ry=2025&group=117&rfor=262879&rf=3553&rm=9",
+          "month": 9,
+          "number": "",
+          "amount": 1950000000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "7c8eca5ba44ccd0f3b445540ec1ad45e90a3d69e9dd377ed2fa11acaa6e2a1d4"
+      ],
+      "kind": "purpose",
+      "title": "МБАТ наадмын тамирчдын хоол",
+      "note": "Хоолны зардлыг байрны төлбөрөөс тусад нь тайлагнасан.",
+      "reports": [
+        {
+          "form": 3553,
+          "line": 8,
+          "url": "https://shilendans.gov.mn/organization/18309?ry=2025&group=117&rfor=262879&rf=3553&rm=9",
+          "month": 9,
+          "number": "",
+          "amount": 1400000000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "a8f96143863611ac2d9068b2ee4a61827849385278e6051c9a637b18ac1f99ee"
+      ],
+      "kind": "conflict",
+      "title": "Бассейны үсрэлтийн тавцангийн засвар",
+      "note": "Гэрээний дүн болон төлбөр зөрсөн тул нягтална.",
+      "reports": [
+        {
+          "form": 3553,
+          "line": 3,
+          "url": "https://shilendans.gov.mn/organization/18727?ry=2023&group=117&rfor=262948&rf=3553&rm=12",
+          "month": 12,
+          "number": "",
+          "amount": 1351010000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "543865165fba0065f2dad4534b150d042644eb0906eeb68fbeb68a7ded3c3a49"
+      ],
+      "kind": "purchase",
+      "title": "Компьютер, принтер",
+      "note": "Гүйлгээ, худалдан авалтын тайланд барааны нэр, нийлүүлэгч, дүн таарсан.",
+      "reports": [
+        {
+          "form": 3553,
+          "line": 1,
+          "url": "https://shilendans.gov.mn/organization/33635?ry=2023&group=117&rfor=265026&rf=3553&rm=12",
+          "month": 12,
+          "number": "",
+          "amount": 1450000000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "f079680c9c61cfcf8930da39896db952e0755bde442e2c5b369fc8c8abe405e5",
+        "0a1b18bbf4429a6ed2a006bf0fe248103ef93540eb7a79efeafe849ae813f931",
+        "a732a4efc6d0438a11dd770a2b2d8b151051bddba3a6a8c567b0c8d4ec47d593",
+        "c89158148631830caee37c44deab2cc4c0b18215ee34e0257b4ec063df5303b7"
+      ],
+      "kind": "conflict",
+      "title": "Палома компанийн эм, эмнэлгийн хэрэгслийн гурван багц",
+      "note": "Багц бүрийн гэрээний дүнг тусад нь үзүүлэв. Төлбөрийн тайлбар, хавсаргасан актын багцын дугаар зөрсөн тул актуудыг өөр гүйлгээнд шилжүүлж тооцоогүй.",
+      "reports": [
+        {
+          "form": 1354,
+          "line": 1,
+          "url": "https://shilendans.gov.mn/organization/43680?ry=2025&group=117&rfor=50152&rf=1354&rm=12",
+          "month": 12,
+          "number": "№ САУЭШТ/20250102007-Багц-1",
+          "amount": 9299470000
+        },
+        {
+          "form": 1354,
+          "line": 2,
+          "url": "https://shilendans.gov.mn/organization/43680?ry=2025&group=117&rfor=50152&rf=1354&rm=12",
+          "month": 12,
+          "number": "№ САУЭШТ/20250102007-Багц-2",
+          "amount": 7564618000
+        },
+        {
+          "form": 1354,
+          "line": 3,
+          "url": "https://shilendans.gov.mn/organization/43680?ry=2025&group=117&rfor=50152&rf=1354&rm=12",
+          "month": 12,
+          "number": "№ САУЭШТ/20250102007-Багц 3",
+          "amount": 9100200000
+        }
+      ]
+    },
+    {
+      "keys": [
+        "6d218e21f36f2dc22c08e7b202cdf629eb06d82187a1e2e31f82fee3915113e1"
+      ],
+      "kind": "conflict",
+      "title": "Аравдугаар сарын гэрээг зургадугаар сарын хавсралттай тулгав",
+      "note": "Хоёр гүйлгээнд Хүндэтгэлийн өргөөний нэг PDF гэрээг давтан хавсаргасан. Зургадугаар сарын мөрд хүлээн авагчаар музейг бичсэн. Уг төлбөрийг компанийн дүнд нэмээгүй. Лабораторийн засвартай холбохын тулд аравдугаар сарын төлбөрийн даалгавар шаардлагатай.",
+      "reports": [
+        {
+          "form": 1116,
+          "line": "4",
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114401&rf=1116&rm=10",
+          "page": 1,
+          "month": 10,
+          "key": "6d218e21f36f2dc22c08e7b202cdf629eb06d82187a1e2e31f82fee3915113e1"
+        },
+        {
+          "form": 1116,
+          "line": "5",
+          "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114401&rf=1116&rm=6",
+          "page": 1,
+          "month": 6,
+          "key": "ab16de528ad4f8ccf4c9993e3c1b711cf44fd743e1705f29be94d2683a6ecfff"
+        }
+      ]
+    },
+    {
+      "keys": [
+        "bbc5f420192f51974e9c67e381847bcd02221dbe2add3527991edab87a80a533"
+      ],
+      "kind": "conflict",
+      "title": "А/166 тушаалын хамрах хүрээ",
+      "note": "Ижил тушаалын өөр төлбөрийн акт Хангайн бүсийг заасан. Харин энэ төлбөрт Говийн бүсийн А/168 акт хавсаргасан. Хангайн бүсийн шүүлтийг энэ компани хийснийг батлах тусдаа акт хэрэгтэй.",
+      "reports": [
+        {
+          "form": 1116,
+          "line": "32",
+          "url": "https://shilendans.gov.mn/organization/33429?ry=2025&group=117&rfor=20328&rf=1116&rm=6",
+          "page": 8,
+          "month": 6,
+          "key": "bbc5f420192f51974e9c67e381847bcd02221dbe2add3527991edab87a80a533"
+        },
+        {
+          "form": 1116,
+          "line": "34",
+          "url": "https://shilendans.gov.mn/organization/33429?ry=2025&group=117&rfor=20328&rf=1116&rm=6",
+          "page": 11,
+          "month": 6,
+          "key": "2e330a625dae0649b65f21868503c5986097096720312e62874750efcdf4dcdf"
+        }
+      ]
+    }
+  ]
 }

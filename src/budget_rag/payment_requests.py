@@ -72,8 +72,16 @@ def requested_fields(question: str) -> frozenset[str]:
         "work_name": r"ажлын нэр",
     }
     fields = {k for k, pattern in patterns.items() if re.search(pattern, question, re.I)}
-    if fields:
-        rest = re.sub("|".join(patterns.values()), " ", question, flags=re.I)
+    if not fields and re.search(r"юу худалдаж авсан|ямар ажлын төлөө мөнгө авсан", question, re.I):
+        rest = re.sub(r"юу худалдаж авсан|ямар ажлын төлөө мөнгө авсан", "", question, flags=re.I)
+        if not _WORK.search(rest) and not re.search(r"дуус|биел|хүлээ|гүйцэтг|нийлүүл|хийсэн", rest, re.I):
+            fields.add("purchase" if "худалдаж" in question.lower() else "purpose")
+    # A request for awards alone does not require a completion certificate.
+    if re.search(r"ямар\s+тендер\s+авсан", question, re.I):
+        fields.add("award")
+    if fields and not fields.intersection({"purchase", "purpose"}):
+        rest = re.sub(r"ямар\s+тендер\s+авсан", " ", question, flags=re.I)
+        rest = re.sub("|".join(patterns.values()), " ", rest, flags=re.I)
         if _WORK.search(rest) or re.search(r"дууссан|биелсэн|хүлээлгэ|ажил хий|ажил гүйцэтгэ|гүйцэтгэсэн эсэх", rest, re.I):
             fields.add("completion")
     return frozenset(fields)

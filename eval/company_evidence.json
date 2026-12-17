@@ -475,7 +475,12 @@
   },
   "17871": {
     "amount": 780000000,
-    "url": "https://shilendans.gov.mn/organization/30218?ry=2026&group=117&rfor=55681&rf=1116&rm=5"
+    "url": "https://shilendans.gov.mn/organization/30218?ry=2026&group=117&rfor=55681&rf=1116&rm=5",
+    "work": "«Замын хөдөлгөөний цагаан толгой-2026» тэмцээний дурсгалын зураг",
+    "price": 7800000,
+    "progress": null,
+    "accepted": "",
+    "document": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1b431748-8556-44f9-be57-137599e53818#page=1"
   },
   "18005": {
     "accepted": "",
@@ -542,7 +547,12 @@
   },
   "18207": {
     "amount": 1050000000,
-    "url": "https://shilendans.gov.mn/organization/15981?ry=2024&group=117&rfor=111976&rf=1116&rm=6"
+    "url": "https://shilendans.gov.mn/organization/15981?ry=2024&group=117&rfor=111976&rf=1116&rm=6",
+    "work": "«Гал голомт» бүжгийн 20 эрэгтэй бүжигчний дээл, бүс, шарваар оёх",
+    "price": 15000000,
+    "progress": 100,
+    "accepted": "",
+    "document": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=58faac2f-c5de-476c-9c29-5e7bb45fb8e6#page=2"
   },
   "18503": {
     "accepted": "",

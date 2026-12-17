@@ -194,6 +194,34 @@ def public_reports(raw):
                        form=form, line=report["line"], url=report["url"])
 
 
+def verified_552(folder, published, documents):
+    """Bind the reviewed payment, monthly report row and exact PDF on each export."""
+    payments_by_key = {p.key: p for p in published}
+    valid = {}
+    for doc in documents:
+        if not doc.report_552 or not (payment := payments_by_key.get(doc.payment_key)):
+            continue
+        year, month = re.search(r"ry=(\d{4}).*&rm=(\d+)$", doc.report_552).groups()
+        report = folder / f"{payment.org}-{year}-552-{month}.json"
+        if not report.is_file():
+            continue
+        url, rows = json.loads(report.read_text())
+        row = rows.get(str(doc.report_line))
+        if url != doc.report_552 or not row:
+            continue
+        digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
+        if digest != doc.report_digest:
+            continue
+        attachment = json.loads(row["F"])
+        uid = attachment["uuid"]
+        if attachment["id"] != doc.data_id or doc.url.split("#")[0] != DOWNLOAD + uid:
+            continue
+        pdf = folder / (uid + ".pdf")
+        if pdf.is_file() and hashlib.sha256(pdf.read_bytes()).hexdigest() == doc.sha256:
+            valid[payment.key] = [url, doc.report_line, digest, doc.data_id, doc.url, doc.sha256]
+    return valid
+
+
 def export(raw, refs, path, index=PUBLIC_INDEX_PATH):
     from .payment_evidence import load_documents, payments
 
@@ -217,7 +245,8 @@ def export(raw, refs, path, index=PUBLIC_INDEX_PATH):
             if not pdf.is_file() or hashlib.sha256(pdf.read_bytes()).hexdigest() != doc.sha256:
                 continue
             valid[key] = doc.sha256
-    data = {"attachments": sorted({payment_key(row) for row in refs}), "reviewed": valid,
+    data = {"form552": verified_552(raw / "p3" / "extra19", published, load_documents()),
+            "attachments": sorted({payment_key(row) for row in refs}), "reviewed": valid,
             "procurements": [item for item in public_reports(raw) if
                              (item["org"], str(item["year"]), item["register"], item["supplier"]) in suppliers]}
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf8")

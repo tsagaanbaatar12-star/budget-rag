@@ -144,6 +144,58 @@ def reviewed_report(link, ref, folder):
     return result
 
 
+def purchase_links(folder, by_row, refs):
+    """Publish only reviewed combinations of unchanged payments and procurement rows."""
+    attachments = {payment_key(r): r for r in refs}
+    rules = Path(__file__).with_name("purchase_links.json")
+    for rule in json.loads(rules.read_text(encoding="utf8")):
+        keys = rule["keys"]
+        if not keys or len(set(keys)) != len(keys) or not all(k in by_row for k in keys):
+            continue
+        group = [by_row[k] for k in keys]
+        first = group[0]
+        if not first.register or len({(p.org, p.register, p.period[:4]) for p in group}) != 1:
+            continue
+        reports = []
+        for source in rule["sources"]:
+            form = source["form"]
+            if form == 1116:
+                other = by_row.get(source["key"])
+                ref = attachments.get(source["key"])
+                uid = source["uid"]
+                if (not other or not ref or first.org != other.org or rule["kind"] != "conflict"
+                        or ref["data_id"] != source["data_id"] or uid not in ref["files"]):
+                    break
+                pdf = folder / "pdf" / (uid + ".pdf")
+                if not pdf.exists() or hashlib.sha256(pdf.read_bytes()).hexdigest() != source["digest"]:
+                    break
+                reports.append(dict(form=form, line=other.line, url=other.url, page=source["page"],
+                                    month=int(other.period[5:]), key=other.key))
+                continue
+            file = folder / f"{first.org}-{first.period[:4]}-{form}.jsonl"
+            if not file.is_file():
+                break
+            matches = [r for r in map(json.loads, file.read_text().splitlines())
+                       if r["line"] == source["line"] and r["url"] == source["url"]]
+            if len(matches) != 1:
+                break
+            row = matches[0]
+            if hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest() != source["digest"]:
+                break
+            cells = row["cells"]
+            if form != 1354 and company_key(cells["D" if form == 3553 else "G"]) != company_key(first.recipient):
+                break
+            if form == 1354 and cells["I"] != first.register:
+                break
+            number = {1354: "K", 1831: "A"}.get(form)
+            amount = cells[{1354: "L", 1831: "D", 3553: "B"}[form]]
+            reports.append(dict(form=form, line=row["line"], url=row["url"], month=row["month"],
+                                number=cells[number] if number else "",
+                                amount=int(amount) * 100 if amount.isdigit() else None))
+        if reports and len(reports) == len(rule["sources"]):
+            yield dict(keys=keys, kind=rule["kind"], title=rule["title"], note=rule["note"], reports=reports)
+
+
 def build(raw, index, path):
     folder = raw / "p3"
     refs = list(map(json.loads, (folder / "attachments.jsonl").read_text().splitlines()))
@@ -233,6 +285,7 @@ def build(raw, index, path):
                     report["other"] = other
             comparisons.append(dict(report, keys=keys))
     data["comparisons"] = comparisons
+    data["purchase_links"] = list(purchase_links(folder, by_row, refs))
     data["checked"] = checked
     data["purchases"] = dict(purchase_candidates(folder, rows))
     stats.update(files=len(by_hash), scans=len(scan), candidates=len(data["purchases"]),

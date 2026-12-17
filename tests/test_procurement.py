@@ -95,5 +95,45 @@ def test_public_catalog_only_exposes_reviewed_links():
     assert all(r["form"] in {1354, 1831} and r["url"].startswith("https://shilendans.gov.mn/organization/")
                for r in reports_)
     for d in load_documents():
+        if d.report_552:
+            from budget_rag.procurement import _data
+            assert _data()["form552"][d.payment_key] == [
+                d.report_552, d.report_line, d.report_digest, d.data_id, d.url, d.sha256]
+            continue
         if d.sha256:
             assert reviewed[d.payment_key] == d.sha256 and d.data_id
+
+
+@pytest.mark.skipif(not PUBLIC_INDEX_PATH.is_file(), reason="needs public index")
+def test_monthly_procurement_pdf_must_match_reviewed_row_and_payment():
+    from budget_rag.payment_evidence import work_section
+
+    with connect_readonly(PUBLIC_INDEX_PATH) as db:
+        costumes = work_section(db, (18207,))
+        assert costumes.complete and "0620-21" in costumes.text and "0620-19" in costumes.text
+        assert "100%" in costumes.text and "маягт 552" in costumes.text
+        photos = work_section(db, (17871,))
+        assert not photos.complete and "7,800,000" in photos.text
+        assert "100%" not in photos.text
+        assert work_section(db, (17871,), fields={"contract_mnt"}).complete
+        payment, = payments(db, (17871,))
+        doc, = photos.documents[17871]
+        for change in (dict(report_line=1), dict(sha256="0" * 64), dict(report_digest="1" * 64)):
+            assert not linked_documents(payment, (replace(doc, **change),))
+        assert not linked_documents(replace(payment, key="0" * 64), (doc,))
+
+
+@pytest.mark.skipif(not PUBLIC_INDEX_PATH.is_file(), reason="needs public index")
+def test_awards_are_separate_from_completion():
+    from budget_rag.payment_requests import requested_fields
+
+    with connect_readonly(PUBLIC_INDEX_PATH) as db:
+        for question, complete in (("Хүрэл Соёмбо 2024 онд ямар тендер авсан бэ?", True),
+                                   ("Саннилайф компани 2024 онд ямар тендер авсан бэ?", False)):
+            answer, _, _ = answer_turn(db, OFFLINE, question)
+            assert answer.partially_answered is not complete
+            assert "Тендерийн тайланд баталгаажсан гэрээ" in answer.short
+            if complete:
+                assert "ЧХМ/20240101005" in answer.short and "ЧХМ/20240101013" in answer.short
+                assert "Нягтлах" in answer.short
+        assert "completion" in requested_fields("Ямар тендер авсан, ажил дууссан уу?")
