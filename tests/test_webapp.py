@@ -75,16 +75,34 @@ def words(app):
 
 # --- the start screen and the chat -----------------------------------------------------------------------------
 
-def test_the_start_screen_names_the_ministry_and_leads_with_the_question(app):
+def test_the_app_opens_on_the_budget_and_the_button_leads_to_the_questions(app):
     assert app.title[0].value == "Төсвийн туслах" and MINISTRY_NAME in words(app)
+    assert [tab.label for tab in app.tabs[:3]] == ["Тойм", "AI-с асуух", "Нягтлах"]
+    assert app.metric[0].value == "457.5 тэрбум ₮" and not app.chat_input
+    app.button(key="open-ask").click().run()
+    assert not app.exception and app.session_state["main_tab"] == webapp.ASK
+    assert app.chat_input and not app.metric and not any(item.key == "open-ask" for item in app.button)
+    switch_tab(app, "Тойм")
+    assert app.metric[0].value == "457.5 тэрбум ₮" and app.button(key="open-ask")
+
+
+def test_the_one_decoration_ships_with_the_app():
+    from xml.etree import ElementTree
+
+    assert ElementTree.parse(webapp.MASCOT).getroot().tag.endswith("svg")
+
+
+def test_the_question_page_leads_with_the_question(app):
+    app.button(key="open-ask").click().run()
     assert app.chat_input[0].placeholder == "Асуултаа бичээрэй" and app.chat_input[0].proto.max_chars == webapp.MAX_QUESTION
-    labels = [item.label for item in app.tabs[0].button]
+    labels = [item.label for item in app.tabs[1].button]
     assert labels[:3] == list(webapp.EXAMPLES) and labels[3:] == list(webapp.MORE_EXAMPLES)
     assert webapp.TYPING_GUIDE in words(app)
     assert not any(item.label == "Чатыг цэвэрлэх" for item in app.button)  # nothing to clear yet
 
 
 def test_an_example_is_asked_once_and_the_examples_give_way(app, tmp_path):
+    app.button(key="open-ask").click().run()
     from budget_rag.usage import daily
 
     button(app, BUDGET).click().run()
@@ -98,6 +116,7 @@ def test_an_example_is_asked_once_and_the_examples_give_way(app, tmp_path):
 
 
 def test_a_budget_figure_stands_out_with_its_year_and_law(app):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value(BUDGET).run()
     answer = app.chat_message[-1]
     [figure] = answer.metric
@@ -108,6 +127,7 @@ def test_a_budget_figure_stands_out_with_its_year_and_law(app):
 
 
 def test_follow_up_works_and_clearing_forgets_everything(app):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value(BUDGET).run()
     app.chat_input[0].set_value("Анх баталсан нь?").run()
     assert "511.0" in app.chat_message[-1].metric[0].value
@@ -120,11 +140,13 @@ def test_follow_up_works_and_clearing_forgets_everything(app):
 
 
 def test_missing_information_uses_the_exact_sentence(app):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value("Сайдын цалин хэд вэ?").run()
     assert app.chat_message[-1].info[0].value.startswith(NO_INFO) and not app.chat_message[-1].metric
 
 
 def test_several_requests_keep_each_source_beside_its_answer(app):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value(BUDGET + " Төсвийн хязгаар гэж юу вэ?").run()
     assert not app.exception
     blocks = [block.value for block in app.chat_message[-1].markdown]
@@ -134,6 +156,7 @@ def test_several_requests_keep_each_source_beside_its_answer(app):
 
 
 def test_a_failure_is_said_plainly_and_its_reason_is_logged(app, monkeypatch, caplog):
+    app.button(key="open-ask").click().run()
     def fail(*args, **kwargs):
         raise RuntimeError("/home/secret/index.sqlite3: EMBEDDING_PROVIDER")
 
@@ -196,27 +219,29 @@ def test_the_examples_reach_their_kind_of_answer_without_a_model():
 
 def test_the_overview_keeps_the_law_and_the_payments_apart(app):
     switch_tab(app, "Тойм")
-    tab = app.tabs[1]
+    tab = app.tabs[0]
     assert [header.value for header in tab.subheader] == [
-        "Хуулиар баталсан төсөв", "Төсөв жил бүр хэрхэн өөрчлөгдсөн бэ?", "Шилэн дансанд тайлагнасан төлбөр",
-        "Тайлагнасан төлбөрийг задалж харах"]
-    assert [figure.label for figure in tab.metric] == ["Яамны 2026 оны төсөв", "Улсын төсөвт эзлэх хувь",
+        "Яамны төсөв хэд вэ?", "Төсөв жил бүр хэрхэн өөрчлөгдсөн бэ?", "Мөнгийг хэн, юунд зарцуулсан бэ?"]
+    assert [figure.label for figure in tab.metric] == ["Яамны 2026 оны төсөв", "2026 оны улсын төсөвт эзлэх хувь",
                                                        "2025 онд тайлагнасан төлбөр"]
     assert "бүрэн гүйцэтгэл биш" in tab.info[0].value
-    statuses = list(tab.dataframe[0].value["Төлөв"])
+    folded = [box.label for box in tab.expander]  # the tables are one click away, under the figures and the charts
+    assert {"Оноор харьцуулсан хүснэгт", "2026 оны төсөв, хязгаараас тодотгосон хууль хүртэл",
+            "Тайлагнасан төлбөр жил бүрээр"} <= set(folded)
+    statuses = next(list(table.value["Төлөв"]) for table in tab.dataframe if "Төлөв" in table.value)
     assert statuses == ["Төсвийн хязгаар (батлагдсан төсөв биш)", "Анх баталсан хууль", "Тодотголын төсөл (батлагдаагүй)",
                         "Тодотгосон хууль — одоо хүчинтэй"]
 
 
 def test_the_payment_year_changes_only_the_payments(app):
     switch_tab(app, "Тойм")
-    before = [figure.value for figure in app.tabs[1].metric]
+    before = [figure.value for figure in app.tabs[0].metric]
     year = app.selectbox(key="overview_year")
     assert year.label == "Төлбөрийн тайлангийн он" and year.options == ["2026", "2025", "2024"] and year.value == 2025
     year.set_value(2024).run()
     assert not app.exception
-    assert any("2024 онд аль байгууллага" in block.value for block in app.tabs[1].markdown)
-    assert [figure.value for figure in app.tabs[1].metric] == before
+    assert any("2024 онд аль байгууллага" in block.value for block in app.tabs[0].markdown)
+    assert [figure.value for figure in app.tabs[0].metric] == before
 
 
 @pytest.mark.parametrize("view, heading", [
@@ -225,7 +250,7 @@ def test_every_payment_view_opens(app, view, heading):
     switch_tab(app, "Тойм")
     app.session_state["overview_view"] = view
     app.run()
-    assert not app.exception and any(heading in block.value for block in app.tabs[1].markdown)
+    assert not app.exception and any(heading in block.value for block in app.tabs[0].markdown)
 
 
 # --- «Нягтлах» -------------------------------------------------------------------------------------------------
@@ -291,6 +316,7 @@ def test_a_gap_says_its_reasons_and_keeps_its_source(index):
 # --- Lazy tabs and responsive charts / tables ------------------------------------------------------------
 
 def test_chat_does_not_load_hidden_tabs_or_repeat_a_question(app, monkeypatch, tmp_path):
+    app.button(key="open-ask").click().run()
     from budget_rag.usage import daily
 
     assert not app.dataframe and not app.selectbox and not app.tabs[2].subheader
@@ -301,7 +327,7 @@ def test_chat_does_not_load_hidden_tabs_or_repeat_a_question(app, monkeypatch, t
     assert not calls
     switch_tab(app, "Тойм")
     switch_tab(app, "Нягтлах")
-    switch_tab(app, "Асуух")
+    switch_tab(app, webapp.ASK)
     assert calls == ["overview_tab", "review_tab"]
     assert len(app.chat_message) == 2 and "457.5" in app.metric[0].value
     app.chat_input[0].set_value("Анх баталсан нь?").run()
@@ -310,6 +336,7 @@ def test_chat_does_not_load_hidden_tabs_or_repeat_a_question(app, monkeypatch, t
 
 
 def test_breakdown_button_uses_its_ranking_even_after_another_question(app):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value("Яамнаас 2026 онд хэнд хамгийн их мөнгө төлсөн бэ?").run()
     app.chat_input[0].set_value(BUDGET).run()
     app.selectbox(key="payment-recipient-1").set_value("Нийлүүлэгч ХХК").run()
@@ -330,7 +357,7 @@ def test_filters_and_reporting_page_survive_switching_tabs(app):
     app.button(key="review-more").click().run()
     app.session_state["review_category"] = "Ижил дүнтэй төлбөр"
     app.run()
-    switch_tab(app, "Асуух")
+    switch_tab(app, webapp.ASK)
     switch_tab(app, "Тойм")
     assert app.selectbox(key="overview_year").value == 2024
     assert "2024 онд мөнгийг юунд" in words(app)

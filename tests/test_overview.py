@@ -70,7 +70,7 @@ def test_headline_figures_name_the_law_in_force_and_the_newest_full_year(index):
     budget = figures["Яамны 2026 оны төсөв"]
     assert budget.value == "457.5 тэрбум ₮"
     assert budget.note == "тодотгосон хууль, 2026-10-16. Анх баталсан хууль: 511.0 тэрбум ₮"  # both laws shown
-    assert figures["Улсын төсөвт эзлэх хувь"].value == "1.91%"
+    assert figures["2026 оны улсын төсөвт эзлэх хувь"].value == "1.91%"
     payments = figures["2025 онд тайлагнасан төлбөр"]  # 2024 ends in February: not a full year
     assert payments.value == "1.2 тэрбум ₮" and "Бичилтийн алдаа бололтой дүнг хассан" in payments.note
 
@@ -148,6 +148,18 @@ def _insert_budget(index) -> None:
                           (status, round(total * 100_000_000)))
 
 
+def test_the_next_years_enacted_budget_is_a_headline_compared_with_the_law_in_force(index):
+    _insert_budget(index)
+    assert not [figure for figure in overview.key_figures(index) if figure.kind == "next"]  # no 2027 law: nothing said
+    with index:
+        for article, governor, amount in (("6.1", overview.MINISTER, 770_700), ("7", "", 30_000_000)):
+            index.execute("INSERT INTO national_budget VALUES (2027, 'анх баталсан хууль', '2026-11-13', ?, 0, ?, '', 0, ?, "
+                          "'https://example.org/2027')", (article, governor, amount * 100_000_000))
+    [figure] = [figure for figure in overview.key_figures(index) if figure.kind == "next"]
+    assert (figure.label, figure.value) == ("Яамны 2027 оны төсөв", "770.7 тэрбум ₮")
+    assert figure.note.startswith("анх баталсан хууль, 2026-11-13. 2026 оны тодотгосон хуулийн дүнгээс 68.4 хувиар их")
+
+
 def test_ministry_budget_shows_every_status_apart_with_its_share(index):
     _insert_budget(index)
     table = overview.ministry_budget(index, 2026)
@@ -182,7 +194,10 @@ def app(index, monkeypatch, tmp_path):
 def test_app_starts_with_its_tabs_and_examples(app):
     assert not app.exception
     assert app.title[0].value == TITLE
-    assert [tab.label for tab in app.tabs] == ["Асуух", "Тойм", "Нягтлах"]
+    assert [tab.label for tab in app.tabs] == ["Тойм", "AI-с асуух", "Нягтлах"]
+    assert len(app.dataframe) >= 2  # overview tables: payments by year, by organization
+    assert [metric.label for metric in app.metric] == ["2025 онд тайлагнасан төлбөр"]  # no budget law in the test index
+    app.button(key="open-ask").click().run()
     assert any(button.label == "Яамны 2026 оны төсөв хэд вэ?" for button in app.button)
     assert not app.dataframe
     app.session_state["main_tab"] = "Нягтлах"
@@ -190,13 +205,10 @@ def test_app_starts_with_its_tabs_and_examples(app):
     review_tab = app.tabs[2]
     assert "зөрчил тогтоосон гэсэн үг **биш**" in review_tab.info[0].value  # rule 4, said first
     assert [header.value for header in review_tab.subheader] == ["Тайлагналт дутуу байж болзошгүй байгууллагууд"]
-    app.session_state["main_tab"] = "Тойм"
-    app.run()
-    assert len(app.dataframe) >= 2  # overview tables: payments by year, by organization
-    assert [metric.label for metric in app.metric] == ["2025 онд тайлагнасан төлбөр"]  # no budget law in the test index
 
 
 def test_app_answers_a_question_from_the_tables_without_jargon(app, tmp_path):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value("2025 онд Шүтээн уул ХХК-д нийт хэдэн төгрөг шилжүүлсэн бэ?").run()
     assert not app.exception
     from budget_rag.usage import daily
@@ -213,6 +225,7 @@ def test_app_answers_a_question_from_the_tables_without_jargon(app, tmp_path):
 
 
 def test_app_reads_a_latin_question(app):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value("Yamnii 2025 ond hed tulsun be?").run()
     texts = [block.value for message in app.chat_message for block in message.markdown]
     assert any(text.startswith("Таны асуултыг ингэж ойлголоо") for text in texts)
@@ -267,6 +280,7 @@ def test_optional_answer_like_is_saved_once_and_shown_in_usage(app, tmp_path, mo
     from budget_rag import usage
 
     app.query_params["usage"] = "1"
+    app.button(key="open-ask").click().run()
     question = "2025 онд Шүтээн уул ХХК-д нийт хэдэн төгрөг шилжүүлсэн бэ?"
     app.chat_input[0].set_value(question).run()
     path = tmp_path / "usage.sqlite3"

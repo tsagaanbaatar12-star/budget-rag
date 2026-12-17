@@ -149,6 +149,8 @@ def test_streamlit_context_is_session_local_and_clear_resets_it(index, monkeypat
     app_file = Path(__file__).resolve().parents[1] / "streamlit_app.py"
     app = AppTest.from_file(str(app_file), default_timeout=60).run()
     other = AppTest.from_file(str(app_file), default_timeout=60).run()
+    for session in (app, other):  # the app opens on the Overview
+        session.button(key="open-ask").click().run()
     app.chat_input[0].set_value(question()).run()
     app.chat_input[0].set_value("Харин 2024 онд?").run()
     assert not app.exception and any("50,000,000.00" in msg.value for msg in app.chat_message[-1].markdown)

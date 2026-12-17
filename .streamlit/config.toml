@@ -9,33 +9,25 @@ toolbarMode = "viewer"     # no Deploy button or developer menu on the page
 [server]
 maxUploadSize = 1          # the app accepts no uploads
 
-# The look of the app: one blue, dark navy text, thin borders. Colors are set for light and dark apart, so that
-# a reader's own setting keeps a readable contrast in both.
+# The look of the app: white and blue for every reader (owner, 2026-12-17: the colors of trust for budget data).
+# One light theme on purpose: with separate light and dark colors, a computer set to dark showed a navy page.
 [theme]
+base = "light"
+primaryColor = "#175FB2"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EDF4FC"
+textColor = "#172F4B"
+borderColor = "#CADCF0"
+linkColor = "#175FB2"
+blueTextColor = "#175FB2"
+blueBackgroundColor = "#EDF4FC"
+grayTextColor = "#475569"
+greenTextColor = "#16775B"
+yellowTextColor = "#7A5200"
+redTextColor = "#B42318"
 baseRadius = "0.5rem"
 showWidgetBorder = true
 headingFontSizes = ["2rem", "1.5rem", "1.25rem", "1.125rem"]
 headingFontWeights = [700, 650, 650, 600]
 metricValueFontSize = "2rem"
 metricValueFontWeight = 650
-
-[theme.light]
-primaryColor = "#175FB2"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F1F5F9"
-textColor = "#172F4B"
-borderColor = "#D8E2ED"
-linkColor = "#175FB2"
-grayTextColor = "#475569"
-greenTextColor = "#16775B"
-yellowTextColor = "#7A5200"
-redTextColor = "#B42318"
-
-[theme.dark]
-primaryColor = "#6AA9EE"
-backgroundColor = "#0F1A28"
-secondaryBackgroundColor = "#1A293B"
-textColor = "#E8EEF5"
-borderColor = "#32465E"
-linkColor = "#8CC0F7"
-grayTextColor = "#B3C0CF"

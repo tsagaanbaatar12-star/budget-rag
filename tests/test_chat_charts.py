@@ -185,6 +185,7 @@ def _folds(app):
 
 
 def test_app_draws_the_chart_folds_the_table_and_keeps_working(app):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value(MINISTRY_YEARS).run()
     assert not app.exception
     assert ("Хүснэгтээр харах", False) in _folds(app) and ("Дэлгэрэнгүй", False) in _folds(app)
@@ -199,6 +200,7 @@ def test_app_draws_the_chart_folds_the_table_and_keeps_working(app):
 
 
 def test_app_opens_the_table_when_asked_and_can_show_the_last_one_again(app):
+    app.button(key="open-ask").click().run()
     app.chat_input[0].set_value(MUSEUM_YEARS + " хүснэгтээр харуул").run()
     assert not app.exception and ("Хүснэгтээр харах", True) in _folds(app)
     app.chat_input[0].set_value("Яамны төсвийг 2024, 2025, 2026 онуудаар харьцуул").run()

@@ -1,5 +1,5 @@
-"""Streamlit web app: Chat (questions answered with sources), Overview (fixed figures) and Review (what a
-person should check: reporting gaps, doubtful amounts, unusual payments; names of individuals hidden).
+"""Streamlit web app: Overview (the home page: fixed figures), Chat (questions answered with sources) and Review
+(what a person should check: reporting gaps, doubtful amounts, unusual payments; names of individuals hidden).
 
 Run from the repository root:  streamlit run streamlit_app.py
 The app only reads the index (data/index/budget_rag.sqlite3, or BUDGET_RAG_INDEX); build it with
@@ -7,6 +7,7 @@ The app only reads the index (data/index/budget_rag.sqlite3, or BUDGET_RAG_INDEX
 """
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import re
@@ -33,6 +34,8 @@ from .verification import RowClaim
 LOGGER = logging.getLogger(__name__)
 TITLE = "Төсвийн туслах"
 SUBTITLE = "Соёл, спорт, аялал жуулчлал, залуучуудын яам болон харьяа байгууллагууд"
+MASCOT = Path(__file__).resolve().parent / "assets" / "mascot.svg"  # the only decoration in the app
+HOME, ASK, REVIEW = "Тойм", "AI-с асуух", "Нягтлах"  # the tabs, in order: the app opens on the budget itself
 # One centered column for the three tabs, so the title, the chat and the tables line up. In pixels: as wide as the
 # tables were beside the open sidebar, and short enough a line to read in the chat. A phone uses its whole width.
 PAGE_WIDTH = 960
@@ -547,16 +550,21 @@ def _budget_chart(table: overview.Table) -> None:
         x=alt.X("Он:N", title=None, axis=alt.Axis(labelAngle=0)),
         tooltip=["Он:N", "Зардал:N", alt.Tooltip("Тэрбум ₮:Q", format=",.1f")])
     bars = base.mark_bar(width=alt.RelativeBandSize(band=0.65)).encode(
-        y=alt.Y("upper:Q", title="тэрбум төгрөг"), y2="lower:Q",
+        y=alt.Y("upper:Q", axis=None), y2="lower:Q",
         color=alt.Color("Зардал:N", title=None,
                         scale=alt.Scale(domain=["Урсгал", "Хөрөнгө оруулалт"], range=[BAR_COLOR, LIGHT_COLOR]),
                         legend=alt.Legend(orient="bottom", columns=1)))
     numbers = base.transform_calculate(mid="(datum.lower + datum.upper) / 2").mark_text(fontSize=12).encode(
-        y=alt.Y("mid:Q", title="тэрбум төгрөг"), text=alt.Text("Тэрбум ₮:Q", format=",.1f"),
+        y=alt.Y("mid:Q", axis=None), text=alt.Text("Тэрбум ₮:Q", format=",.1f"),
         color=alt.condition(alt.datum["Зардал"] == "Урсгал", alt.value("white"), alt.value("#172F4B")),
         opacity=alt.condition("abs(scale('y', datum.upper) - scale('y', datum.lower)) > 18",
                               alt.value(1), alt.value(0)))
-    st.altair_chart((bars + numbers).properties(height=260), width="stretch")
+    # The year's whole budget above its column, from the table's own total (the parts are rounded).
+    totals = alt.Chart(pd.DataFrame([{"Он": row["Он"], "Нийт": row["Нийт (тэрбум ₮)"]} for row in rows
+                                     if row["Нийт (тэрбум ₮)"] is not None])).mark_text(
+        dy=-9, fontSize=13, fontWeight="bold", color="currentColor").encode(
+        x="Он:N", y=alt.Y("Нийт:Q", axis=None), text=alt.Text("Нийт:Q", format=",.1f"))
+    st.altair_chart((bars + numbers + totals).properties(height=280), width="stretch")
 
 
 BUDGET_YEAR = 2026  # the year whose budget heads the Overview
@@ -564,7 +572,8 @@ BY_PAYER, BY_PURPOSE, REPORTING, NOT_SPENDING = "Байгууллагаар", "�
 
 
 def overview_tab() -> None:
-    """Two parts that must not be mixed up: the budget in the law, then the payments reported to Shilendans."""
+    """Two parts that must not be mixed up: the budget in the law, then the payments reported to Shilendans.
+    Each starts with its main figures and a chart; the tables behind them are folded."""
     path = str(index_path())
     stamp = index_path().stat().st_mtime_ns
     figures = {figure.kind: figure for figure in _table("key_figures", None, path, stamp)}
@@ -574,41 +583,48 @@ def overview_tab() -> None:
 
 
 def _budget_part(figures: dict[str, overview.Figure], path: str, stamp: int) -> None:
-    st.subheader("Хуулиар баталсан төсөв", anchor=False)
-    shown = [figures[kind] for kind in ("budget", "share") if kind in figures]
+    st.subheader("Яамны төсөв хэд вэ?", anchor=False)
+    shown = [figures[kind] for kind in ("budget", "share", "next") if kind in figures]
     for column, figure in zip(st.columns(len(shown)) if shown else (), shown):
-        with column:
+        with column.container(border=True, height="stretch"):
             _show_figure(figure)
-    st.markdown(f"**{BUDGET_YEAR} оны төсөв, хязгаараас тодотгосон хууль хүртэл**")
-    _show_table(_table("ministry_budget", BUDGET_YEAR, path, stamp), "ministry_budget")
-
-    st.subheader("Төсөв жил бүр хэрхэн өөрчлөгдсөн бэ?", anchor=False)
+    by_status = _table("ministry_budget", BUDGET_YEAR, path, stamp)
     by_law = _table("budget_by_year", None, path, stamp)
-    if not by_law.rows:
-        _show_table(by_law, "by-law")
+    if not shown and not by_status.rows and not by_law.rows:
+        st.info(NO_INFO)
         return
-    _explain("График нь жил бүрийн төсвийн хуулийн эцсийн хувилбар. Үнийн өсөлтийг тооцоогүй.")
-    _budget_chart(by_law)
-    with st.expander("Оноор харьцуулсан хүснэгт, эх сурвалж"):
-        _show_table(by_law, "by-law")
+    if by_law.rows:
+        st.subheader("Төсөв жил бүр хэрхэн өөрчлөгдсөн бэ?", anchor=False)
+        _explain("**Урсгал** нь цалин, халаалт зэрэг өдөр тутмын зардал. **Хөрөнгө оруулалт** нь барилга, тоног "
+                 "төхөөрөмж зэрэг. Жил бүрийн төсвийн хуулийн эцсийн хувилбар, үнийн өсөлтийг тооцоогүй. Тэрбум төгрөгөөр.")
+        _budget_chart(by_law)
+        st.caption("Эх сурвалж: " + ", ".join(by_law.sources))
+        with st.expander("Оноор харьцуулсан хүснэгт"):
+            _show_table(by_law, "by-law")
+    if by_status.rows:
+        with st.expander(f"{BUDGET_YEAR} оны төсөв, хязгаараас тодотгосон хууль хүртэл"):
+            _show_table(by_status, "ministry_budget")
 
 
 def _payments_part(figures: dict[str, overview.Figure], path: str, stamp: int) -> None:
-    st.subheader("Шилэн дансанд тайлагнасан төлбөр", anchor=False)
-    st.info("Энэ нь төсвийн бүрэн гүйцэтгэл биш тул дээрх хуулийн төсөвтэй шууд харьцуулж болохгүй.",
-            icon=":material/info:")
+    st.subheader("Мөнгийг хэн, юунд зарцуулсан бэ?", anchor=False)
+    st.info("Шилэн дансанд тайлагнасан төлбөрөөр харуулав. Энэ нь төсвийн бүрэн гүйцэтгэл биш тул дээрх хуулийн "
+            "төсөвтэй шууд харьцуулж болохгүй.", icon=":material/info:")
     if "payments" in figures:
-        _show_figure(figures["payments"])
-    _show_table(_table("payments_by_year", None, path, stamp), "payments_by_year")
-
+        with st.container(border=True):
+            _show_figure(figures["payments"])
     years = _table("years", None, path, stamp)
-    if not years:
-        return
-    st.subheader("Тайлагнасан төлбөрийг задалж харах", anchor=False)
+    if years:
+        _payment_views(years, path, stamp)
+    with st.expander("Тайлагнасан төлбөр жил бүрээр"):
+        _show_table(_table("payments_by_year", None, path, stamp), "payments_by_year")
+
+
+def _payment_views(years: list[int], path: str, stamp: int) -> None:
+    """One year's payments, cut the way the reader picks; the year changes nothing outside this part."""
     if st.session_state.get("overview_year") not in years:
         st.session_state["overview_year"] = years[min(1, len(years) - 1)]
     year = st.selectbox("Төлбөрийн тайлангийн он", years, key="overview_year", width=260)
-    _explain("Он солиход зөвхөн доорх хэсэг өөрчлөгдөнө. Дээрх хуулийн төсөв хэвээр байна.")
     st.session_state.setdefault("overview_view", BY_PAYER)
     view = st.segmented_control("Юуг харах вэ?", (BY_PAYER, BY_PURPOSE, REPORTING, NOT_SPENDING),
                                 required=True, key="overview_view")
@@ -830,6 +846,23 @@ def sidebar() -> None:
             _usage_statistics()
 
 
+def _open_ask() -> None:
+    st.session_state["main_tab"] = ASK
+
+
+def header() -> None:
+    """The mascot, the title and, outside the chat, the button that opens it."""
+    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+        # st.image would add a full-screen button. An empty alt: a screen reader skips a decoration.
+        picture = base64.b64encode(MASCOT.read_bytes()).decode()
+        st.html(f'<img src="data:image/svg+xml;base64,{picture}" width="88" alt="">', width="content")
+        with st.container(width="stretch", gap="xsmall"):
+            st.title(TITLE, anchor=False)
+            st.markdown(SUBTITLE)
+        if st.session_state.get("main_tab", HOME) != ASK:
+            st.button(ASK, key="open-ask", type="primary", icon=":material/chat:", on_click=_open_ask)
+
+
 def main() -> None:
     # The sidebar only explains, so it starts closed; the owner's statistics (?usage=1) open it.
     st.set_page_config(page_title=TITLE, page_icon="📊", layout="wide",
@@ -837,8 +870,7 @@ def main() -> None:
     load_secrets()
     sidebar()
     with st.container(horizontal_alignment="center"), st.container(width=PAGE_WIDTH):
-        st.title(TITLE, anchor=False)
-        st.markdown(SUBTITLE)
+        header()
         if not index_path().is_file():
             LOGGER.error("Индекс олдсонгүй (%s). `python -m budget_rag ingest`-ийг ажиллуулна уу.", index_path())
             st.error("Мэдээллийн сан одоогоор бэлэн биш байна. Түр хүлээгээд дахин орно уу.", icon=":material/error:")
@@ -848,14 +880,14 @@ def main() -> None:
         for key in ("overview_year", "overview_view", "review_year", "review_category"):
             if key in st.session_state:
                 st.session_state[key] = st.session_state[key]
-        chat, summary, check = st.tabs(["Асуух", "Тойм", "Нягтлах"], key="main_tab", on_change="rerun")
-        if chat.open:
+        summary, chat, check = st.tabs([HOME, ASK, REVIEW], key="main_tab", on_change="rerun")
+        if summary.open:
+            with summary:
+                overview_tab()
+        elif chat.open:
             with chat:
                 follow_index_embedding(index_path())
                 chat_tab(Settings.load())
-        elif summary.open:
-            with summary:
-                overview_tab()
         elif check.open:
             with check:
                 review_tab()

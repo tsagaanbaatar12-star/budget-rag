@@ -62,7 +62,7 @@ class Figure:
     label: str
     value: str
     note: str
-    kind: str = ""  # "budget" | "share" | "payments": a law's figure and reported payments are shown apart
+    kind: str = ""  # "budget" | "share" | "next" | "payments": a law's figure and reported payments are shown apart
 
 
 def million(value_100th_mnt: int) -> float:
@@ -306,9 +306,15 @@ def payments_by_year(connection: sqlite3.Connection) -> Table:
                                title="Дэлгэрэнгүй: Шилэн дансанд бичигдсэнээр нь, анхаарах дүнтэй нь (сая ₮)"))
 
 
+def _law_in_force(versions: dict) -> tuple[str, dict, int] | None:
+    """(status, version, the ministry's total) of one year's newest budget law, as `budget_by_year` picks it."""
+    return next(((status, versions[status], versions[status]["items"][""]) for status in LAW_STATUSES
+                 if status in versions and versions[status]["items"].get("")), None)
+
+
 def key_figures(connection: sqlite3.Connection, budget_year: int = 2026) -> list[Figure]:
-    """Headline numbers: the budget in force, its share of the state budget, and the newest full year of
-    reported payments (without the amounts that may be wrong)."""
+    """Headline numbers: the budget in force, its share of the state budget, the next year's budget once its law
+    is enacted, and the newest full year of reported payments (without the amounts that may be wrong)."""
     figures = []
     facts, shares = _budget(connection, budget_year)
     in_force = _in_force(facts)
@@ -320,8 +326,18 @@ def key_figures(connection: sqlite3.Connection, budget_year: int = 2026) -> list
                               ". ".join([f"{in_force}, {total['as_of']}", *others]), "budget"))
         if in_force in shares:
             ministry, state = shares[in_force]
-            figures.append(Figure("Улсын төсөвт эзлэх хувь", f"{ministry / state * 100:.2f}%",
-                                  f"улсын төсвийн нийт {billion_text(state)}-өөс ({in_force})", "share"))
+            figures.append(Figure(f"{budget_year} оны улсын төсөвт эзлэх хувь", f"{ministry / state * 100:.2f}%",
+                                  f"улсын төсвийн нийт зарлага {billion_text(state)} ({in_force})", "share"))
+    laws = ministry_law_by_year(connection)
+    current, following = (_law_in_force(laws.get(year, {})) for year in (budget_year, budget_year + 1))
+    if following:
+        status, version, amount = following
+        note = f"{status}, {version['as_of']}"
+        if current:
+            change = (amount / current[2] - 1) * 100
+            note += (f". {budget_year} оны {current[0].replace('хууль', 'хуулийн')} дүнгээс {abs(change):.1f} хувиар "
+                     + ("их" if change >= 0 else "бага"))
+        figures.append(Figure(f"Яамны {budget_year + 1} оны төсөв", billion_text(amount), note, "next"))
     sums, _, last_month = _by_year(connection)
     full = [year for year in sorted(sums, reverse=True) if last_month[year].endswith("-12")]
     if full:

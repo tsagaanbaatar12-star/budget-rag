@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-18 10 274 246" width="274" height="246" role="img">
+  <title>Төгрөгийн дэвсгэрт дүртэй туслах</title>
+  <g stroke="#173B6C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- legs and shoes -->
+    <path d="M112 206v24M154 206v24" fill="none" stroke-width="9"/>
+    <path d="M122 246H82c-3-14 10-20 22-22h18z" fill="#FFFFFF"/>
+    <path d="M144 246h40c3-14-10-20-22-22h-18z" fill="#FFFFFF"/>
+    <!-- three notes in the left hand -->
+    <g fill="#CFE3FA">
+      <rect x="20" y="58" width="34" height="76" rx="5" transform="rotate(-30 37 134)"/>
+      <rect x="22" y="56" width="34" height="76" rx="5" transform="rotate(-10 39 132)"/>
+      <rect x="26" y="56" width="34" height="76" rx="5" transform="rotate(10 43 132)"/>
+      <circle cx="51" cy="86" r="7" fill="#EAF3FE" stroke-width="4"/>
+    </g>
+    <!-- arms -->
+    <path d="M84 148C70 160 58 156 50 146" fill="none" stroke-width="9"/>
+    <path d="M182 148c12 12 24 8 30-8" fill="none" stroke-width="9"/>
+    <!-- the bundle: the notes behind, then the front one -->
+    <path d="M94 22h88a8 8 0 0 1 8 8v168a8 8 0 0 1-8 8H94z" fill="#8DBBEE"/>
+    <rect x="78" y="22" width="102" height="186" rx="9" fill="#EAF3FE"/>
+    <!-- hands: the right one points -->
+    <circle cx="46" cy="138" r="15" fill="#FFFFFF"/>
+    <path d="M204 142c-6-12 0-22 12-22l26-9c8-2 11 8 4 11l-16 8c4 14-16 24-26 12z" fill="#FFFFFF"/>
+    <!-- belt -->
+    <path d="M78 148h102v28H78z" fill="#2370CD"/>
+  </g>
+  <!-- face -->
+  <g fill="none" stroke="#173B6C" stroke-width="5" stroke-linecap="round">
+    <path d="M96 48q9-7 18-2M144 46q9-5 18 2"/>
+    <path d="M112 110q17 16 34 0"/>
+  </g>
+  <path d="M72 62h114v6l-6 4c-1 18-9 24-22 24-14 0-20-8-23-22h-12c-3 14-9 22-23 22-13 0-21-6-22-24l-6-4z" fill="#12294A"/>
+  <path d="M90 72l10 0-10 14zM146 72h10l-10 14z" fill="#FFFFFF" opacity=".55"/>
+  <!-- the tögrög sign -->
+  <circle cx="129" cy="162" r="25" fill="#FFC93C" stroke="#173B6C" stroke-width="5"/>
+  <path d="M118 150h22M129 150v25M121 163l16-5M121 170l16-5" fill="none" stroke="#173B6C" stroke-width="4.5" stroke-linecap="round"/>
+</svg>
