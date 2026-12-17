@@ -184,10 +184,11 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
     if recipient:
         identity = connection.execute(
             "SELECT recipient_id FROM transactions WHERE recipient_canonical = ? "
-            "ORDER BY (recipient_id LIKE 'person:%') DESC, recipient_id DESC LIMIT 1", (recipient,),
+            "ORDER BY (report_month LIKE ?) DESC, (recipient_id LIKE 'person:%') DESC, recipient_id DESC LIMIT 1",
+            (recipient, params[0]),
         ).fetchone()
         recipient_label = display_name(recipient, identity[0] if identity else "")
-        names = payment_names(connection, recipient)
+        names = payment_names(connection, recipient, year, month)
         if not names:
             return SqlResult("Ижил нэртэй хэд хэдэн регистр байна. Хүлээн авагчийн регистрийг нягтална уу.",
                              (TRANSACTION_SOURCE,))
@@ -380,10 +381,17 @@ def _transaction_answer(connection: sqlite3.Connection, question: str, *,
             "AND (? = 0 OR econ_code = '210304' OR econ_name = '210304') ORDER BY report_month, csv_row",
             (identity[0], *names, params[0], asked, payer and payer[0], payer and payer[0], int(rent))).fetchall()
         if conflicts:
+            from .payment_evidence import linked_documents, load_documents, payments
+
+            records = {r.csv_row: r for r in payments(connection, tuple(row["csv_row"] for row in conflicts))}
             short.extend(("", "**Нягтлах** · Ижил регистртэй ч нэр зөрсөн тул нийлбэрт оруулаагүй.", ""))
             for row in conflicts:
+                record = records[row["csv_row"]]
                 short.append(_breakdown_line(row, show_payer=True) + " · " +
                              display_name(row["recipient_name"], row["recipient_id"]))
+                for doc in linked_documents(record, load_documents()):
+                    if doc.payment_key and doc.status == "review":
+                        short.append(f"  - {doc.statement} {doc.citation}")
 
     org_count = connection.execute("SELECT COUNT(*) FROM organizations").fetchone()[0]
     if org_count > 1:

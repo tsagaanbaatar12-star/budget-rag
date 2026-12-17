@@ -10,7 +10,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, field, replace
 
-from .recipients import company_candidates, company_marker, loose_key, named_payment, recipient_keys
+from .recipients import company_candidates, company_key, company_marker, loose_key, named_payment, recipient_keys
 from .routing import route_question
 from .salary import _OTHER_MINISTRY
 from .sql_common import PaymentRanking, PaymentScope, _YEAR, _match_parties
@@ -19,7 +19,12 @@ from .sql_transactions import MONTH, is_reported_rent_question, payment_rank_dim
 _ENDING = r"(?:ын|ийн|ны|ний|д|т|нд|аас|ээс|оос|өөс|наас|нээс|ноос|нөөс)?"
 _DETAILS = re.compile(r"\bзад(?:аргаа|ал|ла)\w*|\bгүйлгээ(?:ний|г|нүүд\w*)?\s+(?:дэлгэрэнгүй|бүр|харуул|жагсаа|нэгбүрчлэн)",
                       re.I)
-_WORK = re.compile(r"\b(?:юу|ямар\s+аж\w+)\s+(?:хийлгэ\w*|хийж\s+өг\w*|худалдаж\s+ав\w*)|"
+_WORK = re.compile(r"\b(?:ажлын нэр|(?<!төсвийн )гүйцэтгэлийн хувь|хүлээн авсан (?:огноо|өдөр)|хэзээ хүлээн авсан)\w*\b|"
+                   r"\b(?:гэрээний\s+(?:дүн|үнэ|үни|дугаар|хуулбар|биелэлт|мэдээлэл)\w*|ямар\s+гэрээ|гэрээ\s+байгуулсан|"
+                   r"гэрээ(?:г|ний\s+баримт)?\s+харуул\w*|тендерийн\s+(?:дүн|дугаар|үр\s+дүн|мэдээлэл)\w*|"
+                   r"хүлээн\s+ав(?:сан|алтын)\s+акт\w*|гэрээ\s+дүгнэсэн\s+акт\w*|ажил\s+дууссан|ажлын\s+явц\w*|"
+                   r"худалдан\s+авалтын\s+тайлан\w*|гүйцэтгэлийн\s+(?:тайлан|акт|баримт)\w*)\b|"
+                   r"\b(?:юу|ямар\s+аж\w+)\s+(?:хийлгэ\w*|хийж\s+өг\w*|худалдаж\s+ав\w*)|"
                    r"\bямар\s+(?:үйлчилгээ|тендер|бараа|ажил)\s+(?:үзүүл|ав|нийлүүл|гүйцэтг)\w*|"
                    r"\bямар\s+ажлын\s+төлөө|\bюуны\s+төлөө|"
                    r"\bю(?:у|уг)\s+(?:хийсэн|хийв|хийжээ|гүйцэтгэсэн)\b|"
@@ -47,6 +52,8 @@ class PaymentRequest:
     candidates: tuple[str, ...] = ()  # the recipients of the ranking it came from
     carried: bool = field(default=False, compare=False)  # the recipient or period comes from the last answer
 
+    fields: frozenset[str] = frozenset()
+
     @property
     def ranking(self) -> PaymentRanking:
         return PaymentRanking(self.scope, self.candidates or (self.recipient,))
@@ -55,6 +62,21 @@ class PaymentRequest:
 @dataclass(frozen=True)
 class AskBack:
     message: str
+
+
+def requested_fields(question: str) -> frozenset[str]:
+    patterns = {
+        "accepted_on": r"хүлээн авсан (?:огноо|өдөр)|хэзээ хүлээн авсан",
+        "progress_pct": r"гүйцэтгэл(?:ийн| нь)? (?:хэдэн )?хув",
+        "contract_mnt": r"гэрээний (?:дүн|үнэ|үни)",
+        "work_name": r"ажлын нэр",
+    }
+    fields = {k for k, pattern in patterns.items() if re.search(pattern, question, re.I)}
+    if fields:
+        rest = re.sub("|".join(patterns.values()), " ", question, flags=re.I)
+        if _WORK.search(rest) or re.search(r"дууссан|биелсэн|хүлээлгэ|ажил хий|ажил гүйцэтгэ|гүйцэтгэсэн эсэх", rest, re.I):
+            fields.add("completion")
+    return frozenset(fields)
 
 
 def asks_for_payments(question: str) -> bool:
@@ -79,13 +101,21 @@ def company_request(connection: sqlite3.Connection, question: str) -> PaymentReq
                 and (company_marker(question) or not _named(connection, question))):
             return _which(())
         return None
-    if len(found) > 1:
-        return _which(found)
-    recipient, spellings = next(iter(found.items()))
     years = set(map(int, _YEAR.findall(question)))
     months = set(map(int, MONTH.findall(question)))
     if len(years) > 1 or len(months) > 1 or _OTHER_SCOPE.search(question):
         return AskBack("Гүйлгээний задаргааг аль он, сараар харах вэ?")
+    # Narrow spelling variants only for a single named supplier and explicit period.
+    if len(found) > 1 and len({company_key(n) for n in found}) == 1 and years:
+        period = str(next(iter(years))) + "-" + (f"{next(iter(months)):02d}" if months else "%")
+        active = {n: v for n, v in found.items() if connection.execute(
+            "SELECT 1 FROM transactions WHERE recipient_canonical=? AND report_month LIKE ? LIMIT 1",
+            (n, period)).fetchone()}
+        if len(active) == 1:
+            found = active
+    if len(found) > 1:
+        return _which(found)
+    recipient, spellings = next(iter(found.items()))
     rest = _without(loose_key(question), spellings)
     if _OTHER_MINISTRY.search(rest):
         return AskBack("Төлсөн байгууллагын нэрийг тодруулна уу.")
@@ -94,7 +124,7 @@ def company_request(connection: sqlite3.Connection, question: str) -> PaymentReq
         return AskBack("Төлсөн байгууллагын нэрийг тодруулна уу.")
     scope = PaymentScope(next(iter(years), None), next(iter(months), None), payer, "",
                          is_reported_rent_question(question))
-    return PaymentRequest(scope, recipient, work)
+    return PaymentRequest(scope, recipient, work, fields=requested_fields(question))
 
 
 def _recipient_names(connection: sqlite3.Connection, scope: PaymentScope | None = None) -> dict[str, str]:
@@ -205,7 +235,8 @@ def follow_up(connection: sqlite3.Connection, question: str, ranking: PaymentRan
             return standalone(connection, question)  # everything is named: a question of its own
         return AskBack("Энэ задаргаа өмнөх хариултын он, төлөгчөөр гарна. Өөр хугацаа эсвэл төлөгчийн "
                        "төлбөрийг тусад нь асууна уу.")
-    return PaymentRequest(scope, recipient, bool(_WORK.search(question)), ranking.recipients, carried=True)
+    return PaymentRequest(scope, recipient, bool(_WORK.search(question)), ranking.recipients, carried=True,
+                          fields=requested_fields(question))
 
 
 def standalone(connection: sqlite3.Connection, question: str, *, subject_only: bool = False) -> PaymentRequest | None:
@@ -229,7 +260,7 @@ def standalone(connection: sqlite3.Connection, question: str, *, subject_only: b
     _, payer = _match_parties(connection, rest)
     scope = PaymentScope(next(iter(years), None), next(iter(months), None), payer, "",
                          is_reported_rent_question(question))
-    return PaymentRequest(scope, recipient, bool(_WORK.search(question)))
+    return PaymentRequest(scope, recipient, bool(_WORK.search(question)), fields=requested_fields(question))
 
 
 def merged(requests: list[PaymentRequest]) -> list[PaymentRequest]:
@@ -238,7 +269,10 @@ def merged(requests: list[PaymentRequest]) -> list[PaymentRequest]:
     for request in requests:
         for number, other in enumerate(result):
             if (other.scope, other.recipient) == (request.scope, request.recipient):
-                result[number] = replace(other, work=other.work or request.work)
+                fields = other.fields | request.fields
+                if fields and any(r.work and not r.fields for r in (other, request)):
+                    fields = fields | {"completion"}
+                result[number] = replace(other, work=other.work or request.work, fields=fields)
                 break
         else:
             result.append(request)

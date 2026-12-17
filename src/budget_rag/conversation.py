@@ -407,7 +407,7 @@ def _payment_answer(connection: sqlite3.Connection, request: PaymentRequest) -> 
     answer = replace(_sql_layers(result, connection), topic="payments_to", year=request.scope.year or 0,
                      note=_payment_note(request) if request.carried else "")
     if request.work and result.payment_claim and not answer.short.startswith(MISSING):
-        section = work_section(connection, result.payment_claim.csv_rows)
+        section = work_section(connection, result.payment_claim.csv_rows, fields=request.fields)
         answer = replace(answer, short=f"{answer.short}\n\n{section.text}",
                          sources=tuple(dict.fromkeys(answer.sources + section.sources)),
                          partially_answered=not section.complete)

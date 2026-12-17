@@ -9,8 +9,14 @@
     "section": "1.1-р хэсэг, модуль 1–3",
     "status": "plan",
     "statement": "COP17 хурлын өмнө тогооч, бариста болон зочид буудлын ажилтнуудыг сургах, цахим хичээл бэлтгэх ажлыг 3 багцаар гүйцэтгүүлэхээр зарласан. Үндэслэлд нь Төрийн нарийн бичгийн даргын 2026 оны А/97 дугаар тушаал орсон.",
-    "identifiers": ["А/97"],
-    "activity": ["үйлчилгээ", "стандарт", "сургалт"],
+    "identifiers": [
+      "А/97"
+    ],
+    "activity": [
+      "үйлчилгээ",
+      "стандарт",
+      "сургалт"
+    ],
     "start": "2026-07-20",
     "end": "2026-08-28"
   },
@@ -25,7 +31,11 @@
     "status": "completion",
     "statement": "Тогооч, бариста нарын сургалт дууссан гэж мэдээлсэн. 200 тогооч, ундааны үйлчилгээний 100 ажилтан хамрагдсан гэж бичсэн.",
     "identifiers": [],
-    "activity": ["үйлчилгээ", "стандарт", "сургалт"],
+    "activity": [
+      "үйлчилгээ",
+      "стандарт",
+      "сургалт"
+    ],
     "start": "2026-08-01",
     "end": "2026-08-07"
   },
@@ -40,8 +50,4074 @@
     "status": "completion",
     "statement": "2026-08-03-наас 08-12-ны хооронд Улаанбаатарын 37 зочид буудалд сургалт хийсэн, 840 хүн оролцсон гэж тайлагнасан. Тогооч, бариста нарын сургалтад 218 хүн хамрагдсан гэж бичээд, энэ тоог нягтлах шаардлагатайг өөрөө тэмдэглэсэн. Цахим хичээл 3 багцыг бэлтгэсэн гэж бичсэн.",
     "identifiers": [],
-    "activity": ["үйлчилгээ", "стандарт", "сургалт"],
+    "activity": [
+      "үйлчилгээ",
+      "стандарт",
+      "сургалт"
+    ],
     "start": "2026-08-03",
     "end": "2026-08-12"
+  },
+  {
+    "title": "ЧХМ/20240101013",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛ СОЁМБО ХХК",
+    "published": "2024-05-15",
+    "section": "1831 маягт, 1-р мөр",
+    "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114408&rf=1831&rm=5",
+    "status": "tender",
+    "statement": "Хүндэтгэлийн өргөөний үзүүлэг дэглэлт, тохижилтын ажил гүйцэтгэх гэрээ. Тайланд бичсэн дүн 2,296,287,885 төгрөг.",
+    "identifiers": [
+      "ЧХМ/20240101013"
+    ],
+    "activity": [
+      "Тендерийн гүйцэтгэл 30%"
+    ],
+    "start": "2024-08-29",
+    "end": "2024-08-29",
+    "payment_key": "b826bb2d9b0ca2fb4d7db03c84a7c4e494071660e9c96c36afc016a67abf1514",
+    "data_id": 4032892,
+    "sha256": ""
+  },
+  {
+    "title": "Худалдан авах ажиллагааны тайлан",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛ СОЁМБО ХХК",
+    "published": "2024-12-29",
+    "section": "1354 маягт, 2-р мөр",
+    "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114405&rf=1354&rm=12",
+    "status": "purchase",
+    "statement": "Жилийн тайланд 2,296,288,000 төгрөг гэж бүртгэсэн нь тендерийн тайлангийн дүнгээс зөрж байна.",
+    "identifiers": [
+      "ЧХМ/20240101013"
+    ],
+    "activity": [
+      "Тендерийн гүйцэтгэл 30%"
+    ],
+    "start": "2024-08-29",
+    "end": "2024-08-29",
+    "payment_key": "b826bb2d9b0ca2fb4d7db03c84a7c4e494071660e9c96c36afc016a67abf1514",
+    "data_id": 4032892,
+    "sha256": ""
+  },
+  {
+    "title": "ЧХМ/20240101005",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛСОЁМБО",
+    "published": "2024-09-09",
+    "section": "1831 маягт, 1-р мөр",
+    "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114408&rf=1831&rm=9",
+    "status": "tender",
+    "statement": "Музейн сэргээн засварлалтын лабораторийн засвар хийх ажлын гэрээ. Тайланд бичсэн дүн 109,638,021 төгрөг.",
+    "identifiers": [
+      "ЧХМ/20240101005"
+    ],
+    "activity": [
+      "Гэрээний төлбөр"
+    ],
+    "start": "2024-11-28",
+    "end": "2024-11-28",
+    "payment_key": "4a362ea6aea1b9277325620abd36a21633296782bc7cd7e20eedc2523bdc869f",
+    "data_id": 4570958,
+    "sha256": ""
+  },
+  {
+    "title": "Худалдан авах ажиллагааны тайлан",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛСОЁМБО",
+    "published": "2024-12-29",
+    "section": "1354 маягт, 8-р мөр",
+    "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114405&rf=1354&rm=12",
+    "status": "purchase",
+    "statement": "Жилийн тайланд 109,638,000 төгрөг гэж бүртгэсэн нь тендерийн тайлангийн дүнгээс зөрж байна.",
+    "identifiers": [
+      "ЧХМ/20240101005"
+    ],
+    "activity": [
+      "Гэрээний төлбөр"
+    ],
+    "start": "2024-11-28",
+    "end": "2024-11-28",
+    "payment_key": "4a362ea6aea1b9277325620abd36a21633296782bc7cd7e20eedc2523bdc869f",
+    "data_id": 4570958,
+    "sha256": ""
+  },
+  {
+    "title": "Хүндэтгэлийн өргөөний ажлын тайлан, гэрээ дүгнэх акт №2024/01",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛ СОЁМБО ХХК",
+    "published": "2024-07-17",
+    "section": "7-р хуудас, гэрээний биелэлт",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d8000f45-ffb3-4ca4-b704-9187b515c5ad#page=7",
+    "status": "progress",
+    "statement": "Хүндэтгэлийн өргөөний тооно, хаалга, баганын чимэглэл, дотор заслын төмөр хийц дээр ажилласан. Долдугаар сарын актаар ажлын гүйцэтгэл 70 хувьд хүрч, 30 хувийн санхүүжилт олгохоор шийджээ. Актын дүн 688,886,366 төгрөг, гүйлгээний дүнгээс нэг төгрөгөөр зөрсөн. Эцсийн хүлээн авалт энэ актаар батлагдаагүй.",
+    "identifiers": [
+      "ЧХМ/20240101013"
+    ],
+    "activity": [
+      "Тендерийн гүйцэтгэл 30%"
+    ],
+    "start": "2024-08-29",
+    "end": "2024-08-29",
+    "payment_key": "b826bb2d9b0ca2fb4d7db03c84a7c4e494071660e9c96c36afc016a67abf1514",
+    "data_id": 4032892,
+    "sha256": "5402f81ac4a01e9c3aed163c60c2f6ee697d348319f6b6584f57555df7dfcb2c",
+    "work_name": "Хүндэтгэлийн өргөөний үзүүллэг дэглэлт, тохижилт",
+    "contract_mnt": 2296287885,
+    "progress_pct": 70,
+    "extra_title": "Өргөөний ажлын зардал баталсан тушаал, х. 1–2 · 2024-08 · маягт 1835, мөр 9",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=4e2e1f55-caef-4488-85f3-6a5f3db3c577#page=1",
+    "extra_sha256": "b3398c126c7a3d0924a2327ff1b2f7d6d2d92fa2947d6d93cf74adec58914741",
+    "extra_report": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114409&rf=1835&rm=8"
+  },
+  {
+    "title": "Хүндэтгэлийн өргөөний ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛ СОЁМБО ХХК",
+    "published": "2024-05-02",
+    "section": "1-р хуудас",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1cc9cfdd-6106-4d84-8036-eae3fd6b3869#page=1",
+    "status": "review",
+    "statement": "Хавсаргасан ЧХМ/20240101013 гэрээ нь Хүндэтгэлийн өргөөний ажилд 2,296,287,885 төгрөгөөр байгуулсан гэрээ. Зургадугаар сарын урьдчилгаанд ижил файл хавсаргасан. Аравдугаар сарын төлбөрийг аль ажилд тооцсоныг нягтлах шаардлагатай. Лабораторийн засварын төсөв баталсан тушаалд гүйцэтгэгч болон энэ гүйлгээний дугаар байхгүй. Лабораторийн засварын төсөв баталсан тушаалд гүйцэтгэгч болон энэ гүйлгээний дугаар байхгүй.",
+    "identifiers": [
+      "ЧХМ/20240101013"
+    ],
+    "activity": [
+      "Тендерийн төлбөр 50%"
+    ],
+    "start": "2024-10-24",
+    "end": "2024-10-24",
+    "payment_key": "6d218e21f36f2dc22c08e7b202cdf629eb06d82187a1e2e31f82fee3915113e1",
+    "data_id": 4403358,
+    "sha256": "067e0bb16ea58a795beeedc7af9e3cdfbf690f82c82e40e2990920dec1e37660",
+    "extra_title": "Харьцуулах баримт · лабораторийн төсөв, х. 1–2. Төлбөртэй шууд холбоо тогтоогдоогүй · 2024-10 · маягт 1835, мөр 3",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6a32a066-9139-420e-bac7-1770ca077d24#page=1",
+    "extra_sha256": "4d8f00b132216ad7dfddb555afdca65fa5d88111d0fa1a2c8e42d637bca4d900",
+    "extra_report": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114409&rf=1835&rm=10"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт №2",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛСОЁМБО",
+    "published": "2024-11-15",
+    "section": "1-р хуудас",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=42482ee3-a7f9-4e7f-b654-24136707f8fb#page=1",
+    "status": "acceptance",
+    "statement": "ЧХМ/20240101005-01 гэрээгээр музейн сэргээн засварлалтын лабораторийн засварыг бүрэн дуусгасан гэж хоёр тал дүгнэж, үлдэгдэл санхүүжилтийг олгохоор шийдсэн. Актын 9-р мөрд гэрээний дүн 54,819,010 төгрөг гэж бичжээ. Тендер болон жилийн тайлангийн дүнтэй зөрсөн тул гэрээний нийт үнийг нягтална.",
+    "identifiers": [
+      "ЧХМ/20240101005-01"
+    ],
+    "activity": [
+      "Гэрээний төлбөр"
+    ],
+    "start": "2024-11-28",
+    "end": "2024-11-28",
+    "payment_key": "4a362ea6aea1b9277325620abd36a21633296782bc7cd7e20eedc2523bdc869f",
+    "data_id": 4570958,
+    "sha256": "d8001e1d6c406a73cd38a57dbb1830d02cdff36a157d6dafb30e7587da252e06",
+    "work_name": "Музейн сэргээн засварлалтын лабораторийн засвар",
+    "needs_review": true,
+    "extra_title": "Лабораторийн засварын төсөв, х. 1–2 · гэрээний үнийг тусад нь нягтална · 2024-10 · маягт 1835, мөр 3",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6a32a066-9139-420e-bac7-1770ca077d24#page=1",
+    "extra_sha256": "4d8f00b132216ad7dfddb555afdca65fa5d88111d0fa1a2c8e42d637bca4d900",
+    "extra_report": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114409&rf=1835&rm=10"
+  },
+  {
+    "title": "Ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛСОЁМБО",
+    "published": "2024-05-02",
+    "section": "1-р хуудас",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3fe4aab5-fcbc-4d50-bb77-6a33b211ddbd#page=1",
+    "status": "contract",
+    "statement": "ЧХМ/20240101013 гэрээний үлдэгдэл санхүүжилтийн А/30 тушаалын хавсралтын 4-р мөрд ажлын зардлыг тусгасан. Тээвэр, материал, хөдөлмөр хамгааллын зардал тусдаа. Тушаалд хүлээн авсан өдрийг заагаагүй.",
+    "identifiers": [
+      "ЧХМ/20240101013"
+    ],
+    "activity": [
+      "Хүндэтгэлийн өргөөний үзүүллэг дэглэлт тохижилт"
+    ],
+    "start": "2025-02-19",
+    "end": "2025-02-19",
+    "payment_key": "3f0f2b14a221323a3d3f801de33c158c0c7d33a12e0b5d8d435479d9e8b92b65",
+    "data_id": 5201501,
+    "sha256": "ad86e7badf5ce316e3d7800420e18b7878fb162a8dd3bc00c974aff4a9f7525a",
+    "work_name": "Хүндэтгэлийн өргөөний үзүүллэг дэглэлт, тохижилт",
+    "contract_mnt": 2296287885,
+    "extra_title": "ЧХМ/20240101013 гэрээний А/30 тушаал, төсвийн хавсралт, х. 1–2 · 2025-02 · маягт 1835, мөр 7",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b0c1d041-882e-4331-856e-c023c77cc629#page=1",
+    "extra_sha256": "e8939854a3be8d9150867f577e7cc8ad119b0f3f74bbc49bca8f4855215669bf",
+    "extra_report": "https://shilendans.gov.mn/organization/20758?ry=2025&group=117&rfor=114409&rf=1835&rm=2"
+  },
+  {
+    "title": "Ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "ХҮРЭЛСОЁМБО",
+    "published": "2024-05-02",
+    "section": "1-р хуудас",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=df7bdbb9-4f98-41e4-a0d8-4b393fd76275#page=1",
+    "status": "contract",
+    "statement": "ЧХМ/20240101013 гэрээний үлдэгдэл санхүүжилтийн А/30 тушаалын хавсралтын 4-р мөрд ажлын зардлыг тусгасан. Тээвэр, материал, хөдөлмөр хамгааллын зардал тусдаа. Тушаалд хүлээн авсан өдрийг заагаагүй.",
+    "identifiers": [
+      "ЧХМ/20240101013"
+    ],
+    "activity": [
+      "Гэрээт ажлын төлбөр"
+    ],
+    "start": "2025-02-28",
+    "end": "2025-02-28",
+    "payment_key": "a4852c740589d6e7796ce527883d001d7b2facdf72df86d2f11ed91f017f5005",
+    "data_id": 5201501,
+    "sha256": "2b1cc202151ba28887b8df26d70d96cfb3b60e30da3de7734a9cafe439ba988f",
+    "work_name": "Хүндэтгэлийн өргөөний үзүүллэг дэглэлт, тохижилт",
+    "contract_mnt": 2296287885,
+    "extra_title": "ЧХМ/20240101013 гэрээний А/30 тушаал, төсвийн хавсралт, х. 1–2 · 2025-02 · маягт 1835, мөр 7",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b0c1d041-882e-4331-856e-c023c77cc629#page=1",
+    "extra_sha256": "e8939854a3be8d9150867f577e7cc8ad119b0f3f74bbc49bca8f4855215669bf",
+    "extra_report": "https://shilendans.gov.mn/organization/20758?ry=2025&group=117&rfor=114409&rf=1835&rm=2"
+  },
+  {
+    "title": "Зардал гаргах тухай А/427 тушаал",
+    "issuer": "Биеийн тамир, спортын улсын хороо",
+    "performer": "ГРАНД МАКС ХХК",
+    "published": "2024-06-21",
+    "section": "1–2-р хуудас",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=5fdb19e8-17c6-4861-85fc-e4ed26968b2f#page=1",
+    "status": "plan",
+    "statement": "Хорооны архивын өрөөний дотор засал, тоног төхөөрөмжийн зардлыг баталсан.",
+    "identifiers": [
+      "А/427"
+    ],
+    "activity": [
+      "А/427 тоот тушаалын зардал"
+    ],
+    "start": "2024-06-25",
+    "end": "2024-06-25",
+    "payment_key": "1a1a77d959c75de4f8d34ac1067e4222b240a0abc51c478cc43569021198f552",
+    "data_id": 3728075,
+    "sha256": "1ceceb0df3b011ca5d3a3fec227f0c562393d0deba963d637032acda857116af"
+  },
+  {
+    "title": "Зардал гаргах тухай А/427 тушаал",
+    "issuer": "Биеийн тамир, спортын улсын хороо",
+    "performer": "ГРАНД МАКС ХХК",
+    "published": "2024-06-21",
+    "section": "1–2-р хуудас",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=dfdbdce4-1fed-4eed-bcdb-0c0b6b23c1b5#page=1",
+    "status": "plan",
+    "statement": "Хорооны архивын өрөөний дотор засал, тоног төхөөрөмжийн зардлыг баталсан.",
+    "identifiers": [
+      "А/427"
+    ],
+    "activity": [
+      "А/427 тоот тушаалын үлдэгдэл төлбөр"
+    ],
+    "start": "2024-06-27",
+    "end": "2024-06-27",
+    "payment_key": "2bb78a0bc8d3ed7aab169748b37d0afe3d9ee1a8e3cd3f4454087bd2bc2a1c1c",
+    "data_id": 3728075,
+    "sha256": "1ceceb0df3b011ca5d3a3fec227f0c562393d0deba963d637032acda857116af"
+  },
+  {
+    "title": "Хүндэтгэлийн өргөөний гэрээ",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "Хүрэл Соёмбо ХХК",
+    "published": "2024-05-02",
+    "section": "1-р хуудас",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cd3689a2-749d-4df1-bc5b-84718c9d2ca8#page=1",
+    "status": "review",
+    "statement": "Хавсаргасан ЧХМ/20240101013 гэрээнд гүйцэтгэгчээр Хүрэл Соёмбо ХХК-ийг нэрлэсэн. Гүйлгээнд музейн нэр бичигдсэн.",
+    "identifiers": [
+      "ЧХМ/20240101013"
+    ],
+    "activity": [
+      "Гэрээт ажлын урьдчилгаа 40%"
+    ],
+    "start": "2024-06-17",
+    "end": "2024-06-17",
+    "payment_key": "ab16de528ad4f8ccf4c9993e3c1b711cf44fd743e1705f29be94d2683a6ecfff",
+    "data_id": 3640225,
+    "sha256": "067e0bb16ea58a795beeedc7af9e3cdfbf690f82c82e40e2990920dec1e37660"
+  },
+  {
+    "title": "Худалдан авсан ажил, үйлчилгээ",
+    "issuer": "Чингис хаан Үндэсний музей",
+    "performer": "Хүрэл Соёмбо ХХК",
+    "published": "2024-06-26",
+    "section": "3553 маягт, 19-р мөр",
+    "url": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=263310&rf=3553&rm=6",
+    "status": "review",
+    "statement": "Худалдан авалтын тайланд Хүрэл Соёмбо ХХК-ийн нэрээр 40 хувийн урьдчилгаа тайлагнасан. Хүлээн авагчийг нягтлах шаардлагатай.",
+    "identifiers": [
+      "ЧХМ/20240101013"
+    ],
+    "activity": [
+      "Гэрээт ажлын урьдчилгаа 40%"
+    ],
+    "start": "2024-06-17",
+    "end": "2024-06-17",
+    "payment_key": "ab16de528ad4f8ccf4c9993e3c1b711cf44fd743e1705f29be94d2683a6ecfff",
+    "data_id": 3640225,
+    "sha256": ""
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=05d5d514-fba3-4867-b7b3-1aa0655aebef#page=3",
+    "published": "2024-10-20",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Актын огноо төлбөрөөс хойш байна.",
+    "identifiers": [],
+    "activity": [
+      "Балетын эрэгтэй шаахай"
+    ],
+    "start": "2024-10-01",
+    "end": "2024-10-01",
+    "payment_key": "716aacb69cd469c3847f1bb42832a85ae882a2e10c27f08764fbd71290625288",
+    "data_id": 4407734,
+    "sha256": "79152cf8a8ca624ebacda39b11f3d0db17ead1f48a740184ebd79d47dc810bdd",
+    "work_name": "Балетын 25 шаахай нийлүүлэх",
+    "contract_mnt": 19350000,
+    "handed_over_on": "2024-10-20"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=dab74650-e9a4-46ed-aaf7-3e4ace58cfea#page=10",
+    "published": "2024-12-10",
+    "section": "10-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Дулааны засварын материал"
+    ],
+    "start": "2024-12-20",
+    "end": "2024-12-20",
+    "payment_key": "840f175c399f9549b1a43ef42008bcdfed5dd20fccfd1db4d87ee18b35ce1959",
+    "data_id": 4775859,
+    "sha256": "abea7cfd59cfb9da2847a9ebc4370cb5247b1e664e858e65a807f7673affcdd9",
+    "work_name": "Дулааны шугам сүлжээний засварын материал нийлүүлэх",
+    "contract_mnt": 19688000,
+    "handed_over_on": "2024-12-10"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=e22b1559-5276-4634-a19f-758b389cb952#page=6",
+    "published": "2024-12-15",
+    "section": "6-р хуудас",
+    "status": "review",
+    "statement": "Нягтлах. Хүлээлгэж өгсөн өдөр 2023-11-25 гэж бичсэн нь 2024 оны гэрээний хугацаатай зөрсөн.",
+    "identifiers": [],
+    "activity": [
+      "Цөмөөхэй балетын чимэглэл, тохижуулалт"
+    ],
+    "start": "2024-12-20",
+    "end": "2024-12-20",
+    "payment_key": "75c6f9c7bed49f66747f3401cdd5159822bd08a9e38d799db4326a484ea2ac91",
+    "data_id": 4775859,
+    "sha256": "134f33a2e27652da85181e8c4f06d9eb5ca685aa70e13b609890c2f0eb4f08bc",
+    "work_name": "Цөмөөхэй балетын үүдний чимэглэлийн материал нийлүүлэх",
+    "contract_mnt": 5500000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=4efeaaab-23d8-418f-9fc7-c726b9915611#page=7",
+    "published": "2024-12-20",
+    "section": "7-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Дулааны шугам сүлжээний засвар"
+    ],
+    "start": "2024-12-20",
+    "end": "2024-12-20",
+    "payment_key": "b84da48faa3110c8d7d37832c07fb5ca721b0853c16c8b7f6e3dda1a63d01490",
+    "data_id": 4775859,
+    "sha256": "4e9e2f71ab85ba5237cdd9244c4d3f4b8adf3640e54f904288cb6160230ceee6",
+    "work_name": "Дулааны шугам сүлжээний засвар",
+    "contract_mnt": 18000000,
+    "handed_over_on": "2024-12-20"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=059bc79f-3b32-4500-8064-4278e5cad600#page=4",
+    "published": "2024-11-25",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Хөдөлмөрийн аюулгүй байдлын материал нийлүүлэх, суурилуулах"
+    ],
+    "start": "2024-12-24",
+    "end": "2024-12-24",
+    "payment_key": "7a041398822d219d99e9b879421246c9b2661b3c8db22a82dedc79a6a9a9a06d",
+    "data_id": 4775859,
+    "sha256": "b0b3e53e5c841ce70ae1bbf41241070df2b143638009a491698752b1fa965ba9",
+    "work_name": "Хөдөлмөрийн аюулгүй байдлын материал нийлүүлэх, суурилуулах",
+    "contract_mnt": 18539400,
+    "handed_over_on": "2024-11-25"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=9b5e2dda-cbde-4d09-a33e-b2f7c0914419#page=4",
+    "published": "2024-12-25",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Хормейстерийн төгөлдөр хуур"
+    ],
+    "start": "2024-12-26",
+    "end": "2024-12-26",
+    "payment_key": "5ac831594b65742f93d75398efe5dd8ed4e5dbc5d8ad0832449576b305b90abc",
+    "data_id": 4775859,
+    "sha256": "c3c7ea87120aaf351ceecda87729069278c34780492602a42e0054388b2f469c",
+    "work_name": "Төгөлдөр хуур, хөрвүүлэгч төхөөрөмж нийлүүлэх",
+    "contract_mnt": 14800000,
+    "handed_over_on": "2024-12-25"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0ab3d89e-da4e-4c2a-9f40-b6cf777c0c3c#page=2",
+    "published": "2024-12-25",
+    "section": "2-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Урсгал засвар"
+    ],
+    "start": "2024-12-26",
+    "end": "2024-12-26",
+    "payment_key": "0fc01483cdb4929f7e1e4e828adb590f7f1f3b17517022f03eb2149ae3789a79",
+    "data_id": 4775859,
+    "sha256": "e795ea3f3c907ffeab1de33a73956192da7a0eb9e3d2f1032a871dda0054624c",
+    "work_name": "Ариун цэврийн өрөөний засвар",
+    "contract_mnt": 19946550,
+    "handed_over_on": "2024-12-03"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=de34f0b0-f6ba-4b0c-ac51-3863c828421b#page=1",
+    "published": "2024-12-25",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Нүүр будгийн материал"
+    ],
+    "start": "2024-12-27",
+    "end": "2024-12-27",
+    "payment_key": "a584c77d7899516ee4d9a21fbb7a32c8f0d0d63e256d723d1c78137ee2ffead9",
+    "data_id": 4775859,
+    "sha256": "6713f322709c53b850132995694205c9b278eedea06ebc7d76b8b81fdc164730",
+    "work_name": "Нүүр будгийн материал нийлүүлэх",
+    "contract_mnt": 18618500,
+    "handed_over_on": "2024-12-25"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Үндэсний урлагийн их театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=97979b6c-c5e5-4410-818d-e1b9a6a2f259#page=1",
+    "published": "2026-08-21",
+    "section": "1-р хуудас",
+    "status": "review",
+    "statement": "Актын огноо 2026-08-21. Хүлээлгэж өгсөн өдөр үүнээс хойш бичигдсэн тул нягтлах шаардлагатай.",
+    "identifiers": [
+      "АГГ/26-03"
+    ],
+    "activity": [
+      "Дуучдын өрөөний дотор засварын гүйцэтгэл 30 хувь"
+    ],
+    "start": "2026-08-27",
+    "end": "2026-08-27",
+    "payment_key": "26d19d8808bd63dd2c81efc4f84086ea94e24d09765ce1a1098250622c471f95",
+    "data_id": 8696588,
+    "sha256": "9067b857866f5ec4d33a124951a599f2ea74ff784df97489ad4fdfecc513a3b4",
+    "work_name": "Дуу ангийн уран бүтээлчдийн өрөөний дотор засвар",
+    "contract_mnt": 19950000,
+    "handed_over_on": "2026-08-26",
+    "progress_pct": 100
+  },
+  {
+    "title": "Ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=fea7794a-14fd-4e14-95f5-2ccdc809ed4d#page=1",
+    "published": "2024-04-04",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [
+      "ЧХМ/20240202001"
+    ],
+    "activity": [
+      "Тендерийн урьдчилгаа 50%"
+    ],
+    "start": "2024-04-29",
+    "end": "2024-04-29",
+    "payment_key": "42a06007253b75f3cea006f38c568944eaae5fb8f56a1afe607b330bf1bced76",
+    "data_id": 3290722,
+    "sha256": "9bb45762f17af916b343c1d3d52a3c69843702a3000a80c8e1474b202bdc9c29",
+    "work_name": "Музейн танилцуулга ном, тараах материал хэвлэх",
+    "contract_mnt": 89793000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=97e656e6-abbf-4fcd-b091-63583f0caa49#page=1",
+    "published": "2024-11-04",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гэрээт ажлыг бүрэн гүйцэтгэсэн гэж актанд тэмдэглэсэн.",
+    "identifiers": [
+      "ЧХМ/20240202001"
+    ],
+    "activity": [
+      "гэрээний үлдэгдэл"
+    ],
+    "start": "2024-11-28",
+    "end": "2024-11-28",
+    "payment_key": "1fcccb856a0ce73ecf15c06a8459b92c77ff4bb860f22c8d133607ef1d2d4268",
+    "data_id": 4570958,
+    "sha256": "4c5f57e6d1bb6db9db56e57811cf2b7c07cfca40fbfcdc1b5161e7c557df3fb5",
+    "work_name": "Музейн танилцуулга ном, тараах материал хэвлэх",
+    "contract_mnt": 89793000
+  },
+  {
+    "title": "Ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1812064d-2f95-4ea1-8f6c-528aef2438e9#page=1",
+    "published": "2024-07-03",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [
+      "ЧХМ/20240101015"
+    ],
+    "activity": [
+      "Гэрээт ажлын урьдчилгаа 50%"
+    ],
+    "start": "2024-08-05",
+    "end": "2024-08-05",
+    "payment_key": "712eae4fd9d3c0521b962f257c35da1a44666028edf69b641c2ad41509d60348",
+    "data_id": 4032892,
+    "sha256": "373af4eddd4a01d4600b618e89227617e4aca7646444a17bcb0435e4f028cb76",
+    "work_name": "Соёлын өвийн бодлогын баримт бичиг боловсруулах, хэвлүүлэх",
+    "contract_mnt": 189200000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=4d69bdc2-ef2d-45d8-b3ba-5ab29be71597#page=1",
+    "published": "2024-12-12",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гэрээт ажлыг бүрэн гүйцэтгэсэн гэж актанд тэмдэглэсэн.",
+    "identifiers": [
+      "ЧХМ/20240101015"
+    ],
+    "activity": [
+      "Гэрээт ажлын үлдэгдэл"
+    ],
+    "start": "2024-12-20",
+    "end": "2024-12-20",
+    "payment_key": "925974a8eb3f1ee61f7be492e33345dc3d9d80012448237d9d2512e9ad0a9986",
+    "data_id": 4749156,
+    "sha256": "f9b0d1001e237ac496b6b2cfb4f37fb509c32ce5a116b4f7e1bf9d2d0db9a767",
+    "work_name": "Соёлын өвийн бодлогын баримт бичиг боловсруулах, хэвлүүлэх",
+    "contract_mnt": 189200000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=15ae6b0b-20c4-4147-a1c1-760a9c17e976#page=1",
+    "published": "2024-01-29",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Гэрээт ажлын үлдэгдэл"
+    ],
+    "start": "2024-12-20",
+    "end": "2024-12-20",
+    "payment_key": "76ef6c354acd37d9695a459be28ace8c3f8b9b84b4307048961035522eaf6213",
+    "data_id": 4749156,
+    "sha256": "5e8f1adc8f367e2efd22a4f6cadc0f4674ee64b98b1c800ea6cd13ece6fbf37f",
+    "work_name": "Чингис хааны хөшөөний гэрэлтүүлгийн тооцоолол",
+    "contract_mnt": 19800000,
+    "progress_pct": 100
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b6595613-81dd-4900-989f-332b7c019694#page=1",
+    "published": "2024-10-31",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Гэрээт ажлын үлдэгдэл"
+    ],
+    "start": "2024-12-20",
+    "end": "2024-12-20",
+    "payment_key": "6b62d11c92dbb8ecce906c6225e16732f8c90f7519e513ab5ee1825945d23187",
+    "data_id": 4749156,
+    "sha256": "01f2e1b43c85d22893b8dd652bd36446027ae85e3ec0771606813a2c421157b7",
+    "work_name": "Гэр заалны интерьер, гэрэлтүүлгийн зураг төсөл, зохиогчийн хяналт",
+    "contract_mnt": 7700000,
+    "progress_pct": 100
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Кино урлагийн зөвлөлийн ажлын алба",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=5df6e73b-a4d4-4bc0-9358-6495a8f8ea7d#page=8",
+    "published": "2024-06-21",
+    "section": "8-р хуудас",
+    "status": "review",
+    "statement": "Актын 7-р мөрөнд хүлээн авсан огноог 2023-06-21 гэж бичсэн. Энэ нь ажил эхэлсэн 2024-06-19-өөс өмнө тул нягтлах шаардлагатай.",
+    "identifiers": [],
+    "activity": [
+      "Тушаал А/32-Каннын кино наадам-Сэтгүүлийн хэвлэлийн төлбөр"
+    ],
+    "start": "2024-06-21",
+    "end": "2024-06-21",
+    "payment_key": "4bfb3fd4eae87d5667cd081713c43b65b06567c7fe497a05f982d9e997c61955",
+    "data_id": 3647646,
+    "sha256": "337e353c0883c5b250b63897b089dab2ea646f2194cfa5e8d2be18177288c079",
+    "work_name": "Монгол орны байршлын зураг бүхий 200 сэтгүүл хэвлэх",
+    "contract_mnt": 14000000
+  },
+  {
+    "title": "Ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=47f175d0-f3bd-49ca-b8dc-48ee40c98ceb#page=1",
+    "published": "2025-01-24",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний 2-р хуудсанд ажлын хөлсийг заасан. 3-р хуудсан дахь 60 хувь нь төлбөрийн нөхцөл.",
+    "identifiers": [
+      "ЧХҮМ/20"
+    ],
+    "activity": [
+      "Гэрээт ажлын урьдчилгаа 70%"
+    ],
+    "start": "2025-02-19",
+    "end": "2025-02-19",
+    "payment_key": "7a317d473fc38d83941560cbe0d217f7780ce34dc15ec1fcb8760c6608c35f3c",
+    "data_id": 5201501,
+    "sha256": "28438681d4a629e5c41a5a048e9ba3cd0e098eeb65829db00aa588707a9bf0f4",
+    "work_name": "Цагаан сүлд бүтээх, төмөр ба модон хийц, цутгуур, өнгө будаг, хээ загвар",
+    "contract_mnt": 19500000
+  },
+  {
+    "title": "Ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=48b6ba17-b603-4111-8535-8782051ebebc#page=1",
+    "published": "2025-01-24",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний 2-р хуудсанд ажлын хөлсийг заасан. 3-р хуудсан дахь 60 хувь нь төлбөрийн нөхцөл.",
+    "identifiers": [
+      "ЧХҮМ/20"
+    ],
+    "activity": [
+      "Гэрээт ажлын төлбөр"
+    ],
+    "start": "2025-02-01",
+    "end": "2025-02-01",
+    "payment_key": "e9d036ce7363818d3dfa521177771c3516f2928cd0297d5370ed37cb9b94a688",
+    "data_id": 5201501,
+    "sha256": "8f492903c4d4aaf0e98d38d460c97446b4d23de50f1e8eca24b226d564a6f816",
+    "work_name": "Цагаан сүлд бүтээх, төмөр ба модон хийц, цутгуур, өнгө будаг, хээ загвар",
+    "contract_mnt": 19500000
+  },
+  {
+    "title": "Ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингэлтэй дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=62579090-37c6-413e-bb93-a60cd9b295ae#page=1",
+    "published": "2025-06-30",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [],
+    "activity": [
+      "Өсвөрийн шигшээ баг Холимог тулааны заалны урсгал засварын урьдчилгаа"
+    ],
+    "start": "2025-07-02",
+    "end": "2025-07-02",
+    "payment_key": "d379f6510d0602dc3d67e7b3f9d51c3cb2a8b82a382bef02a751917bd771cf18",
+    "data_id": 6263115,
+    "sha256": "7129d693abc28f814a95919d8353fb973300ee14ef7617025676ed35ef342df5",
+    "work_name": "Холимог тулааны заалны тусгаарлалт, засвар тохижилт",
+    "contract_mnt": 19460000
+  },
+  {
+    "title": "Ажил гүйцэтгэх гэрээ",
+    "issuer": "Чингэлтэй дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=775edb4c-34d0-4948-ace4-f5164c612a51#page=1",
+    "published": "2025-08-06",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [],
+    "activity": [
+      "Холимог тулааны заалны дотор хаалт хийх, цахилгаан татах засвар урьд"
+    ],
+    "start": "2025-08-07",
+    "end": "2025-08-07",
+    "payment_key": "54ff9ce42403bad318ca8756bd777ee16e3a43f976a1cc372e5e04cd3a46aaf8",
+    "data_id": 6928889,
+    "sha256": "7d0f3c22c611da5ff492ddad7d250db271c04c7eefff184a23cc3c87721ebeab",
+    "work_name": "Холимог тулааны заалны цахилгааны монтаж, таазны шугам тусгаарлалт, хаалт шилжүүлэх",
+    "contract_mnt": 8440000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=2a081c71-1236-4027-be9e-1090a83d395d#page=13",
+    "published": "2023-12-20",
+    "section": "13-р хуудас",
+    "status": "acceptance",
+    "statement": "Актын 7-р мөрөнд хүлээн авсан огноо, 9-р мөрөнд гэрээний дүнг бичсэн.",
+    "identifiers": [],
+    "activity": [
+      "Тушаал А/58\"-Улаанбаатар ОУ 15- дах кино наадам зохион байгуулах үлдэг"
+    ],
+    "start": "2023-12-22",
+    "end": "2023-12-22",
+    "payment_key": "7845eb98328ee0124274d8466aedddedd78a76ca19d1be2e9c5974bfaec172a4",
+    "data_id": 2394501,
+    "sha256": "1f0ba997ffb7c9087698cbcad645a99bec268902ed48c25253130a6b4a98def6",
+    "work_name": "«Улаанбаатар» кино наадам зохион байгуулах",
+    "contract_mnt": 120000000,
+    "accepted_on": "2023-11-30"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=20497b23-33b8-4311-b3e3-fd927659b20e#page=14",
+    "published": "2023-12-20",
+    "section": "14-р хуудас",
+    "status": "acceptance",
+    "statement": "Актын 7-р мөрөнд хүлээн авсан огноо, 9-р мөрөнд гэрээний дүнг бичсэн.",
+    "identifiers": [],
+    "activity": [
+      "Тушаал А/58\"-Хүний Эрхийн ОУ Кино наадам\" зохион байгуулах үлдэгдэл"
+    ],
+    "start": "2023-12-22",
+    "end": "2023-12-22",
+    "payment_key": "45f7aa569e0ce823364243eb8add283bdb08845859baa48a00443ae5441ab0e6",
+    "data_id": 2394501,
+    "sha256": "ab9a4578057245457b0b63afc3c1968c16e46eac289394e8ded66199efedae02",
+    "work_name": "«Хархорум» олон улсын кино наадам зохион байгуулах",
+    "contract_mnt": 445648000,
+    "accepted_on": "2023-12-18"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=783fce88-5223-45fb-84d0-5a095b831f9c#page=4",
+    "published": "2024-08-15",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "9087028 -цэвэрлэгээний иж бүрэн автомат төхөөрөмж"
+    ],
+    "start": "2024-08-15",
+    "end": "2024-08-15",
+    "payment_key": "4a837d2dd9f729204ec8c07dcabf4577340b145cf3c9ce9955741ccfcc61a9b7",
+    "data_id": 4023453,
+    "sha256": "1eaf4aeb33d8a39c1b86d9da5dcb1addb870d3727d951e440993917809319a4e",
+    "work_name": "Оффисын иж бүрэн цэвэрлэгээний төхөөрөмж нийлүүлэх",
+    "contract_mnt": 10240000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=35082d57-44d3-4043-9aa2-05e534dcc1d9#page=4",
+    "published": "2024-08-15",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "9087028 - ҮТХ шаардлагатай тоног төхөөрөмж"
+    ],
+    "start": "2024-08-16",
+    "end": "2024-08-16",
+    "payment_key": "c9b58c3c23e5fc462e5dfb5d06c192522cbdfa56fb1e3decf167d6db8b15534f",
+    "data_id": 4023453,
+    "sha256": "9147c875fd068f56f1838b5ece1680f18bf5c05f05916171537feb11cad1e73b",
+    "work_name": "ҮТХ хэлтэст шаардлагатай тоног төхөөрөмж нийлүүлэх",
+    "contract_mnt": 14965000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Үндэсний урлагийн их театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=9de72d65-91ab-420c-9911-5d86191de791#page=5",
+    "published": "2024-12-10",
+    "section": "5-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "бүжигчидийн нүүр будгын хэрэгс эл"
+    ],
+    "start": "2025-01-31",
+    "end": "2025-01-31",
+    "payment_key": "5b7ad72fbf5ffdeb12cb204a00084b5286676c1440d358a8098562b9ebd54c64",
+    "data_id": 4797218,
+    "sha256": "62f3c91282a4625bf13a50fb865d1d1070a1a4ee238d1d1caccf209c1496b1bc",
+    "work_name": "Бүжигчдийн тоглолтын зориулалттай нүүрний будаг нийлүүлэх",
+    "contract_mnt": 6700000,
+    "handed_over_on": "2024-12-10",
+    "progress_pct": 100
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Монголын Үндэсний музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=07e1dd84-7e46-4f30-b8d6-5a88fb9850eb#page=5",
+    "published": "2024-06-24",
+    "section": "5-р хуудас",
+    "status": "review",
+    "statement": "Актын 10-р мөрөнд хүлээлгэж өгсөн өдрийг 2023-06-25 гэж бичсэн нь ажил эхэлсэн 2024-06-20-оос өмнө тул нягтлах шаардлагатай.",
+    "identifiers": [],
+    "activity": [
+      "Гүйцэтгэлд суурилсан санхүүжилтээс байгууллагад тоног төхөөрөмж авав"
+    ],
+    "start": "2024-07-08",
+    "end": "2024-07-08",
+    "payment_key": "29026d9362dca5679207e13a0cde9107128b02f260ccf5241fc8b6043877e7b5",
+    "data_id": 3949558,
+    "sha256": "6aeb1ab92b574afce02c6bbbe5fdccc1d63b13f4240f283d3d08023ba3ecd5c7",
+    "work_name": "Компьютер, принтер, техник хэрэгсэл нийлүүлэх",
+    "contract_mnt": 16665000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=ab473ba0-2284-40f7-aabb-355028ef5c76#page=5",
+    "published": "2024-12-12",
+    "section": "5-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "Орчин цагийн найрал хөгжим 100 жилийн эрдэм шинжилгээний хурлын зардал"
+    ],
+    "start": "2024-12-13",
+    "end": "2024-12-13",
+    "payment_key": "7dbd1373eb413e4dbd2c5202e070efbb17b4346d3787c4a79286352c88e45419",
+    "data_id": 4775859,
+    "sha256": "feef61bef2cf9448effde4efddb2a51992808275ad1461d7af68223f7d3aa513",
+    "work_name": "Орчин цагийн найрал хөгжим үүсэж хөгжсөний 100 жилийн ойн эрдэм шинжилгээний хурал зохион байгуулах",
+    "contract_mnt": 5000000,
+    "handed_over_on": "2024-12-12"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Улсын филармони",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=ab0f37ff-d819-41c4-baab-a0e3223a67f9#page=3",
+    "published": "2023-05-04",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг актаар дүгнэсэн.",
+    "identifiers": [],
+    "activity": [
+      "9112359 - маркетингийн зардал"
+    ],
+    "start": "2023-05-08",
+    "end": "2023-05-08",
+    "payment_key": "83c388e38aa93fe9bd8e9f5cd83ce6c0a0d5164460afa71064dc2617b9b5bc4f",
+    "data_id": 2815308,
+    "sha256": "6e1eb99d1550302f5413ecb0048f5994269d2ecf8d5142532b359b27ae8a99bf",
+    "work_name": "«Соёлын сэргэлт 2023» аяны маркетингийн эх бэлтгэл, дизайн, хэвлэл",
+    "contract_mnt": 15000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Хөшөөцайдам музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cfc781bf-445f-4714-a129-2be6d7cf9ccb#page=1",
+    "published": "2023-11-06",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [],
+    "activity": [
+      "Кофе машин"
+    ],
+    "start": "2023-11-09",
+    "end": "2023-11-09",
+    "payment_key": "6b214b66a62a532728f0ffcf7add9063f2046c3c331cec5fd4fedbb438b75875",
+    "data_id": 2214219,
+    "sha256": "8e6c43a187cbcf8b4dbfd7da483415405d1f8f9fff5559540bb9030a6227997e",
+    "work_name": "Хөшөө цайдам музейд бүрэн автомат кофе машин нийлүүлэх",
+    "contract_mnt": 6500000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Хөшөөцайдам музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6db6cacc-7286-4294-b1f4-c722155aaf9c#page=1",
+    "published": "2023-11-08",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [],
+    "activity": [
+      "компьютер тоног төхөөрөмж"
+    ],
+    "start": "2023-11-09",
+    "end": "2023-11-09",
+    "payment_key": "5f689e56ded8c74d58cd1b52288c188ce85d71821a4bc85556163f797a41f6a3",
+    "data_id": 2214219,
+    "sha256": "7980d4e75bad87a4dbd318ec41b47553d0919ba1e66f7be8d2be844d6a815168",
+    "work_name": "Хөшөө цайдам музейд зөөврийн болон суурин компьютер, принтер нийлүүлэх",
+    "contract_mnt": 11988900
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Хөшөөцайдам музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=ec44ea0b-a667-45a0-a7b8-13f521fcd2b3#page=1",
+    "published": "2023-11-07",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [],
+    "activity": [
+      "гэрээт ажлын хөлс"
+    ],
+    "start": "2023-11-13",
+    "end": "2023-11-13",
+    "payment_key": "f95733c0f67a618db33120405c8744889a5c2223c2a190f90c7a6ff40ac8c1ed",
+    "data_id": 2214219,
+    "sha256": "c8ec27cc280640be0188728360b810f75bc8581bacd46b0fbe57ad259c023936",
+    "work_name": "Хөшөө цайдам музейн гэрэлтүүлгийг сольж, түр үзэсгэлэнгийн танхимд гэрэл угсрах",
+    "contract_mnt": 8000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чойжин ламын сүм музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=63fcfe0e-bd40-4ab8-a3a8-c05d6fa7b1db#page=1",
+    "published": "2026-06-12",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [],
+    "activity": [
+      "Ажил гүйцэтгэх гэрээ"
+    ],
+    "start": "2026-07-30",
+    "end": "2026-07-30",
+    "payment_key": "6ca9f3de052d734ac9ea0b67d640221d3dbcb5b7307f02e758eb1ab9844cf01a",
+    "data_id": 8513208,
+    "sha256": "a2f5ae57b6ca176ca274a9bb87065bbb53c46dc6d012befc67479f3ad64f4156",
+    "work_name": "ЕвроАзийн музейн удирдлагуудын форумын хүндэт зочдод хоол, ундаагаар үйлчлэх",
+    "contract_mnt": 5000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Үндэсний урлагийн их театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0d2e1574-ac26-4edf-94a6-0ffeb883a964#page=1",
+    "published": "2024-12-05",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [],
+    "activity": [
+      "бүжигчидийн нүүр будгын ширээ"
+    ],
+    "start": "2024-12-23",
+    "end": "2024-12-23",
+    "payment_key": "88044ed5be1fa40fbdfbe54a714f1bbc0b6d4df0c7bcb3be81e66efa93ec0e0c",
+    "data_id": 4797218,
+    "sha256": "21fede8128b7c243d5acdcd6237b4ac1283f5d14822c5ec08632de879a20b7ac",
+    "work_name": "Үндэсний урлагийн их театрын эмэгтэй бүжигчдийн өрөөний тавилга хийх",
+    "contract_mnt": 19850000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Баянзүрх дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b18c3264-47f0-4d96-936f-de242af22f5a#page=1",
+    "published": "2025-09-05",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээнд заасан ажлын хүрээ.",
+    "identifiers": [],
+    "activity": [
+      "9095713 - МБАТ зуны XVI наадмын зорчигч тээврийн үйлчилгээнд"
+    ],
+    "start": "2025-09-11",
+    "end": "2025-09-11",
+    "payment_key": "64b13b37376f71a7e1f1c95fbfa30fdd6838d4f85f02d205bb17b9e25746a458",
+    "data_id": 6599572,
+    "sha256": "be7a2f2e0f6a9dc4de774f539a13bde70d417be6eae302abcd57923000c30c6b",
+    "work_name": "Улаанбаатар–Баянхонгор чиглэлд хоёр талын зорчигч тээврийн үйлчилгээ үзүүлэх",
+    "contract_mnt": 19443200
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Баянгол дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=a4be6942-e289-4200-a58e-faa00d5a4053#page=5",
+    "published": "2023-12 сарын тайлан",
+    "section": "5-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Усан бассейны засвар"
+    ],
+    "start": "2023-12-15",
+    "end": "2023-12-15",
+    "payment_key": "47a9cb711e01d9aaa43a7f604061fa687c783e2761e2fd1cdc772675f8fcfe90",
+    "data_id": 2396074,
+    "sha256": "c56673c09551be647bfa165f790f64370ccca61ac254285252150ffaa394f9d3",
+    "work_name": "Усан бассейны засвар",
+    "contract_mnt": 18360000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Баянгол дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d6f68159-cf52-493a-8beb-948d7f7bfe08#page=5",
+    "published": "2023-12 сарын тайлан",
+    "section": "5-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний дүн, шилжүүлсэн дүн зөрж байна.",
+    "activity": [
+      "Усан бассейны үсрэлтийн тавцан солих"
+    ],
+    "start": "2023-12-15",
+    "end": "2023-12-15",
+    "payment_key": "a8f96143863611ac2d9068b2ee4a61827849385278e6051c9a637b18ac1f99ee",
+    "data_id": 2396074,
+    "sha256": "9dbbc10c748b645e9848995e67a48a0a286a643f4e8d7cbd00d64c520ad5b51d",
+    "work_name": "Усан бассейны үсрэлтийн тавцан солих",
+    "contract_mnt": 13510100,
+    "needs_review": true
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт ба засварын зургийн тайлан",
+    "issuer": "Баянгол дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=917f2f35-9edf-44e5-9b04-787fb9c0d3ec#page=5",
+    "published": "2023-12 сарын тайлан",
+    "section": "1, 5, 8–9-р хуудас",
+    "status": "completion",
+    "statement": "Гараашийн хаалгыг хугацаанд нь чанартай зассан гэж талууд дүгнэсэн. Хавсралтад засварын зургийн тайлан бий.",
+    "activity": [
+      "Гараашийн хаалганы засвар"
+    ],
+    "start": "2023-12-18",
+    "end": "2023-12-18",
+    "payment_key": "0ef7d06ea48fb1bb6f4500cfaf0f07299bb46af7625c20e944553aaad7dd94c6",
+    "data_id": 2396074,
+    "sha256": "54b666122bbe24d2f58d8bad8d5f38bf3b06d1655d8962d1ae5c79ec7e4ed16b",
+    "work_name": "Гараашийн хаалганы засвар",
+    "contract_mnt": 5200000,
+    "extra_title": "Гараашийн хаалганы засварын зардлын тушаал, х. 1 · 2023-12 · маягт 1835, мөр 17",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=baae22f5-5fef-4fbf-b8f4-5c8d1e0366ec#page=1",
+    "extra_sha256": "dc3f1dcd81c1710a2f72f8e0c785fa631f36351d19cb18f44e121ee00a2c134b",
+    "extra_report": "https://shilendans.gov.mn/organization/18727?ry=2023&group=117&rfor=63468&rf=1835&rm=12"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Баянгол дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=4c90284a-92ff-4fc6-ad49-76d98c05e68c#page=6",
+    "published": "2024-09 сарын тайлан",
+    "section": "1, 5–6-р хуудас",
+    "status": "contract",
+    "statement": "Засварын гэрээнд акт үйлдэх нөхцөл, татварын хувь байна. Ажлын гүйцэтгэлийг хувиар баталсан акт хавсаргаагүй.",
+    "activity": [
+      "Сорилын төвийн засвар"
+    ],
+    "start": "2024-09-17",
+    "end": "2024-09-17",
+    "payment_key": "e2c225dde04ad91d92d1f6b2c1d543e816f5f1ac1a38c396c84f8646b8ffea32",
+    "data_id": 4217466,
+    "sha256": "49f74ac8310b3af065706efb22c5544d086ef8c183f4ac141470ed6dc1480658",
+    "work_name": "Сорилын төвийн засвар",
+    "contract_mnt": 24998600,
+    "extra_title": "Сорилын төвийн засварын №2024/01 гэрээ, х. 1–2 · 2024-09 · маягт 552, мөр 4",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=8819587e-b61f-4e54-8930-609b02c39825#page=1",
+    "extra_sha256": "0e93aaf3eb730cba6e81afbaa974cd6689ed81536d8c4969ed4b9e5aeaa56361",
+    "extra_report": "https://shilendans.gov.mn/organization/18727?ry=2024&group=117&rfor=63490&rf=552&rm=9"
+  },
+  {
+    "title": "Зургийн тайлан, гэрээ дүгнэсэн акт",
+    "issuer": "Баянгол дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cb1a4635-09d9-434f-b228-5e5a2c6dd385#page=12",
+    "published": "2025-06 сарын тайлан",
+    "section": "9–12-р хуудас",
+    "status": "record",
+    "statement": "Заалны гэрлийг засаж сольсон тухай зураг, гэрээний дүгнэлт байна. Тавдугаар сарын 26 нь гэрээ дүгнэсэн өдөр. Хүлээн авсан огноо тусдаа байхгүй.",
+    "activity": [
+      "Спорт заалны урсгал засвар, таазны гэрлийн ажил"
+    ],
+    "start": "2025-06-18",
+    "end": "2025-06-18",
+    "payment_key": "b66962ab4eb1bc275674633a00a6736c50fcbbfb06c4968bc98059a85b2b6654",
+    "data_id": 5941818,
+    "sha256": "e8de695745328fafa2bd7a748d49d96303ca594cbe89e8d1355a4903e99a064b",
+    "work_name": "Спорт заалны урсгал засвар, таазны гэрлийн ажил",
+    "contract_mnt": 5000000,
+    "extra_title": "Таазны гэрэл засах №2025-05/16 гэрээ, х. 1 · 2025-06 · маягт 552, мөр 3",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d35c1d66-1387-4304-aa60-678c50b800b0#page=1",
+    "extra_sha256": "ae590a485dd3edb5812862c6d04c9218e69e9cf3a32960d811c12bfcd6c3ca28",
+    "extra_report": "https://shilendans.gov.mn/organization/18727?ry=2025&group=117&rfor=63490&rf=552&rm=6"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=500e7f85-c048-4816-9242-76b7971eb8aa#page=13",
+    "published": "2024-05 сарын тайлан",
+    "section": "1, 2, 13-р хуудас",
+    "status": "contract",
+    "statement": "БТСУХ/2024/14 гэрээний 2-р хавсралтад 4,000 ойн тэмдэг, хайрцаг, үнэмлэх нийлүүлэхээр заасан. Гэрээний 12-р хуудсанд үлдэгдэл төлбөрт акт шаардахаар заасан ч акт өөрөө олдоогүй.",
+    "activity": [
+      "«Биеийн тамир, спорт-100» ойн тэмдэг нийлүүлэх"
+    ],
+    "start": "2024-05-29",
+    "end": "2024-05-29",
+    "payment_key": "41490c0339bea583fce71d3a91648b32873e47d6f5b7a18ebf6b6454d1196f57",
+    "data_id": 3541169,
+    "sha256": "addf1c1beaa6c42b37012cad7c8cede4a1f62b53ae27341b6ccf1ce4fb823992",
+    "work_name": "«Биеийн тамир, спорт-100» ойн тэмдэг нийлүүлэх",
+    "contract_mnt": 38000000,
+    "extra_title": "БТСУХ/2024/14 гэрээ, хавсралт 2, х. 1, 12, 14 · 2024-05 · маягт 1835, мөр 67",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d0a81161-8d0f-4af7-b061-2f9cca4b9250#page=14",
+    "extra_sha256": "5e637e1bc172a2f53f6907e8849851aaac3fa3fc9f5086bfc0b1ac3c577e77be",
+    "extra_report": "https://shilendans.gov.mn/organization/33429?ry=2024&group=117&rfor=20286&rf=1835&rm=5"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=2643ffc9-8b59-4de2-869e-c5fd1a4f1acc#page=13",
+    "published": "2024-05 сарын тайлан",
+    "section": "1, 2, 13-р хуудас",
+    "status": "contract",
+    "statement": "БТСУХ/2024/14 гэрээний 2-р хавсралтад 4,000 ойн тэмдэг, хайрцаг, үнэмлэх нийлүүлэхээр заасан. Гэрээний 12-р хуудсанд үлдэгдэл төлбөрт акт шаардахаар заасан ч акт өөрөө олдоогүй.",
+    "activity": [
+      "«Биеийн тамир, спорт-100» ойн тэмдэг нийлүүлэх"
+    ],
+    "start": "2024-05-22",
+    "end": "2024-05-22",
+    "payment_key": "5e5f387d5b654de262c4b8eff9623cd525a9dedbe4a5dfef4a5bca7dd842415d",
+    "data_id": 3541169,
+    "sha256": "addf1c1beaa6c42b37012cad7c8cede4a1f62b53ae27341b6ccf1ce4fb823992",
+    "work_name": "«Биеийн тамир, спорт-100» ойн тэмдэг нийлүүлэх",
+    "contract_mnt": 38000000,
+    "extra_title": "БТСУХ/2024/14 гэрээ, хавсралт 2, х. 1, 12, 14 · 2024-05 · маягт 1835, мөр 67",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d0a81161-8d0f-4af7-b061-2f9cca4b9250#page=14",
+    "extra_sha256": "5e637e1bc172a2f53f6907e8849851aaac3fa3fc9f5086bfc0b1ac3c577e77be",
+    "extra_report": "https://shilendans.gov.mn/organization/33429?ry=2024&group=117&rfor=20286&rf=1835&rm=5"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cc5f4f39-b72b-463f-9ae1-3d8c0113ae78#page=2",
+    "published": "2025-02 сарын тайлан",
+    "section": "1, 2-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний нийт үнэ хэд хэдэн төлбөрт давтагдаж болно.",
+    "activity": [
+      "Цэвэрлэгээний үйлчилгээ"
+    ],
+    "start": "2025-02-07",
+    "end": "2025-02-07",
+    "payment_key": "04e21d86c09eefba703bb12ac4ebdb7782ca6d21368c25cbd53931ee9e11e028",
+    "data_id": 5215517,
+    "sha256": "33078b982065eadb03e446c3e4243a87166d1cf79f2bf66c8ae2e36a67542a97",
+    "work_name": "Цэвэрлэгээний үйлчилгээ",
+    "contract_mnt": 129419428
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=702dadd8-24bf-4f7f-b6c0-c8d2a85a25a1#page=2",
+    "published": "2025-02 сарын тайлан",
+    "section": "1, 2-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний нийт үнэ хэд хэдэн төлбөрт давтагдаж болно.",
+    "activity": [
+      "Цэвэрлэгээний үйлчилгээ"
+    ],
+    "start": "2025-02-17",
+    "end": "2025-02-17",
+    "payment_key": "b9758c76a1463f9ce2f4c33af8bce134c0a5bb6dc4321b7d2304f2539a50f988",
+    "data_id": 5215517,
+    "sha256": "33078b982065eadb03e446c3e4243a87166d1cf79f2bf66c8ae2e36a67542a97",
+    "work_name": "Цэвэрлэгээний үйлчилгээ",
+    "contract_mnt": 129419428
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=40965418-7370-4100-9807-4288b47c4633#page=3",
+    "published": "2025-05 сарын тайлан",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Эхний хуудасны 100% нь 2024 оны №163 гэрээнийх. 2–3-р хуудсанд 2025 оны өөр гэрээ байна. Өмнөх хувийг энэ төлбөрт тооцоогүй.",
+    "activity": [
+      "Цэвэрлэгээний үйлчилгээ"
+    ],
+    "start": "2025-05-21",
+    "end": "2025-05-21",
+    "payment_key": "c3ea406df10fdb8eacb83fb2b1e4786b1a24ac25cba7d1ca5071ed42a64b0643",
+    "data_id": 5756973,
+    "sha256": "f31a7b3cc72aec229f3332b61a8601b908bd0b126a5b502ebaa7cc70f724f1ee",
+    "work_name": "Цэвэрлэгээний үйлчилгээ",
+    "contract_mnt": 129419428,
+    "extra_title": "Цэвэрлэгээний №05 гэрээ, х. 1–2 · 2025-01 · маягт 1835, мөр 16",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0a3d4aba-9e27-4baa-b887-27ce6448d58b#page=1",
+    "extra_sha256": "33078b982065eadb03e446c3e4243a87166d1cf79f2bf66c8ae2e36a67542a97",
+    "extra_report": "https://shilendans.gov.mn/organization/33429?ry=2025&group=117&rfor=20286&rf=1835&rm=1"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b8efa07f-9ee6-4b92-b996-80c3bcf073a5#page=3",
+    "published": "2025-05 сарын тайлан",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Эхний хуудасны 100% нь 2024 оны №163 гэрээнийх. 2–3-р хуудсанд 2025 оны өөр гэрээ байна. Өмнөх хувийг энэ төлбөрт тооцоогүй.",
+    "activity": [
+      "Цэвэрлэгээний үйлчилгээ"
+    ],
+    "start": "2025-05-21",
+    "end": "2025-05-21",
+    "payment_key": "d704bc3818d6fe21bd308af14a474b08ad378a7685c19df0fba2cc75b26f17bb",
+    "data_id": 5756973,
+    "sha256": "42dbf8be1f8c600ee7f5d9c54c8d9a4f320c47244140ec77597ce5f89bcbae04",
+    "work_name": "Цэвэрлэгээний үйлчилгээ",
+    "contract_mnt": 129419428,
+    "extra_title": "Цэвэрлэгээний №05 гэрээ, х. 1–2 · 2025-01 · маягт 1835, мөр 16",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0a3d4aba-9e27-4baa-b887-27ce6448d58b#page=1",
+    "extra_sha256": "33078b982065eadb03e446c3e4243a87166d1cf79f2bf66c8ae2e36a67542a97",
+    "extra_report": "https://shilendans.gov.mn/organization/33429?ry=2025&group=117&rfor=20286&rf=1835&rm=1"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=7c182f1f-9019-4567-9fb2-2d2bd9463502#page=3",
+    "published": "2025-05 сарын тайлан",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Эхний хуудасны 100% нь 2024 оны №163 гэрээнийх. 2–3-р хуудсанд 2025 оны өөр гэрээ байна. Өмнөх хувийг энэ төлбөрт тооцоогүй.",
+    "activity": [
+      "Цэвэрлэгээний үйлчилгээ"
+    ],
+    "start": "2025-05-21",
+    "end": "2025-05-21",
+    "payment_key": "0435f327db152a76a10e63fd754abee000e3b99463fc1d70a9b3a7524958db29",
+    "data_id": 5756973,
+    "sha256": "301684c3ef71b9bd0aceb7895d42051074143ff1d38ccf1429361aa8e7a2b919",
+    "work_name": "Цэвэрлэгээний үйлчилгээ",
+    "contract_mnt": 129419428,
+    "extra_title": "Цэвэрлэгээний №05 гэрээ, х. 1–2 · 2025-01 · маягт 1835, мөр 16",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0a3d4aba-9e27-4baa-b887-27ce6448d58b#page=1",
+    "extra_sha256": "33078b982065eadb03e446c3e4243a87166d1cf79f2bf66c8ae2e36a67542a97",
+    "extra_report": "https://shilendans.gov.mn/organization/33429?ry=2025&group=117&rfor=20286&rf=1835&rm=1"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d630e51e-6247-4a13-bc67-8694d27101d6#page=7",
+    "published": "2025-05 сарын тайлан",
+    "section": "7-р хуудас",
+    "status": "acceptance",
+    "statement": "Суулгацыг бүрэн хүлээлгэн өгсөн. Тавдугаар сарын 10 нь ажил дууссан тухай мэдэгдлийн өдөр. Хүлээн авах шийдвэрт өдрийг тусад нь заагаагүй.",
+    "activity": [
+      "Модны суулгац нийлүүлэх"
+    ],
+    "start": "2025-05-21",
+    "end": "2025-05-21",
+    "payment_key": "5c02e904d136be942c2818bc15b0f2d2defd2add991fc519c0f4f5fe996fc33c",
+    "data_id": 5756973,
+    "sha256": "4018b5ce9e01629e8521948d469f38a9333987ccf236f9d2f1f57d9d307edae9",
+    "work_name": "Модны суулгац нийлүүлэх",
+    "contract_mnt": 5600000
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=21becec4-c32f-4edd-af84-273da665be11#page=1",
+    "published": "2025-06 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "«Монгол» нүүдэлчин өвлийн наадмын үндэсний спортын дөрвөн төрлийн тэмцээнд дэмжлэг үзүүлэх"
+    ],
+    "start": "2025-06-06",
+    "end": "2025-06-06",
+    "payment_key": "83a1ca0467648e07f21ae2e57e7fd9494251154fb91c188b86d699e7d7b3b755",
+    "data_id": 5944469,
+    "sha256": "d6056cc638df88e9fe0efb261fa520b761d49d8a4fa156b96b0f0f2f20d3d759",
+    "work_name": "«Монгол» нүүдэлчин өвлийн наадмын үндэсний спортын дөрвөн төрлийн тэмцээнд дэмжлэг үзүүлэх",
+    "contract_mnt": 60000000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=f5c973a1-4a56-4b59-b179-899fa37037c8#page=6",
+    "published": "2025-06 сарын тайлан",
+    "section": "6-р хуудас",
+    "status": "completion",
+    "statement": "№128 гэрээгээр хойд бүсийн сагсан бөмбөгийн тэмцээнийг шүүсэн. Тайлан, гэрэл зургаар баталгаажуулж үүргээ биелүүлсэн гэж дүгнэсэн. Актын хувь нь санхүүжилтийг илэрхийлнэ.",
+    "activity": [
+      "Иргэдийн спортын их наадмын хойд бүсийн тэмцээний шүүлт"
+    ],
+    "start": "2025-06-11",
+    "end": "2025-06-11",
+    "payment_key": "e025ad0ebcb0224ab5f290dd15fda082c7329fdd877477440e18137e6a222673",
+    "data_id": 5944469,
+    "sha256": "5d90a345fe5d1719f1fb589d544f77c1527ba1a123b301449f111e9e474423b4",
+    "work_name": "Иргэдийн спортын их наадмын хойд бүсийн тэмцээний шүүлт",
+    "contract_mnt": 9600000,
+    "handed_over_on": "2025-06-02"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6f6b9b2e-d8c8-4485-a731-88ac6a0ec4c7#page=8",
+    "published": "2025-06 сарын тайлан",
+    "section": "8-р хуудас",
+    "status": "completion",
+    "statement": "№127 гэрээгээр говийн бүсийн сагсан бөмбөгийн тэмцээнийг шүүсэн. Тайлан, гэрэл зургаар баталгаажуулж үүргээ биелүүлсэн гэж дүгнэсэн. Актын хувь нь санхүүжилтийг илэрхийлнэ.",
+    "activity": [
+      "Иргэдийн спортын их наадмын говийн бүсийн тэмцээний шүүлт"
+    ],
+    "start": "2025-06-11",
+    "end": "2025-06-11",
+    "payment_key": "9b5c05f9d1fdf14c9f4f9bfa072d39ac6f400bdd5323494efee720e996a9db77",
+    "data_id": 5944469,
+    "sha256": "5ac95d98804239b0d2bf6ff6ea921324c616b5518665db23ec6f918e40cbaf82",
+    "work_name": "Иргэдийн спортын их наадмын говийн бүсийн тэмцээний шүүлт",
+    "contract_mnt": 9600000,
+    "handed_over_on": "2025-06-02"
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=4a3af3a7-d071-4d8b-a5bb-d0588b4fe971#page=11",
+    "published": "2025-06 сарын тайлан",
+    "section": "11-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "Иргэдийн спортын их наадмын хангайн бүсийн арга хэмжээг хамтран зохион байгуулах"
+    ],
+    "start": "2025-06-11",
+    "end": "2025-06-11",
+    "payment_key": "2e330a625dae0649b65f21868503c5986097096720312e62874750efcdf4dcdf",
+    "data_id": 5944469,
+    "sha256": "f54e6061e3b8b9df89bf6ea13ab71a8bcc6d317d4da22f355df520e3c1642c86",
+    "work_name": "Иргэдийн спортын их наадмын хангайн бүсийн арга хэмжээг хамтран зохион байгуулах",
+    "contract_mnt": 162298000
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=2ff07adb-d1e9-4ff5-833d-577fa7c0a57b#page=4",
+    "published": "2025-06 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "record",
+    "statement": "Төлбөрийн тайлбарт хангайн бүс, актад хойд бүс гэж бичсэн тул нягтална.",
+    "activity": [
+      "Иргэдийн спортын их наадмын хойд бүсийн арга хэмжээ"
+    ],
+    "start": "2025-06-13",
+    "end": "2025-06-13",
+    "payment_key": "a87bc733460990f829accd13cce72d4df974ed8a18fb4f182923f88a591c0ff3",
+    "data_id": 5944469,
+    "sha256": "d0d491c7148be50bcd447767ccf1c016a55151ef802702534b9df44f946b1f14",
+    "work_name": "Иргэдийн спортын их наадмын хойд бүсийн арга хэмжээ",
+    "contract_mnt": 162298000,
+    "handed_over_on": "2025-06-02"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0b285a21-cf64-43d8-afb5-0f2b2bf12e29#page=1",
+    "published": "2025-06 сарын тайлан",
+    "section": "1–2-р хуудас",
+    "status": "completion",
+    "statement": "БТСУХ/20250202020 гэрээний дагуу хүүхдийн спортын VIII наадмын медалийг нийлүүлснийг актын 7-р мөрд баталсан. Актад бичсэн төлбөрийн хувиуд мөнгөн дүнтэйгээ зөрсөн тул нягтална.",
+    "activity": [
+      "Монголын хүүхдийн спортын зуны VIII наадмын медаль захиалах"
+    ],
+    "start": "2025-06-16",
+    "end": "2025-06-16",
+    "payment_key": "de7db6f97dcf30ddb05585fed80d9557a850ed8b495b5b46806e1fd1a022aef4",
+    "data_id": 5944469,
+    "sha256": "6cdc2469c643b32256283b7ffe74e0a300d6500c001bcd0ac8378cad79471ed3",
+    "work_name": "Монголын хүүхдийн спортын зуны VIII наадмын медаль захиалах",
+    "contract_mnt": 39301100
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=4c28ef39-1dea-4057-96d8-46ea6f835154#page=1",
+    "published": "2025-08 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Хөрөнгийн үнэлгээ хийх"
+    ],
+    "start": "2025-08-27",
+    "end": "2025-08-27",
+    "payment_key": "0841ea2bce4ba837d6a4e93e1a70640b65b4bedb72cbaaba6fbcdff49f198077",
+    "data_id": 6332965,
+    "sha256": "1c9656452681e433a3c3ebd43eebff2862d5df5f3e34b906bae77406683428b3",
+    "work_name": "Хөрөнгийн үнэлгээ хийх",
+    "contract_mnt": 18500000
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=e8fce391-882a-4f24-85fc-903be1df3939#page=7",
+    "published": "2025-09 сарын тайлан",
+    "section": "7-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "Тэмцээнд Монгол Улсаа төлөөлөн оролцох тамирчдын нислэг"
+    ],
+    "start": "2025-09-04",
+    "end": "2025-09-04",
+    "payment_key": "13e048e7abd4e2b17eb68512477db164b04abd08e80a0f0dbbb576eb348fe10b",
+    "data_id": 6527487,
+    "sha256": "c799a6b3d631f057e4e4ee09f21518af2b7b761ee1de70a877ed08d4bf073bb9",
+    "work_name": "Тэмцээнд Монгол Улсаа төлөөлөн оролцох тамирчдын нислэг",
+    "contract_mnt": 66920000
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=e7563ae2-3a4a-4a86-a054-ac25c47c1772#page=4",
+    "published": "2025-09 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "Иргэдийн спортын их наадмын хойд бүсийн арга хэмжээ"
+    ],
+    "start": "2025-09-11",
+    "end": "2025-09-11",
+    "payment_key": "e8d2ec4d3072ea362d4b61aa04829490be5b059f06aa68a170c7c15ca7db3349",
+    "data_id": 6527487,
+    "sha256": "649e878c278e3519a0ef5c9c1b1d6b7f647c582cd671ab811bf375b0c66d8134",
+    "work_name": "Иргэдийн спортын их наадмын хойд бүсийн арга хэмжээ",
+    "contract_mnt": 162298000,
+    "handed_over_on": "2025-06-02"
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=704318d9-b6de-462e-b0d3-e1b32da4275c#page=23",
+    "published": "2025-09 сарын тайлан",
+    "section": "23-р хуудас",
+    "status": "record",
+    "statement": "Актын бүсийн нэрийг нягтлах шаардлагатай.",
+    "activity": [
+      "Иргэдийн спортын их наадмын бүсийн арга хэмжээ"
+    ],
+    "start": "2025-09-17",
+    "end": "2025-09-17",
+    "payment_key": "9826f2766b072a7e9b43bc6909c82f0ebab5dada63ce1b0b1bfd7b89df55dc23",
+    "data_id": 6527487,
+    "sha256": "ab4ab31619da68281bdaec55c9c2f3c838b51e7db7a0198225983341931b3ffb",
+    "work_name": "Иргэдийн спортын их наадмын бүсийн арга хэмжээ",
+    "contract_mnt": 162298000,
+    "handed_over_on": "2025-06-02"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=052fcca5-a2ad-4a20-a044-685f73cb8bd7#page=3",
+    "published": "2025-10 сарын тайлан",
+    "section": "1, 3-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Шатрын сурагчдын Ази тивийн аварга шалгаруулах тэмцээний үйлчилгээ"
+    ],
+    "start": "2025-10-21",
+    "end": "2025-10-21",
+    "payment_key": "5f8c79a601a98e548a95c4da98867c02d6ad8a7a5e960dfbb2a526de99fd6c0a",
+    "data_id": 6709433,
+    "sha256": "277e490dffc4a20364cf936de6ce174ac54d866b17afa428fd54a23ee1de6eb8",
+    "work_name": "Шатрын сурагчдын Ази тивийн аварга шалгаруулах тэмцээний үйлчилгээ",
+    "contract_mnt": 100000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Богд хааны ордон музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=9e0869be-3664-46d9-a249-3feeef86dc74#page=1",
+    "published": "2023-10 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Суурин компьютер худалдан авах"
+    ],
+    "start": "2023-10-25",
+    "end": "2023-10-25",
+    "payment_key": "afcdacb3455fd2a43a7a1cdbd9956ace939d7712f642277025509963dbcba9e3",
+    "data_id": 2061657,
+    "sha256": "1de44d92dd95c5573bcc9d1b3d6d00955fa2babb2bd1d09c1cbda6d30dc4ccb8",
+    "work_name": "Суурин компьютер худалдан авах",
+    "contract_mnt": 7938000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Богд хааны ордон музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1d978afb-2e9e-431a-bca3-c6778e236aea#page=2",
+    "published": "2024-07 сарын тайлан",
+    "section": "1, 2-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Бурхан багшийн үзмэрийн гэрэлтүүлэг"
+    ],
+    "start": "2024-07-06",
+    "end": "2024-07-06",
+    "payment_key": "d1031c12c784132ccb92f55c6510cb0ab35c4f4c1d925df671a6042001c4b328",
+    "data_id": 3816956,
+    "sha256": "71825b6a1d4704f05195d2bf9e5690870be9b09943f68d207684cd974836852a",
+    "work_name": "Бурхан багшийн үзмэрийн гэрэлтүүлэг",
+    "contract_mnt": 8000000,
+    "extra_title": "2024-05-16-ны гэрээний захиалгын хуудас, х. 7 · 2024-05 · маягт 1835, мөр 9",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=ebbac07f-d078-40b3-b6d3-6ca11fede29e#page=7",
+    "extra_sha256": "71825b6a1d4704f05195d2bf9e5690870be9b09943f68d207684cd974836852a",
+    "extra_report": "https://shilendans.gov.mn/organization/32049?ry=2024&group=117&rfor=25786&rf=1835&rm=5"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=88ab7f90-cb74-48b3-881b-1b27dbad5baa#page=3",
+    "published": "2024-05 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Үзвэрийн нээлтийн фойены тохижилт"
+    ],
+    "start": "2024-05-30",
+    "end": "2024-05-30",
+    "payment_key": "dee770295c5fec2bf7fb55790f599bf0a90d4b016b38f3f56f305c9edf111465",
+    "data_id": 3509841,
+    "sha256": "cc11211ae91a4b532de14442cacb10546a86646f4066937deb6c3907708dc906",
+    "work_name": "Үзвэрийн нээлтийн фойены тохижилт",
+    "contract_mnt": 6553800
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d3c9b0e0-dac7-42e4-a8a9-a9b900f5ea4b#page=3",
+    "published": "2024-05 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Арын албаны ажилчдын хувцас нийлүүлэх"
+    ],
+    "start": "2024-05-30",
+    "end": "2024-05-30",
+    "payment_key": "1e1bf455dcd259474744b1e8cec6fc7552a85b2d6e7daa0b3afa056c8109ec1d",
+    "data_id": 3509841,
+    "sha256": "ea466ef8460dde8755b438de522a88b784d524a7e8957fed6643bcf96ebe2f32",
+    "work_name": "Арын албаны ажилчдын хувцас нийлүүлэх",
+    "contract_mnt": 6750000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=9d79b25c-4052-4182-999c-194f8cce2ccc#page=3",
+    "published": "2024-05 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Талууд үүргээ биелүүлсэн гэж актад дүгнэсэн. Гүйцэтгэлийг хувиар бичээгүй.",
+    "activity": [
+      "Хүндэтгэлийн өрөө тохижуулах"
+    ],
+    "start": "2024-05-29",
+    "end": "2024-05-29",
+    "payment_key": "07405bda578ec12ebc20f42525c4b97027c0d5c1e5f38d81023f8e06fab435fb",
+    "data_id": 3509841,
+    "sha256": "b6e5792111544eb032e720cf243e12503f25879356c37285fa7e56364234b708",
+    "work_name": "Хүндэтгэлийн өрөө тохижуулах",
+    "contract_mnt": 16978500
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=c8eed363-f1ce-4231-a85c-a8a4cf22efdd#page=3",
+    "published": "2024-05 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "record",
+    "statement": "Талууд гэрээг 2024 оны 5 сарын 17-нд дүгнэсэн. Материалыг хүлээн авсан өдрийг тусад нь заагаагүй.",
+    "activity": [
+      "Жүжгүүдийн засварт шаардлагатай материал нийлүүлэх"
+    ],
+    "start": "2024-05-22",
+    "end": "2024-05-22",
+    "payment_key": "a0808897e2c09174d5c9a22ce5f22c2dd22d5f285f566cffcd59a441dcc1d153",
+    "data_id": 3509841,
+    "sha256": "d97dad6f4112d3c94d5b2758dbf5c196470e14f54a169bd3defa70ec677eef7e",
+    "work_name": "Жүжгүүдийн засварт шаардлагатай материал нийлүүлэх",
+    "contract_mnt": 5649050
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=8465116e-dd4d-4468-a208-63a54f700ad6#page=3",
+    "published": "2024-05 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Фото зургийн үзэсгэлэн, фойе тохижуулах"
+    ],
+    "start": "2024-05-08",
+    "end": "2024-05-08",
+    "payment_key": "9387e5b1e96fba5fc687ac8c11b196af0507501b8d641aa818c80e7a09810833",
+    "data_id": 3509841,
+    "sha256": "804ba89b8220d5be5c6b3a37b3bbc8113dfd91650792d49234b6cd14baf2ca2a",
+    "work_name": "Фото зургийн үзэсгэлэн, фойе тохижуулах",
+    "contract_mnt": 7295000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=517ac4e9-6c26-438a-a2b5-dbb9bf9f75b9#page=3",
+    "published": "2024-06 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Сургалтын ширээ, сандал болон хүлээлгийн сандал нийлүүлэх"
+    ],
+    "start": "2024-06-18",
+    "end": "2024-06-18",
+    "payment_key": "27a6603abc40b8b1c28390061b2d5d1b10426492688037b8917f733dcbd7ac9a",
+    "data_id": 3659033,
+    "sha256": "41d17c045462b16d267d47bffb3138d3a7a32f1976e4bca938f3146eec930d40",
+    "work_name": "Сургалтын ширээ, сандал болон хүлээлгийн сандал нийлүүлэх",
+    "contract_mnt": 8314350
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=70b413bf-a175-4b60-8c6a-e6294fb96a57#page=3",
+    "published": "2024-06 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Багаж хэрэгсэл нийлүүлэх"
+    ],
+    "start": "2024-06-19",
+    "end": "2024-06-19",
+    "payment_key": "bf05a9bbea50659b2437066a5cec9f7b3b822875a3cc4d234d4b9db7d57d8685",
+    "data_id": 3659033,
+    "sha256": "8d174f6d04dc9fd15ebc3bb3db43725dc9cb2ae2e3ff1f79c8d7f126b94aa485",
+    "work_name": "Багаж хэрэгсэл нийлүүлэх",
+    "contract_mnt": 10250000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cb549871-0f32-4817-9f12-698524f4d7a5#page=3",
+    "published": "2024-06 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Зөөврийн болон суурин компьютер, принтер нийлүүлэх"
+    ],
+    "start": "2024-06-26",
+    "end": "2024-06-26",
+    "payment_key": "540c29d6eda3a05b1828cf24fd50939c3bad5cb1d2a6c9aef540baeaae2f3b44",
+    "data_id": 3659033,
+    "sha256": "41dbbbe16d4f10ba619a7c7c29e129165711ee01a4e506e813dcae1ad266a6c5",
+    "work_name": "Зөөврийн болон суурин компьютер, принтер нийлүүлэх",
+    "contract_mnt": 18356000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=c925d822-12cb-433a-ad53-fec3e8a0bfda#page=3",
+    "published": "2024-06 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Даацын буйдан нийлүүлэх"
+    ],
+    "start": "2024-06-26",
+    "end": "2024-06-26",
+    "payment_key": "86d32f5e37e63d1ca56fa594bbe62f98bf28e85fd1bbb5bb4a542718d1a50f2f",
+    "data_id": 3659033,
+    "sha256": "206302ecca553813e4df5da203fccee11d4083eed291288cd183b87be4426154",
+    "work_name": "Даацын буйдан нийлүүлэх",
+    "contract_mnt": 5000000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3bc37748-01a9-47a4-95b7-846b0e1ca44f#page=4",
+    "published": "2024-08 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Дасгал сургуулилалтын хувцас нийлүүлэх"
+    ],
+    "start": "2024-08-14",
+    "end": "2024-08-14",
+    "payment_key": "d6516278cef6abbad17cb27898d9059524967edf044b98d5dd17c352daabea31",
+    "data_id": 4023453,
+    "sha256": "4bcae13a883e65c5a836a4fa656ca71412273357107a8a374af097d27f0f927b",
+    "work_name": "Дасгал сургуулилалтын хувцас нийлүүлэх",
+    "contract_mnt": 9900000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=5a701ada-904a-439a-811f-a44b328b66a2#page=4",
+    "published": "2024-08 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Хөдөлмөр хамгааллын хувцас, хамгаалалтын малгай нийлүүлэх"
+    ],
+    "start": "2024-08-14",
+    "end": "2024-08-14",
+    "payment_key": "277d369ecb337004b20abdccdc342e58af490c8d10ec9a6515035abc533184cc",
+    "data_id": 4023453,
+    "sha256": "43df068915f363b96b1448cec8a0780e0f4d02e53a2337d777c1b2ca9d1e8409",
+    "work_name": "Хөдөлмөр хамгааллын хувцас, хамгаалалтын малгай нийлүүлэх",
+    "contract_mnt": 18575000
+  },
+  {
+    "title": "Гэрээ, хөрөнгө хүлээн авсан акт ба бүртгэл",
+    "issuer": "Дундговь аймгийн Соёл урлагийн газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b4138dd7-c924-4ce2-939d-b665369c1db9#page=4",
+    "published": "2024-05 сарын тайлан",
+    "section": "4, 10–11, 15–17-р хуудас",
+    "status": "acceptance",
+    "statement": "Найман ханатай гэрийг бүрэн нийлүүлснийг комисс баталсан. Гэрээний 60%, 40% нь төлбөрийн хуваарь. Ажлын гүйцэтгэлийг хувиар заагаагүй.",
+    "activity": [
+      "Найман ханатай гэр, гэрийн хэрэгсэл нийлүүлэх"
+    ],
+    "start": "2024-05-02",
+    "end": "2024-05-02",
+    "payment_key": "ce3b7fc081d7189a4c0cccdd70822fed3041be96eeddd791c2fa3811555732ec",
+    "data_id": 3477628,
+    "sha256": "af01557d81bb169e9558cd51a30bb2bc03bd96f06b3d93dbc534400af807e3d4",
+    "work_name": "Найман ханатай гэр, гэрийн хэрэгсэл нийлүүлэх",
+    "contract_mnt": 14970000,
+    "accepted_on": "2024-05-02",
+    "extra_title": "Гэрээний хугацаа, төлбөрийн нөхцөл, х. 2 · 2024-04 · маягт 1835, мөр 8",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=fcd990b8-c226-4901-b81b-2700b9acbfa4#page=2",
+    "extra_sha256": "b1fd04a006974ec3a883f077ed524eff8403626ce6587264fa6bb3920b3d20a8",
+    "extra_report": "https://shilendans.gov.mn/organization/16485?ry=2024&group=117&rfor=130172&rf=1835&rm=4"
+  },
+  {
+    "title": "Хөрөнгө хүлээн авсан комиссын акт, гэрээний дүгнэлт ба бүртгэл",
+    "issuer": "Дундговь аймгийн Соёл урлагийн газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=aaddab08-c293-44f3-a4e8-f0628ebdb2e6#page=10",
+    "published": "2024-12 сарын тайлан",
+    "section": "10, 15–16-р хуудас",
+    "status": "acceptance",
+    "statement": "№07 актын 2.2 болон үндсэн хөрөнгийн баримтаар 20 тоннын контейнерыг хүлээн авсан. Энэ нь урьдчилгаатай нэг гэрээний үлдэгдэл төлбөр.",
+    "activity": [
+      "20 тоннын контейнер худалдан авах"
+    ],
+    "start": "2024-12-27",
+    "end": "2024-12-27",
+    "payment_key": "b0053d1701939b3c3a64149e6ba17658ecc86fc9ed49f1908dcd6dcbcad08ec5",
+    "data_id": 4773144,
+    "sha256": "efbf99365746c78e7da433d434950b5abe83e0c1ee8766669071bf7271749962",
+    "work_name": "20 тоннын контейнер худалдан авах",
+    "contract_mnt": 13475000,
+    "accepted_on": "2024-12-20",
+    "identifiers": [
+      "СУАЖЗГ/ҮХ/24/02"
+    ]
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=66f36822-2a94-4f63-b8ac-42c43746192c#page=3",
+    "published": "2024-10 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Хоёр гүйлгээнд нэг акт хавсаргасан. Гэрээний нийт үнийг давхар нэмж болохгүй.",
+    "activity": [
+      "Балетын 25 ширхэг каск нийлүүлэх"
+    ],
+    "start": "2024-10-07",
+    "end": "2024-10-07",
+    "payment_key": "2a84ba3de39ce1952f0d2d4334dc873be2ef3acb6f1a074533c4b563b3fb167c",
+    "data_id": 4407734,
+    "sha256": "ba83a263338ba40da3bdfd0fb8497abd8f3dbfeab2517cd5a504830fe82b66ad",
+    "work_name": "Балетын 25 ширхэг каск нийлүүлэх",
+    "contract_mnt": 17500000,
+    "handed_over_on": "2024-10-07"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d1e7c8bb-000f-494a-b6a2-d100bc0aebd9#page=3",
+    "published": "2024-10 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Хоёр гүйлгээнд нэг акт хавсаргасан. Гэрээний нийт үнийг давхар нэмж болохгүй.",
+    "activity": [
+      "Балетын 25 ширхэг каск нийлүүлэх"
+    ],
+    "start": "2024-10-01",
+    "end": "2024-10-01",
+    "payment_key": "8634e80e20fefbe16d2b3c5bf9315fab1ac3a3a1f37f201aceca5c6b5eda196d",
+    "data_id": 4407734,
+    "sha256": "ba83a263338ba40da3bdfd0fb8497abd8f3dbfeab2517cd5a504830fe82b66ad",
+    "work_name": "Балетын 25 ширхэг каск нийлүүлэх",
+    "contract_mnt": 17500000,
+    "handed_over_on": "2024-10-07"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b0e569d4-f020-4c1f-8408-444754f0c015#page=1",
+    "published": "2024-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Дуурь бүжгийн эрдмийн театрын үзэгчдийн судалгаа, дүгнэлт гаргах"
+    ],
+    "start": "2024-12-26",
+    "end": "2024-12-26",
+    "payment_key": "d77764f474d9b89c024e6b4fda963ef6089b0049672b7441605317bda52bd216",
+    "data_id": 4775859,
+    "sha256": "ad795d8fcc67d80940ce5f6d513b08de3422b217244bf55a17d6cbf21ca6bd49",
+    "work_name": "Дуурь бүжгийн эрдмийн театрын үзэгчдийн судалгаа, дүгнэлт гаргах",
+    "contract_mnt": 6000000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=ca065f6c-cd44-4f2b-ae34-8637a37309b9#page=3",
+    "published": "2024-12 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Сандал нийлүүлэх"
+    ],
+    "start": "2024-12-27",
+    "end": "2024-12-27",
+    "payment_key": "9efa07e588f7ef8cb4feec15a69c3303953672266faa4ceac61fd34054a935fd",
+    "data_id": 4775859,
+    "sha256": "73eda23e56423a63ab301f4643f3270d772283edee88ba2a1db538d34b4bd3fb",
+    "work_name": "Сандал нийлүүлэх",
+    "contract_mnt": 9900000,
+    "handed_over_on": "2024-12-25"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Дуурь бүжгийн эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=ac01a35a-970b-4853-8e7c-f03c10ec424b#page=1",
+    "published": "2025-04 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Буриадын уран бүтээлчдэд зочид буудлын үйлчилгээ үзүүлэх"
+    ],
+    "start": "2025-04-28",
+    "end": "2025-04-28",
+    "payment_key": "9a01703f9bcb1f841266ffe9845d67e3c68826a9808a3158a08e48aa694090a9",
+    "data_id": 5585651,
+    "sha256": "0f612d443af5ae5f500734a61b65340e9b130bf62f11905d5a90238b5b4026d7",
+    "work_name": "Буриадын уран бүтээлчдэд зочид буудлын үйлчилгээ үзүүлэх",
+    "contract_mnt": 6000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Завхан аймгийн хөгжим жүжгийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=488977c7-dd85-4b90-920e-9836f5d4c1e5#page=1",
+    "published": "2025-02 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "№2025/06 гэрээнд хавсаргасан зарлагын падаанд гурван төрлийн төхөөрөмж тус бүр нэгийг бичсэн. Хүлээн авсан талын гарын үсэг харагдахгүй.",
+    "activity": [
+      "Зөөврийн компьютер, сканнер, өнгөт принтер худалдан авах"
+    ],
+    "start": "2025-02-20",
+    "end": "2025-02-20",
+    "payment_key": "6063a5e32164546b6907d472eff61f3daf10f1cea261f93468d7b9f901ffa3f9",
+    "data_id": 5216498,
+    "sha256": "a74d8ab3a8425ca3c1f66c948dc26d17d54472f547e6e05256c916bdf1de3476",
+    "work_name": "Зөөврийн компьютер, сканнер, өнгөт принтер худалдан авах",
+    "contract_mnt": 5240000,
+    "extra_title": "№2025/06 гэрээ ба 2025-02-28-ны зарлагын падаан, х. 1, 3 · 2025-03 · маягт 552, мөр 1",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=f8e82176-5a13-4f60-9b17-f734a10a85d4#page=3",
+    "extra_sha256": "4765a3353db131aca694ff3754ce099ccead9e0b4f7c6216b761788378326dac",
+    "extra_report": "https://shilendans.gov.mn/organization/48864?ry=2025&group=117&rfor=108263&rf=552&rm=3"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1d5e6b23-8105-4f1c-be2f-a504792993a4#page=15",
+    "published": "2023-11 сарын тайлан",
+    "section": "15-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "«Киноны нүүдэл» сургалтын төсөл"
+    ],
+    "start": "2023-11-27",
+    "end": "2023-11-27",
+    "payment_key": "56862f34d97e1666090b01ec40f3a09a1934beb9fecb11b24d37e0515c10f6f7",
+    "data_id": 2394528,
+    "sha256": "33a5f945770e3232a4a839c77de70a0892e53708e3f354b6bcd5317887d9ef83",
+    "work_name": "«Киноны нүүдэл» сургалтын төсөл",
+    "contract_mnt": 300000000,
+    "handed_over_on": "2023-10-16"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=892445a5-0b87-4530-b4e9-fe390a7572b8#page=13",
+    "published": "2023-12-20",
+    "section": "1, 3, 6, 13, 22-р хуудас",
+    "status": "completion",
+    "statement": "№11 гэрээний дагуу зураг авалтыг хийж, үүргээ биелүүлснийг №09 актаар дүгнэсэн. 22-р хуудасны 80,850,000 төгрөг нь тусдаа тоног төхөөрөмжийн түрээсийн гэрээний үнэ.",
+    "activity": [
+      "«Өмнөдийг зорих замд» киноны төсөл"
+    ],
+    "start": "2023-12-22",
+    "end": "2023-12-22",
+    "payment_key": "903adf0b9c7b870ee3e09a3ab003ff7fb3577a0cb285e6a6e412659d85152a87",
+    "data_id": 2394501,
+    "sha256": "97f87affa06898235b7285b07e4b9b6b53c5fcd569013fafef13e2335f905f50",
+    "work_name": "«Өмнөдийг зорих замд» киноны төсөл",
+    "contract_mnt": 100000000,
+    "progress_pct": 100,
+    "handed_over_on": "2023-11-20",
+    "extra_title": "Кино урлагийн зөвлөлийн 2023-12-20-ны №46 тогтоол, хавсралтын 5-р мөр, х. 4 · 2023-12 · маягт 1835, мөр 1",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=7803e111-fa21-4119-97f8-2f6827656ed8#page=4",
+    "extra_sha256": "f8624de719e73ac12dc7dc72c0f97f85890905056c243bd2594df6653790a013",
+    "extra_report": "https://shilendans.gov.mn/organization/81885?ry=2023&group=117&rfor=219071&rf=1835&rm=12"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=37b4bd55-07e8-4aa4-a869-bc3aea6fa728#page=13",
+    "published": "2023-12 сарын тайлан",
+    "section": "13-р хуудас",
+    "status": "acceptance",
+    "statement": "№09 гэрээний дуу, дүрсний найруулгыг дуусгасныг Кино урлагийн зөвлөл №46 тогтоолоор дүгнэсэн. Актын 10-р мөрөнд хүлээлгэж өгсөн өдөр бий. Хүлээн авсан өдрийг тусад нь заагаагүй.",
+    "activity": [
+      "«Цагаан хадны өнгө» баримтат киноны дуу, дүрсний ажил"
+    ],
+    "start": "2023-12-22",
+    "end": "2023-12-22",
+    "payment_key": "1446917804dd9656d4ece206f6fc969bfcfe6d3d5daca103f2b86482e9cc6fdd",
+    "data_id": 2394501,
+    "sha256": "0678823c9583ada3b1d8817066e979708cf293dfe6fe4cd7d8934317d128db63",
+    "work_name": "«Цагаан хадны өнгө» баримтат киноны дуу, дүрсний ажил",
+    "contract_mnt": 105000000,
+    "handed_over_on": "2023-12-15",
+    "extra_title": "Кино урлагийн зөвлөлийн 2023-12-20-ны №46 тогтоолын хавсралт, х. 3–4, мөр 4 · 2023-12 · маягт 1835, мөр 1",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=7803e111-fa21-4119-97f8-2f6827656ed8#page=3",
+    "extra_sha256": "f8624de719e73ac12dc7dc72c0f97f85890905056c243bd2594df6653790a013",
+    "extra_report": "https://shilendans.gov.mn/organization/81885?ry=2023&group=117&rfor=219071&rf=1835&rm=12",
+    "progress_pct": 100
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=37517945-4fb0-4293-84ad-570e1e97bc69#page=1",
+    "published": "2025-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "«Улаанбаатар» олон улсын кино наадам зохион байгуулах"
+    ],
+    "start": "2025-12-31",
+    "end": "2025-12-31",
+    "payment_key": "d2466547f6fdc645f2a467f2c652016ef84fb25a0453b99597cbd5446f5b594b",
+    "data_id": 7207318,
+    "sha256": "97c624798c70f62debdcdf4503da1470e0cb3bcb5da8f55ae6d4eff9d4cd4409",
+    "work_name": "«Улаанбаатар» олон улсын кино наадам зохион байгуулах",
+    "contract_mnt": 100000000,
+    "handed_over_on": "2025-11-15"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=70b57434-2277-4331-9343-cfb1f0e0d00d#page=1",
+    "published": "2025-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "completion",
+    "statement": "№123 гэрээгээр 120 минутын киноны дүрс, дуу, эвлүүлгийн найруулгыг хийсэн. Актын 12-р мөрд үлдэгдэл санхүүжилт олгохоор шийдвэрлэсэн.",
+    "activity": [
+      "«Сэтгэлийн зураг» киноны дүрс, дуу, эвлүүлгийн найруулга"
+    ],
+    "start": "2025-12-31",
+    "end": "2025-12-31",
+    "payment_key": "95735e84c105cfabfe3f30c9ef8bfc491afee8d9fc651ee2256949d63fe26122",
+    "data_id": 7207318,
+    "sha256": "d691d69ba60dc1eda4668b493eca5b6425fb38b28e1a02e030955e3ed7058650",
+    "work_name": "«Сэтгэлийн зураг» киноны дүрс, дуу, эвлүүлгийн найруулга",
+    "contract_mnt": 100000000,
+    "handed_over_on": "2025-12-01"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=a0a8624f-45e7-4fd1-8ed9-757472020e55#page=1",
+    "published": "2025-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "completion",
+    "statement": "№126 гэрээгээр 150 минутын киноны зураг авалт, дуу, дүрс, эвлүүлэг, өнгө, найруулгыг хийж тайлагнасан. 2026 оны өөр гүйлгээнд мөн энэ акт хавсарсан тул давхар тооцохоос өмнө нягтална.",
+    "activity": [
+      "«Механизм» уран сайхны киноны төсөл"
+    ],
+    "start": "2025-12-31",
+    "end": "2025-12-31",
+    "payment_key": "ea9c03cc911596f527e3828283fc2012db1a2e8d464a7ddfd27438f450f7c02d",
+    "data_id": 7207318,
+    "sha256": "1ccaffed259478d35b1c8eef8408cb8cced3b31a6a003c0fb687b4f2f1d0d9bc",
+    "work_name": "«Механизм» уран сайхны киноны төсөл",
+    "contract_mnt": 175730250,
+    "handed_over_on": "2025-11-30"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Кино урлагийн зөвлөлийн ажлын алба",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3c867d72-f2d9-4693-aa78-f235c33791f3#page=5",
+    "published": "2023-09-29",
+    "section": "1, 5–9-р хуудас",
+    "status": "completion",
+    "statement": "Төлбөрийн хүсэлтэд №2023/41 гэрээ, №2023/31 актыг заасан. Кино гудамжны гурван хэмжээст загвар зураг, нэг минут хүртэлх графикийн ажлыг гүйцэтгэж тайлагнасан.",
+    "activity": [
+      "«Соёлын сэргэлт» арга хэмжээний зураг төсөл, рендер бэлтгэх"
+    ],
+    "start": "2023-11-15",
+    "end": "2023-11-15",
+    "payment_key": "11ff75f3b604191fb01e18a90aec69f958b9cfa4c3f73ff9dbc8f553ac401efa",
+    "data_id": 2296507,
+    "sha256": "749d226c66e8e706406b413a42694b93c6a3e55d4c879c24e492d1819a9cf612",
+    "work_name": "«Соёлын сэргэлт» арга хэмжээний зураг төсөл, рендер бэлтгэх",
+    "contract_mnt": 5000000,
+    "handed_over_on": "2023-09-29"
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Кино урлагийн зөвлөлийн ажлын алба",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=244d032c-d3c4-43bf-ac51-d934273556f7#page=6",
+    "published": "2026-08 сарын тайлан",
+    "section": "6-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "Өсвөрийн кино бүтээгчдийн уралдааны багц материал хэвлэх"
+    ],
+    "start": "2026-08-10",
+    "end": "2026-08-10",
+    "payment_key": "613e746f038a5c6baef1eec945dfddca42fd1b17aad863e58866ff206823a22e",
+    "data_id": 8678400,
+    "sha256": "df8b742bb208e31cb590539afd212245ce0efd3905b6c9eed64706485a1bcacf",
+    "work_name": "Өсвөрийн кино бүтээгчдийн уралдааны багц материал хэвлэх",
+    "contract_mnt": 5507000,
+    "handed_over_on": "2026-05-26"
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Кино урлагийн зөвлөлийн ажлын алба",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=68b129cd-7b0d-40e7-8ba1-dd6a3f8b740f#page=4",
+    "published": "2026-08 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "Өсвөрийн кино бүтээгчдийн уралдааны оролцогчдыг байр, хоолоор хангах"
+    ],
+    "start": "2026-08-12",
+    "end": "2026-08-12",
+    "payment_key": "8f30e9f3b24dad4d3cd5e2414b1c0994f877dc595e599e6395cae471935a44b9",
+    "data_id": 8678400,
+    "sha256": "750ab1f93074a7cca03eeb51781e341f71af3227b5f08b7e2de30d2e25d9fdba",
+    "work_name": "Өсвөрийн кино бүтээгчдийн уралдааны оролцогчдыг байр, хоолоор хангах",
+    "contract_mnt": 9273000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Монгол кино нэгтгэл",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=fd778e5b-8b2e-4a8e-8079-e2e25f241b42#page=1",
+    "published": "2023-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Өндөр хүчин чадалтай суурин компьютер худалдан авах"
+    ],
+    "start": "2023-12-28",
+    "end": "2023-12-28",
+    "payment_key": "5d18e591df514aeaeabdd26b8cc1b426ce1e590f4574341640ae8816047d3174",
+    "data_id": 2568566,
+    "sha256": "a8217c89b1ad8565e05a7ddbe2d530c75cfb38b02204de98317303e5669ba6e7",
+    "work_name": "Өндөр хүчин чадалтай суурин компьютер худалдан авах",
+    "contract_mnt": 7977900
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Монгол кино нэгтгэл",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=dadc0c1f-4da0-4b99-97c0-693c69645e28#page=1",
+    "published": "2025-10 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "«Монгол кино 90 жил» арга хэмжээний кино постер, LED дэлгэцийн түрээс"
+    ],
+    "start": "2025-10-28",
+    "end": "2025-10-28",
+    "payment_key": "6cf187b72bd51b369b41782ce8e0af101e98e64213c773ace7f85cb5ce5bc518",
+    "data_id": 6839394,
+    "sha256": "de989500dc1d46e7d341958fb77d0f685716d1f2cc79788dcf6a9894476e3541",
+    "work_name": "«Монгол кино 90 жил» арга хэмжээний кино постер, LED дэлгэцийн түрээс",
+    "contract_mnt": 5000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Монголын театрын музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=de9c3de7-37a9-4240-ab8b-51dd31a55a28#page=1",
+    "published": "2024-08 сарын тайлан",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Хэвлэх ажлын гэрээ хавсаргасан. Бодит гүйцэтгэлийг хувиар баталсан акт хавсаргаагүй.",
+    "activity": [
+      "Тараах материал хэвлүүлэх"
+    ],
+    "start": "2024-08-28",
+    "end": "2024-08-28",
+    "payment_key": "1f6f59043ff1ab64d71e2b6c9695444b22295218ed5e3b77fa1862c156c1a6b9",
+    "data_id": 4190769,
+    "sha256": "d2828f8bcab68947c607577ba74999ef66dc85ebe6cb30617b8b66025404ae8a",
+    "work_name": "Тараах материал хэвлүүлэх",
+    "contract_mnt": 7000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Монголын театрын музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=e94c2152-5f48-404a-9306-1b7b5724334c#page=1",
+    "published": "2026-07 сарын тайлан",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Засварын гэрээнд төлбөрийн нөхцөл заасан. Ажлыг хүлээн авсан өдрийг батлах акт хавсаргаагүй.",
+    "activity": [
+      "Музейн агуйн өргөө болон албан тасалгааны цонх солих"
+    ],
+    "start": "2026-07-30",
+    "end": "2026-07-30",
+    "payment_key": "47ede515998cddf222c39c77ee0a5c385dc537dcf495833207320df7a76340d7",
+    "data_id": 8576945,
+    "sha256": "df0b72aba9591695582d9213db2cca5af3c4d85eeebaadc39448732990729b8d",
+    "work_name": "Музейн агуйн өргөө болон албан тасалгааны цонх солих",
+    "contract_mnt": 19686900,
+    "extra_title": "Цонх солих №07 гэрээ, х. 1 · 2026-07 · маягт 552, мөр 7",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=eb893738-1cc7-4665-81b5-cb344454698a#page=1",
+    "extra_sha256": "d54675ac7c0cdee87e640c09b25f02342985dc0623e263785f6cd540cc925704",
+    "extra_report": "https://shilendans.gov.mn/organization/43233?ry=2026&group=117&rfor=106306&rf=552&rm=7"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Монголын Үндэсний музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1f9975c5-6864-43aa-9601-231a6a13c1d9#page=1",
+    "published": "2023-12-15",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "АГ№44 актын 7–10-р мөрөөр «Нүүдэлчдийн аяга» каталогийг 300 хувь хэвлүүлж хүлээн авсан. Урьдчилгаа, үлдэгдлийг тус бүрээр заасан.",
+    "activity": [
+      "Аяганы каталог хэвлүүлэх"
+    ],
+    "start": "2023-12-19",
+    "end": "2023-12-19",
+    "payment_key": "012da5b33711735276aa4b4294959f5c72cda3a5e29d5a08c1b3214a46306f4d",
+    "data_id": 2516512,
+    "sha256": "a90b8090b690ce90f4354059aa36dfd969bac26713f5373b5af01b2e34e26201",
+    "work_name": "Аяганы каталог хэвлүүлэх",
+    "contract_mnt": 19800000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Нийслэлийн Соёл урлагийн газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=14931d1b-b1a5-4664-99c2-8dae8a8a0fcb#page=1",
+    "published": "2026-09 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Хүрээ цам даншиг наадмын нээлтийн тоглолтын циркийн үзүүлбэр"
+    ],
+    "start": "2025-07-03",
+    "end": "2025-07-03",
+    "payment_key": "d3f1f1e2f6f42e329163e06e6f25c83f910ff6fdbb31a341b2f12413a46d2be3",
+    "data_id": 9053913,
+    "sha256": "df2757e563569600dcf6bde83dd763250a988fcce9c3b21351f58dfeb1d600fa",
+    "work_name": "Хүрээ цам даншиг наадмын нээлтийн тоглолтын циркийн үзүүлбэр",
+    "contract_mnt": 15000000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Нийслэлийн Соёл урлагийн газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=fd25958a-18ee-4ceb-9918-56b89e7b2bed#page=1",
+    "published": "2026-09 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "«Соёл-Эрдэнэ 55» тоглолтын тайзны дэлгэц, гэрэл, хөгжмийн үйлчилгээ"
+    ],
+    "start": "2026-07-06",
+    "end": "2026-07-06",
+    "payment_key": "2a45ccab2c991b6e08de999c102901b25b4361b8fdd8051e633dbb4ee2cb226e",
+    "data_id": 9053913,
+    "sha256": "925602fc6806bc5439a50c44f7590f9e5c856185dc85ff0ded5f2e0ec63896e5",
+    "work_name": "«Соёл-Эрдэнэ 55» тоглолтын тайзны дэлгэц, гэрэл, хөгжмийн үйлчилгээ",
+    "contract_mnt": 15000000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Соёлын өвийн үндэсний төв",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=718412c2-503a-4a37-90bc-9bff831069ee#page=9",
+    "published": "2025-11 сарын тайлан",
+    "section": "4, 9-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Соёлын өвд нөлөөлөх гамшгийн тухай сургалтын материал хэвлэх"
+    ],
+    "start": "2025-11-03",
+    "end": "2025-11-03",
+    "payment_key": "5e963a4a0e331841304c49b765e367c186cdca17bb8bcadf0596ccf51dea3e60",
+    "data_id": 6930456,
+    "sha256": "994e938cc80ec016f2176dd63403904df034b873884936ec1ff4cc601c86d865",
+    "work_name": "Соёлын өвд нөлөөлөх гамшгийн тухай сургалтын материал хэвлэх",
+    "contract_mnt": 18800000,
+    "progress_pct": 100
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Соёлын өвийн үндэсний төв",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=e4434b97-1955-4eda-9662-46eed87d7005#page=9",
+    "published": "2025-12 сарын тайлан",
+    "section": "5, 9-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Сургалтын оролцогчдын хоол, хаалтын арга хэмжээний үйлчилгээ"
+    ],
+    "start": "2025-12-17",
+    "end": "2025-12-17",
+    "payment_key": "515d530b4c339549b77b53d4ac417756b3e62362e32a570b9bfb9436f8f2a1a3",
+    "data_id": 7237825,
+    "sha256": "a30a6eafa7aa919f0a0c144209e5a70c3e4d3c0e55a2bf873dbc14539a49511a",
+    "work_name": "Сургалтын оролцогчдын хоол, хаалтын арга хэмжээний үйлчилгээ",
+    "contract_mnt": 14250000,
+    "progress_pct": 100
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Соёлын өвийн үндэсний төв",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=db8264f1-1433-41a7-86d5-793aac37f153#page=7",
+    "published": "2026-05 сарын тайлан",
+    "section": "3, 7-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Соёлын өвийн хээрийн судалгаанд дүн шинжилгээ хийх"
+    ],
+    "start": "2026-05-06",
+    "end": "2026-05-06",
+    "payment_key": "0399dca4097f59341b7f6291d7d318c072bf2e4f1762b078b06f49f7acbc4dfc",
+    "data_id": 8104916,
+    "sha256": "0f16b2147cdfad1439be8c45356b89ea696354ac20380d971347384b6948a225",
+    "work_name": "Соёлын өвийн хээрийн судалгаанд дүн шинжилгээ хийх",
+    "contract_mnt": 5000000,
+    "progress_pct": 100
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Соёлын өвийн үндэсний төв",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=78fcdafb-fe95-4955-ada0-303779fb42d8#page=3",
+    "published": "2026-04 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Соёлын өвийг хамгаалах чиглэлийн сургалтын ажил"
+    ],
+    "start": "2026-04-21",
+    "end": "2026-04-21",
+    "payment_key": "2eef9b49fee3d1577f56b19fdc57715d6e614432fe707d357b6ce767cc8db9b5",
+    "data_id": 8027087,
+    "sha256": "332c97df4ccfb8213cfc4e6690f1971113df23ea00033dcf36ad06c0b560d741",
+    "work_name": "Соёлын өвийг хамгаалах чиглэлийн сургалтын ажил",
+    "contract_mnt": 16000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Сүхбаатар аймгийн Соёл, урлагийн газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1584bf05-c771-4094-a74d-16bfc167a293#page=1",
+    "published": "2025-01 сарын тайлан",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Компьютер худалдан авах гэрээний 2-р хуудсанд хүлээн авах үүргийг заасан. Хүлээн авсан өдрийг батлах баримт хавсаргаагүй.",
+    "activity": [
+      "Компьютер худалдан авах"
+    ],
+    "start": "2024-12-19",
+    "end": "2024-12-19",
+    "payment_key": "c8ae4aa979e68e03ab7e1d422b67b742d0966875f579c1420d26a61881802da5",
+    "data_id": 4858675,
+    "sha256": "a266b7728f0909d1a54f832b8dfb81378bc94928219bc5d87006a69ca76b6480",
+    "work_name": "Компьютер худалдан авах",
+    "contract_mnt": 5500000
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Улсын хүүхэлдэйн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=eeac5abc-70b4-4bb5-aa25-e483c857bd4a#page=12",
+    "published": "2026-06 сарын тайлан",
+    "section": "12-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "Уран сайхны гэрэлтүүлэг, дуу чимээний техник хэрэгсэл нийлүүлэх"
+    ],
+    "start": "2026-06-22",
+    "end": "2026-06-22",
+    "payment_key": "171c428268930d8b9b6af301659fbdf756dd8c91fb547e0c24c7a29f20bd0380",
+    "data_id": 8281458,
+    "sha256": "bd1b328a2f006b7f67cb40dbf09e280ae6fa5b41d3491c389a458d70a4f50974",
+    "work_name": "Уран сайхны гэрэлтүүлэг, дуу чимээний техник хэрэгсэл нийлүүлэх",
+    "contract_mnt": 79500000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Улсын хүүхэлдэйн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=4e747f0e-030c-42a8-ab9b-baead46d3a54#page=1",
+    "published": "2026-07 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "УХҮТ/20250202001 тендерийн дугаар хоёр баримтад таарсан. Дуу, гэрлийн тоног төхөөрөмжийг 2025/УХТ-01 актаар хүлээн авсныг 6-р мөрд тэмдэглэсэн. Төлбөрийг дараа онд шилжүүлжээ.",
+    "activity": [
+      "Гэрэлтүүлэг, дууны техник хэрэгсэл нийлүүлэх"
+    ],
+    "start": "2026-07-20",
+    "end": "2026-07-20",
+    "payment_key": "1c67cf8914060da255c1e43e51ec35a5357f9a39453f1a58367cf961d330978a",
+    "data_id": 8470319,
+    "sha256": "d114ce04b1f83517787da2465a594c4823a406e6a2e10be59457e29aab65c6ee",
+    "work_name": "Гэрэлтүүлэг, дууны техник хэрэгсэл нийлүүлэх",
+    "contract_mnt": 79500000,
+    "extra_title": "УХҮТ/20250202001 гэрээний акт, х. 12, мөр 6 · 2026-06 · маягт 1116, мөр 8",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=eeac5abc-70b4-4bb5-aa25-e483c857bd4a#page=12",
+    "extra_sha256": "bd1b328a2f006b7f67cb40dbf09e280ae6fa5b41d3491c389a458d70a4f50974",
+    "extra_report": "https://shilendans.gov.mn/organization/12877?ry=2026&group=117&rfor=9151&rf=1116&rm=6",
+    "accepted_on": "2025-12-05"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=8bf1e702-79b0-4b10-8d12-c2a9e6e8e7ac#page=1",
+    "published": "2024-03 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Мерчандайзын бүтээгдэхүүн үйлдвэрлэх"
+    ],
+    "start": "2024-03-25",
+    "end": "2024-03-25",
+    "payment_key": "e2986b9b757e9390941c9848f90d1e74c86fac5baeb368899919c6723e5ca76c",
+    "data_id": 3064148,
+    "sha256": "d73591a821b8de8941226cf6fd83c2dddc9fbde5bef9d845c894a4a233927476",
+    "work_name": "Мерчандайзын бүтээгдэхүүн үйлдвэрлэх",
+    "contract_mnt": 18000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=2f38e251-0eaa-482a-b8c6-6b60ce2f1e73#page=2",
+    "published": "2024-06 сарын тайлан",
+    "section": "1–3-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний 3-р хуудсанд акт үйлдэх нөхцөлийг заасан. Бодитоор хүлээн авсан өдрийг бичээгүй.",
+    "activity": [
+      "«Чингис хаан – Монголчууд дэлхийг өөрчилсөн нь» үзэсгэлэнгийн танилцуулга"
+    ],
+    "start": "2024-06-18",
+    "end": "2024-06-18",
+    "payment_key": "676344ec96a9117bedf26e0bd6402652d8d93a08f73ce57092af20e96c29af5c",
+    "data_id": 3640225,
+    "sha256": "65864418bfd9ef74c6057d26a39cded942b13a927420b871acae7d07baff4687",
+    "work_name": "«Чингис хаан – Монголчууд дэлхийг өөрчилсөн нь» үзэсгэлэнгийн танилцуулга",
+    "contract_mnt": 14000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=84e1f243-88bf-40b3-af68-26214b3276a0#page=2",
+    "published": "2024-07 сарын тайлан",
+    "section": "1, 2-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "«Чингис хаан – Монголчууд дэлхийг өөрчилсөн нь» үзэсгэлэнгийн танилцуулга"
+    ],
+    "start": "2024-07-08",
+    "end": "2024-07-08",
+    "payment_key": "bddb563dded7c9d5b5267808dac0141fc9d9a916787382a10be967df0988d985",
+    "data_id": 3846437,
+    "sha256": "a647100881bd300c97273e7c3f2178e78b980536bea91743edd7b07133f4d979",
+    "work_name": "«Чингис хаан – Монголчууд дэлхийг өөрчилсөн нь» үзэсгэлэнгийн танилцуулга",
+    "contract_mnt": 9090880
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1bf4d219-b9a8-4df4-9c27-8bdf2bea9bb1#page=1",
+    "published": "2024-07 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Үзэсгэлэнгийн мерчандайзын бүтээгдэхүүн үйлдвэрлэх"
+    ],
+    "start": "2024-07-17",
+    "end": "2024-07-17",
+    "payment_key": "2b21d40ef3a440ae326f31d0951b88a141210e587f33d292378faf61bb07f52a",
+    "data_id": 3846437,
+    "sha256": "99a1f53875205383b560dabbbcb501c98e9eccc413be60d2a11e8f30cee13cd8",
+    "work_name": "Үзэсгэлэнгийн мерчандайзын бүтээгдэхүүн үйлдвэрлэх",
+    "contract_mnt": 16900000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=8fb43f2d-6cba-4e8a-bae8-8f0cd2795c56#page=2",
+    "published": "2024-08 сарын тайлан",
+    "section": "1, 2-р хуудас",
+    "status": "contract",
+    "statement": "Гүйлгээний тайлбартай урьдчилгааны хувийг тулгаж нягтална.",
+    "activity": [
+      "«Монголын музей-100» чуулганы дэлгэц, хөгжим, тайз, гэрэл суурилуулах"
+    ],
+    "start": "2024-08-29",
+    "end": "2024-08-29",
+    "payment_key": "2089a9aacbb851c2f231444360ccdf811e9247ab5aa1bb2cf97833e4aedf6f6e",
+    "data_id": 4032892,
+    "sha256": "ef18065e3017c195f971c856896dac384b51e213781d34f1fe4af3f6178559a6",
+    "work_name": "«Монголын музей-100» чуулганы дэлгэц, хөгжим, тайз, гэрэл суурилуулах",
+    "contract_mnt": 18700000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=deede1a9-b6cb-4661-a6d4-437916292e88#page=2",
+    "published": "2024-08 сарын тайлан",
+    "section": "1, 2-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "«Монголын музей-100» чуулганы соёлын бүтээлч үйлдвэрлэлийн бүтээгдэхүүн"
+    ],
+    "start": "2024-08-29",
+    "end": "2024-08-29",
+    "payment_key": "f823c1964d4b1f0a2e02cfbfa60288a300af0de72e5dada7fdfe9bb6ed13dca4",
+    "data_id": 4032892,
+    "sha256": "82954c87b9e27205dd5455c7aba573d094d81b990a2e69f712646878e8092fff",
+    "work_name": "«Монголын музей-100» чуулганы соёлын бүтээлч үйлдвэрлэлийн бүтээгдэхүүн",
+    "contract_mnt": 9900000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=e680c301-9af3-4edc-9c7e-a3f16094b8be#page=2",
+    "published": "2024-09 сарын тайлан",
+    "section": "1, 2-р хуудас",
+    "status": "contract",
+    "statement": "Гүйлгээний тайлбартай төлбөрийн хувийг тулгаж нягтална.",
+    "activity": [
+      "Жагсаалтад бүртгүүлэх танилцуулга баримтат кино бүтээх"
+    ],
+    "start": "2024-09-16",
+    "end": "2024-09-16",
+    "payment_key": "f9bc97af71ca9fea2e1bf05b13e398daf2ef15ad95e4c7a47ee5519a07fa328a",
+    "data_id": 4214605,
+    "sha256": "cde7136c375fe743243db88ba9c1817b00e7d37a48191c297f861706a1f792df",
+    "work_name": "Жагсаалтад бүртгүүлэх танилцуулга баримтат кино бүтээх",
+    "contract_mnt": 19000000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=9e1186ea-27df-4bd9-82a5-b3a178a13849#page=5",
+    "published": "2024-12 сарын тайлан",
+    "section": "5-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Музейн 100 жилийн ойд зориулсан каталог бэлтгэх"
+    ],
+    "start": "2024-12-27",
+    "end": "2024-12-27",
+    "payment_key": "6b84c2688e7dda532bc9d5424020019fb8d8179c0b0185a121eb4abb8cac1ead",
+    "data_id": 4749156,
+    "sha256": "72eb8ce4ca930c82ddba96c1d5eaef3ab783297a59a2bbf6eeaa79c79a1a4b97",
+    "work_name": "Музейн 100 жилийн ойд зориулсан каталог бэлтгэх",
+    "contract_mnt": 12600000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b54f71a9-c83c-44ea-92af-bf6eba4cdeb3#page=5",
+    "published": "2025-02-20",
+    "section": "1–2, 5-р хуудас",
+    "status": "completion",
+    "statement": "ЧХҮМ/28 гэрээний 4.1 болон актын 9-р мөрд гэрээний үнэ ижил. «Хаан найрал» чуулгын хувцас, гутал, гоёлыг засаж цэвэрлэсэн. Шилжүүлсэн дүн гэрээний үнээс зөрсөн тул төлбөрийн зөрүүг нягтална.",
+    "activity": [
+      "«Хаан найрал» чуулгын ажил"
+    ],
+    "start": "2025-02-28",
+    "end": "2025-02-28",
+    "payment_key": "9863a903731180323d77f2a6d60be45293423350cf5e89b28041c58d0c74d72d",
+    "data_id": 5201501,
+    "sha256": "72b42d19fcb5b870c86644d1eda911610b61fc5f18b0865070938cffc75a50f7",
+    "work_name": "«Хаан найрал» чуулгын ажил",
+    "contract_mnt": 6476850,
+    "needs_review": true
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=00293e1a-5123-410e-a206-279dae0605a9#page=3",
+    "published": "2025-02 сарын тайлан",
+    "section": "3, 6-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "«Хаан найрал» чуулгын хөгжмийн зэмсэг засварлах"
+    ],
+    "start": "2025-02-28",
+    "end": "2025-02-28",
+    "payment_key": "1d208afbeedc76bcb82673b64750b662ffe4532572660ebc8e0c05287d2e8670",
+    "data_id": 5201501,
+    "sha256": "a13cad7aa337be2bd81c23797487cc5730d572fc144c2da8d0783b4ccb70b40f",
+    "work_name": "«Хаан найрал» чуулгын хөгжмийн зэмсэг засварлах",
+    "contract_mnt": 6156000
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=98a00beb-9a12-4ebc-a799-2962387ebe90#page=17",
+    "published": "2025-02 сарын тайлан",
+    "section": "17-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "«Ойрад судлал» багц ном худалдан авах"
+    ],
+    "start": "2025-02-28",
+    "end": "2025-02-28",
+    "payment_key": "9c0c8667a7944daa627caeddd37c755e540e97bd7cb260b06ff1c787513ab8a0",
+    "data_id": 5201501,
+    "sha256": "2c2f4308e2c4c777d7ddd1fbe5bc3236a65f730e22ee23753f19a2bb2daaba83",
+    "work_name": "«Ойрад судлал» багц ном худалдан авах",
+    "contract_mnt": 7250000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чингис хааны өв соёлын хүрээлэн",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d12759ff-a856-4d09-8a84-8a6f2662fb4c#page=4",
+    "published": "2023-03 сарын тайлан",
+    "section": "2–4-р хуудас",
+    "status": "contract",
+    "statement": "№230328001 нэхэмжлэхэд Dell OptiPlex компьютер, Dell E2220H дэлгэц бүхий хоёр иж бүрдэл дурдсан. Комисс байгуулсан тушаал байгаа ч хүлээн авсныг батлах акт олдоогүй.",
+    "activity": [
+      "Цахим дэлгүүрээс багаж, техник хэрэгсэл нийлүүлэх"
+    ],
+    "start": "2023-03-28",
+    "end": "2023-03-28",
+    "payment_key": "e476ec1c2c88683f2788fbaf4de2059b9edd1fd6cc6c518046c6106aeb2a5b82",
+    "data_id": 570333,
+    "sha256": "fd882cdd3520a920f9926a854532617e185120050fa8fd988d39f488a776fafe",
+    "work_name": "Цахим дэлгүүрээс багаж, техник хэрэгсэл нийлүүлэх",
+    "contract_mnt": 6425000,
+    "extra_title": "Багаж, техник хэрэгслийн зардал баталсан тушаал, х. 1 · 2023-03 · маягт 1835, мөр 2",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=bed216e1-4c17-4f47-a4ce-d9ff8e883f1a#page=1",
+    "extra_sha256": "94d4aad94af329a042e9635ef09d7f0963d553cb9f9d396eae924d730281d557",
+    "extra_report": "https://shilendans.gov.mn/organization/25045?ry=2023&group=117&rfor=109267&rf=1835&rm=3"
+  },
+  {
+    "title": "Бараа материал хүлээн авсан акт",
+    "issuer": "Чингэлтэй дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cb61cd02-db1f-46c8-8c9a-efb217e66a04#page=5",
+    "published": "2025-05-23",
+    "section": "4–5, 7-р хуудас",
+    "status": "acceptance",
+    "statement": "287 тамирчны поло цамц, малгай нийлүүлсэн. Хувь заагаагүй. 5-р хуудасны акт 5 сарын 23-ны өдөртэй боловч 4-р хуудсанд ажил 5 сарын 26-нд эхэлсэн гэжээ. Огноог нягтална.",
+    "activity": [
+      "Хүүхдийн спортын наадамд оролцох тамирчдын поло цамц, малгай нийлүүлэх"
+    ],
+    "start": "2025-05-29",
+    "end": "2025-05-29",
+    "payment_key": "5081737000c7fd3ad7b7bd7bdaedbd83f4b4a4446a9ff3b9a9082ada90c3e8d1",
+    "data_id": 5880020,
+    "sha256": "d0fb43cec8fa1b41389d44be960e6e5577ed49ac3000d86b659b5b938369a167",
+    "work_name": "Хүүхдийн спортын наадамд оролцох тамирчдын поло цамц, малгай нийлүүлэх",
+    "contract_mnt": 14350000,
+    "extra_title": "Давхар нийтэлсэн гэрээний дүгнэлт ба бараа хүлээн авсан акт, х. 4–5 · 2025-05 · маягт 552, мөр 23",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6f1059a1-21af-4e8a-9970-86c43553cef1#page=4",
+    "extra_sha256": "8ddc3e90baabf477f4ec3c9530c740f997ebd4c79fab3001ad1bcb1a5b52f5e0",
+    "extra_report": "https://shilendans.gov.mn/organization/30218?ry=2025&group=117&rfor=55658&rf=552&rm=5"
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Чингэлтэй дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=7f4a1442-a301-4c2f-9d91-723b85027384#page=5",
+    "published": "2025-06 сарын тайлан",
+    "section": "1, 5-р хуудас",
+    "status": "record",
+    "statement": "Төхөөрөмжийг ажилд оруулсан гэж актад бичсэн. Зургадугаар сарын 20 нь гэрээ дүгнэсэн өдөр. Хүлээн авсан өдөр тусдаа байхгүй.",
+    "activity": [
+      "Мөсөн талбайн төхөөрөмж, бороожуулагчийн засвар"
+    ],
+    "start": "2025-06-20",
+    "end": "2025-06-20",
+    "payment_key": "718a4e8f7fcf6b49d7939d35dd211cf34d6a5dff2a7bdb3d62fac095c190f1ad",
+    "data_id": 5946290,
+    "sha256": "a294405751ca81fc9326cb61d588c5b79d60926d7dbdca253f487d3f5b42c6bf",
+    "work_name": "Мөсөн талбайн төхөөрөмж, бороожуулагчийн засвар",
+    "contract_mnt": 14455800,
+    "extra_title": "А/65 тушаалын засварын төсөв, х. 2 · 2025-06 · маягт 1835, мөр 5",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=2e1f7f47-2df8-4649-b17b-e93b60a5eeaf#page=2",
+    "extra_sha256": "1279c7b1437e23ccc4407f71a35cb5b2f261dbe36641d2382c8d99416bc72831",
+    "extra_report": "https://shilendans.gov.mn/organization/30218?ry=2025&group=117&rfor=55669&rf=1835&rm=6"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингэлтэй дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b6db1e68-7d7f-4945-b5d4-c9bd739ec0eb#page=4",
+    "published": "2025-09 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Зуны их наадамд оролцох тамирчдын хоолны үйлчилгээ"
+    ],
+    "start": "2025-09-22",
+    "end": "2025-09-22",
+    "payment_key": "6094ec4ac329b644998c2410b99606af92a0270685997555cc215b34702ff79b",
+    "data_id": 6929084,
+    "sha256": "292c06a21a17d923d3effac7211af8cbce730b7c3981584004e7e0a1dd5541e9",
+    "work_name": "Зуны их наадамд оролцох тамирчдын хоолны үйлчилгээ",
+    "contract_mnt": 18270000,
+    "progress_pct": 100
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингэлтэй дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3eecfec5-ffd5-4159-bca7-031212201aad#page=4",
+    "published": "2025-10 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Зуны их наадамд оролцох тамирчдын хоолны үйлчилгээ"
+    ],
+    "start": "2025-10-15",
+    "end": "2025-10-15",
+    "payment_key": "85aa22bc54470483dac5ca11a95fb857140645debe682ca0e404511f927f89c7",
+    "data_id": 6866984,
+    "sha256": "c8c19f727ed045082bfd7d8c2f1c43d010a1036e7cd2cae7f11cf8ef21e0b981",
+    "work_name": "Зуны их наадамд оролцох тамирчдын хоолны үйлчилгээ",
+    "contract_mnt": 18270000,
+    "progress_pct": 100
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингэлтэй дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b8b9156c-36f0-4f3e-bb8a-581eade97e93#page=3",
+    "published": "2026-05 сарын тайлан",
+    "section": "3-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Уран хөдөлгөөнт гимнастикийн тэмцээний дурсгалын зураг"
+    ],
+    "start": "2026-05-06",
+    "end": "2026-05-06",
+    "payment_key": "9d2f4c9ca05a3e4a54167b1c4460b5b25d06bd270b421b7c19cd1dfb870a74f2",
+    "data_id": 8237578,
+    "sha256": "664dbc86f767c88c6c1daf976909fbe20e869caa9ddac4fdaf149ce94c0f2b97",
+    "work_name": "Уран хөдөлгөөнт гимнастикийн тэмцээний дурсгалын зураг",
+    "contract_mnt": 9000000,
+    "progress_pct": 100
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чингэлтэй дүүргийн биеийн тамир спортын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=262f9cad-15ae-4a7a-9da3-b2e25cd81d34#page=2",
+    "published": "2026-05 сарын тайлан",
+    "section": "1–2, 4-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний хавсралтад нэг бүр нь 18,600 төгрөгийн 1,050 медаль нийлүүлэхээр заасан. Хэдийг хүлээн авсан нь тодорхойгүй.",
+    "activity": [
+      "Тэмцээний медаль худалдан авах"
+    ],
+    "start": "2026-05-08",
+    "end": "2026-05-08",
+    "payment_key": "f28022c2844101c4f9e2f8b622d6acb91b6f1a1fc98f42cf2bdea7cd4c233bb2",
+    "data_id": 8237578,
+    "sha256": "3a7676bbe7885b7b1840103cebe18d95f80565cf0d6adcc391017bd7a83578fa",
+    "work_name": "Тэмцээний медаль худалдан авах",
+    "contract_mnt": 19530000,
+    "extra_title": "2026-04-02-ны гэрээний барааны задаргаа, х. 4 · 2026-05 · маягт 552, мөр 5",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cc01bc0a-5177-44a7-b0b5-70757463ef75#page=4",
+    "extra_sha256": "57e522efb512a64ae5820f43d810558a4f25c451d541b2ad36b1c62ea7cfba30",
+    "extra_report": "https://shilendans.gov.mn/organization/30218?ry=2026&group=117&rfor=55658&rf=552&rm=5"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чойжин ламын сүм музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=9230d5c7-cd62-4fef-8f2f-290d410e125b#page=1",
+    "published": "2026-09 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "№14 гэрээнд бэлэг дурсгалын бүтээгдэхүүн бөөнөөр нийлүүлэхээр заасан. Гүйлгээнд урьдчилгаа гэж тэмдэглэсэн. Хүлээлцсэн акт олдоогүй.",
+    "activity": [
+      "Чойжин ламын сүм музейн сэдэвтэй бэлэг дурсгалын бүтээгдэхүүн"
+    ],
+    "start": "2026-09-17",
+    "end": "2026-09-17",
+    "payment_key": "ebf60860b531f7694895ea84efe365a40beaea773f0d820a0a4ad1ec67e901e5",
+    "data_id": 8903962,
+    "sha256": "1615a88e651ffb04ad63864bafcb73ce1148374c7a0dbfc212bfe0cc67b256b2",
+    "work_name": "Чойжин ламын сүм музейн сэдэвтэй бэлэг дурсгалын бүтээгдэхүүн",
+    "contract_mnt": 15000000,
+    "extra_title": "№14 гэрээ, бэлэг дурсгалын бүтээгдэхүүн нийлүүлэх нөхцөл, х. 1 · 2026-09 · маягт 1835, мөр 4",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6a9fd5ed-0db0-4174-9814-4f91abec6e2a#page=1",
+    "extra_sha256": "ab9c0a29d58b510c82e6521cfe87cb7bb6197f427a349a5fe8e0b3bab048bb85",
+    "extra_report": "https://shilendans.gov.mn/organization/15105?ry=2026&group=117&rfor=112147&rf=1835&rm=9"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чойжин ламын сүм музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=388fa5b8-fdb6-48c4-b43f-f2bb649efa42#page=1",
+    "published": "2026-09 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Чойжин ламын сүм музейн түүх, соёлын өвтэй холбоотой хэвлэлийн ажил"
+    ],
+    "start": "2026-09-17",
+    "end": "2026-09-17",
+    "payment_key": "ccc7e6f6b82bb7dac6a107f4d6679f50057040b369d670fa657c38bc54d75b49",
+    "data_id": 8903962,
+    "sha256": "65e9b1e60b03b387b3d42922644360e370643d549aa3001231b4274391eac4f1",
+    "work_name": "Чойжин ламын сүм музейн түүх, соёлын өвтэй холбоотой хэвлэлийн ажил",
+    "contract_mnt": 15000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чойжин ламын сүм музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=2862abd2-e949-4ba2-8d33-7233a3da6afa#page=1",
+    "published": "2026-09 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "№26/6 гэрээний 2.1-д гурван иж бүрдэл захиалсан. 4.2-т урьдчилгаа 70%, акт үйлдсэний дараах төлбөр 30% гэж заасан. Эдгээр нь төлбөрийн нөхцөл. Хүлээлцсэн акт олдоогүй.",
+    "activity": [
+      "«Амар амгалангийн өргөө» төслийн цамын баг, хувцас, хэрэгслийн 3 иж бүрдэл хийх"
+    ],
+    "start": "2026-09-17",
+    "end": "2026-09-17",
+    "payment_key": "0d4bdf996dd05a7bfb0a915cf3f277806e2ed0364120ddf06f26130bbac0ce6d",
+    "data_id": 8903962,
+    "sha256": "ead8ef56297b16edb611ac9e33718522599e01b069746df25c24eb7451974156",
+    "work_name": "«Амар амгалангийн өргөө» төслийн цамын баг, хувцас, хэрэгслийн 3 иж бүрдэл хийх",
+    "contract_mnt": 18000000,
+    "extra_title": "№26/6 гэрээ, 2.1 ба 4.2 дахь заалт, х. 1 · 2026-09 · маягт 1835, мөр 6",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6e342b85-cf9e-4893-9c8d-1bf19a475084#page=1",
+    "extra_sha256": "ead8ef56297b16edb611ac9e33718522599e01b069746df25c24eb7451974156",
+    "extra_report": "https://shilendans.gov.mn/organization/15105?ry=2026&group=117&rfor=112147&rf=1835&rm=9"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Чойжин ламын сүм музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=664b003d-407a-4a47-b162-e2b266c2e60c#page=1",
+    "published": "2026-10 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "№26/6 гэрээний 2.1-д гурван иж бүрдэл захиалсан. 4.2-т урьдчилгаа 70%, акт үйлдсэний дараах төлбөр 30% гэж заасан. Эдгээр нь төлбөрийн нөхцөл. Хүлээлцсэн акт олдоогүй.",
+    "activity": [
+      "«Амар амгалангийн өргөө» төслийн цамын баг, хувцас, хэрэгслийн 3 иж бүрдэл хийх"
+    ],
+    "start": "2026-10-04",
+    "end": "2026-10-04",
+    "payment_key": "09efe7d9a587cdfc202aaaeb5433c8b6baecd681e6a10be3af176da39c3e0774",
+    "data_id": 9075422,
+    "sha256": "9c86c3ae4025490da55112889b88e10e76dcb1359a0dc53b136e0eee024c8492",
+    "work_name": "«Амар амгалангийн өргөө» төслийн цамын баг, хувцас, хэрэгслийн 3 иж бүрдэл хийх",
+    "contract_mnt": 18000000,
+    "extra_title": "№26/6 гэрээ, 2.1 ба 4.2 дахь заалт, х. 1 · 2026-09 · маягт 1835, мөр 6",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6e342b85-cf9e-4893-9c8d-1bf19a475084#page=1",
+    "extra_sha256": "ead8ef56297b16edb611ac9e33718522599e01b069746df25c24eb7451974156",
+    "extra_report": "https://shilendans.gov.mn/organization/15105?ry=2026&group=117&rfor=112147&rf=1835&rm=9"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Үндэсний урлагийн их театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0fb56752-814e-44f1-9099-11e36ddf0d46#page=1",
+    "published": "2023-12 сарын тайлан",
+    "section": "1–2-р хуудас",
+    "status": "contract",
+    "statement": "Засварын гэрээнд акт үйлдэх нөхцөл заасан. Бодит гүйцэтгэлийн хувь байхгүй. Нэг гэрээний үнийг давхар тооцохгүй.",
+    "activity": [
+      "Хөгжимчдийн өрөөний засвар"
+    ],
+    "start": "2023-12-11",
+    "end": "2023-12-11",
+    "payment_key": "2e93a384316407fd6cee7cdb2299c6f2d53a6fc98c3bcef4689cee829f2440d6",
+    "data_id": 5170610,
+    "sha256": "5d688b9082cdeefb1267f179a1baee099f19cf96709fc319294e5906eb479959",
+    "work_name": "Хөгжимчдийн өрөөний засвар",
+    "contract_mnt": 19955164
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Үндэсний урлагийн их театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=230ec345-fb86-48d9-8acb-ea4f91d02a13#page=1",
+    "published": "2023-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Нэг гэрээ хэд хэдэн төлбөрт хавсаргасан. Гэрээний үнийг гүйлгээ бүрд нэмж тооцохгүй.",
+    "activity": [
+      "Хөгжимчдийн өрөөний засвар"
+    ],
+    "start": "2023-12-14",
+    "end": "2023-12-14",
+    "payment_key": "3cd716c39dd412b1862de50ee5259d1483f2fbe5d7db1c5c3aa0df911d7aaf46",
+    "data_id": 5170610,
+    "sha256": "5d688b9082cdeefb1267f179a1baee099f19cf96709fc319294e5906eb479959",
+    "work_name": "Хөгжимчдийн өрөөний засвар",
+    "contract_mnt": 19955164
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Үндэсний урлагийн их театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=c21ca44c-72e9-41e3-bd40-8573025033aa#page=1",
+    "published": "2023-12 сарын тайлан",
+    "section": "1–6-р хуудас",
+    "status": "contract",
+    "statement": "Хувцас нийлүүлэх гэрээ, хавсралтад бодитоор хүлээн авсан огноо заагаагүй.",
+    "activity": [
+      "Шинэ уран бүтээлийн хувцас нийлүүлэх"
+    ],
+    "start": "2023-12-11",
+    "end": "2023-12-11",
+    "payment_key": "88b41600e609916b8eb0e516ac0b74a900e05f1ce0d0b31998490d52cfd3ec91",
+    "data_id": 5170610,
+    "sha256": "28d099020108573e5c11b9a5f675d3b214df445826c2e192862a0582a3acb536",
+    "work_name": "Шинэ уран бүтээлийн хувцас нийлүүлэх",
+    "contract_mnt": 96600000,
+    "extra_title": "Гэрээ байгуулах эрх олгосон 2023-12-08-ны А/66 тушаал, х. 1 · 2023-12 · маягт 1835, мөр 2",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3fc4720c-841e-4855-b8d9-a19f1ce984ad#page=1",
+    "extra_sha256": "9a8bf23f8d640f453fa91a9c0e5aa15334678d7b5846c258474141d420131c3a",
+    "extra_report": "https://shilendans.gov.mn/organization/15981?ry=2023&group=117&rfor=111957&rf=1835&rm=12"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Үндэсний урлагийн их театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=03527888-d75b-467d-8fd0-ba5b8216b04d#page=4",
+    "published": "2024-12 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Улс тунхагласны ойн арга хэмжээнд найрал хөгжим, дуучдыг оролцуулах"
+    ],
+    "start": "2024-12-23",
+    "end": "2024-12-23",
+    "payment_key": "0be2bcd4455eb116768682a485f54bcd1a7f19f25cda771f4663355de3712f87",
+    "data_id": 4797218,
+    "sha256": "4465301914af568edf8715647848c75bfe6159955256c735ff8b529ebc4dcb07",
+    "work_name": "Улс тунхагласны ойн арга хэмжээнд найрал хөгжим, дуучдыг оролцуулах",
+    "contract_mnt": 10000000,
+    "handed_over_on": "2024-11-25",
+    "progress_pct": 100
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Үндэсний урлагийн их театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=092065a6-5eea-4eec-aa70-0c6c4885ed2c#page=4",
+    "published": "2026-09 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "«Хүлэгтэн» бүжгийн эрэгтэй, эмэгтэй хувцас нийлүүлэх"
+    ],
+    "start": "2026-09-24",
+    "end": "2026-09-24",
+    "payment_key": "19427dcb52dc1cf4226c06d290325a2e5fa78f05f709e03b33b36d6e34bb8e0e",
+    "data_id": 8916270,
+    "sha256": "0a18dc8ddac762ea56facc7e6ec02c0c50d1161b1670dc8cbf81590059e40a7e",
+    "work_name": "«Хүлэгтэн» бүжгийн эрэгтэй, эмэгтэй хувцас нийлүүлэх",
+    "contract_mnt": 19764000,
+    "handed_over_on": "2026-09-10"
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Өмнөговь аймгийн музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=a7bffeea-f41a-43d2-8cdb-75599fe2a9ce#page=1",
+    "published": "2024-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Музейн гадна засвар"
+    ],
+    "start": "2024-12-23",
+    "end": "2024-12-23",
+    "payment_key": "ce3dae719a719b5a6b57dfa5a78268b4d905ecf2b41fb38d383f5b3af7dd2a1c",
+    "data_id": 4876102,
+    "sha256": "c2ed00d16fe44d7916f4338a49e76a3e79ad17bfcabda4c5b1d132d511087b25",
+    "work_name": "Музейн гадна засвар",
+    "contract_mnt": 19656160
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Өмнөговь аймгийн музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=730e1b05-3d38-4a19-819d-813232326b62#page=1",
+    "published": "2024-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Гадна гэрэлтүүлгийн ажил"
+    ],
+    "start": "2024-12-23",
+    "end": "2024-12-23",
+    "payment_key": "927772406cc10bf94c31173d9282bacd78180e028895f0fcc079aa91813f9b8b",
+    "data_id": 4876102,
+    "sha256": "60efc7deb828015d1ec08915915dac16c3b702cc177d60fdca102728436d747d",
+    "work_name": "Гадна гэрэлтүүлгийн ажил",
+    "contract_mnt": 13479602
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Өмнөговь аймгийн соёл, урлаг, аялал жуулчлал, залуучуудын газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=7ac3aa8e-5c0d-4bd5-9eef-c83d162f8cd8#page=1",
+    "published": "2024-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Архивын шүүгээ нийлүүлэх"
+    ],
+    "start": "2024-12-17",
+    "end": "2024-12-17",
+    "payment_key": "a7908a4a3e8edf5216bc15338432db56dc8a45151b93e457a1b704eadc416a76",
+    "data_id": 4800128,
+    "sha256": "501c4668541561f3d68c80fc04a4c5a13fde83e00ff9ff4bf3850f4950bdd637",
+    "work_name": "Архивын шүүгээ нийлүүлэх",
+    "contract_mnt": 10000000,
+    "extra_title": "ӨМСУАЖЗГШХАГ/202403 гэрээ байгуулах тушаал, х. 1 · 2024-12 · маягт 1835, мөр 1",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=f16cf804-411e-49c1-94f3-c10bc7e1d9f8#page=1",
+    "extra_sha256": "9ec386bc718f0ee24232b66dbe610d19ff5ed49ae65d756911d10cbd627214fb",
+    "extra_report": "https://shilendans.gov.mn/organization/16218?ry=2024&group=117&rfor=35623&rf=1835&rm=12"
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=c345f157-e55d-4a0f-a04f-4507e442008c#page=4",
+    "published": "2025-06 сарын тайлан",
+    "section": "4-р хуудас",
+    "status": "record",
+    "statement": "Хавсаргасан актын гүйцэтгэгч нь Дорноговь аймгийн БТСГ. Бүсийн нэрийг нягтална.",
+    "activity": [
+      "Иргэдийн спортын их наадмын бүсийн арга хэмжээ"
+    ],
+    "start": "2025-06-13",
+    "end": "2025-06-13",
+    "payment_key": "d03a969be664629f1e98977e4b5c553546d85590f7a0e9a560d458e774e85292",
+    "data_id": 5944469,
+    "sha256": "e98cea9d93501b1592cc53bfcb592b6f450bd5ae11bbafdafdf7b704460bf75d",
+    "work_name": "Иргэдийн спортын их наадмын бүсийн арга хэмжээ",
+    "contract_mnt": 162298000,
+    "handed_over_on": "2025-06-02"
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Биеийн тамир спортын улсын хороо",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=e2a84a93-bf5a-440d-8389-cdfc731dca7c#page=1",
+    "published": "2025-06 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "Иргэдийн спортын их наадмын хангайн бүсийн арга хэмжээ"
+    ],
+    "start": "2025-06-16",
+    "end": "2025-06-16",
+    "payment_key": "602234daa7cc7d0872f6afbff3def28419ec85988d02865434e6ec87f8b40545",
+    "data_id": 5944469,
+    "sha256": "96513d7987a3b8ba93f0155f75a83e0ce849a4015c8ff57194aa77b10a34481f",
+    "work_name": "Иргэдийн спортын их наадмын хангайн бүсийн арга хэмжээ",
+    "contract_mnt": 162298000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0224e156-fd8f-4d22-b90f-762617e123e7#page=9",
+    "published": "2025-03 сарын тайлан",
+    "section": "9-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Спортын тэмцээний алт, мөнгө, хүрэл медаль нийлүүлэх"
+    ],
+    "start": "2025-11-04",
+    "end": "2025-11-04",
+    "payment_key": "be34cc57659cc8af1a133412123147217bb851445f1c26a5bc596027674c3a08",
+    "data_id": 6839678,
+    "sha256": "94fef1a6896543ac038a9bc321662b7b5dc0846606ac039a9917c4c4021c6c7e",
+    "work_name": "Спортын тэмцээний алт, мөнгө, хүрэл медаль нийлүүлэх",
+    "contract_mnt": 10810800
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Драмын эрдмийн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b19b2e6d-949e-44c8-8896-b55e59d0c811#page=3",
+    "published": "2024-08-01",
+    "section": "3-р хуудас",
+    "status": "completion",
+    "statement": "«Тэнгэрийн хүү» жүжгийн зар сурталчилгааг хийж хүлээлгэн өгсөн, тайланг хүлээн авсан гэж дүгнэжээ.",
+    "activity": [
+      "«Тэнгэрийн хүү» жүжгийн зар сурталчилгаа"
+    ],
+    "start": "2024-08-16",
+    "end": "2024-08-16",
+    "payment_key": "1eab5fc8d49fa5ac0d1f029251e08834ec7034fcd5dd94067aa31feabeb9ae63",
+    "data_id": 4023453,
+    "sha256": "7e61683fe23b4546495b1ad9d14b8a1305d6a7df4cfa6b70485662b81c5a1c67",
+    "work_name": "«Тэнгэрийн хүү» жүжгийн зар сурталчилгаа",
+    "contract_mnt": 19500000
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6febe8b4-4a1e-476f-bb64-87bff8823332#page=13",
+    "published": "2023-11 сарын тайлан",
+    "section": "13-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "«Наруми» төслийн санхүүжилтийн гэрээ"
+    ],
+    "start": "2023-11-27",
+    "end": "2023-11-27",
+    "payment_key": "ac556ec6eca8ff29d2760c22a8ace1c3c0720defb0316a6968f559d77e768c06",
+    "data_id": 2394528,
+    "sha256": "ec766e10d03b9a0313540b2ed7a0f16e930b03c26bf288c20b0ba83d71557fea",
+    "work_name": "«Наруми» төслийн санхүүжилтийн гэрээ",
+    "contract_mnt": 50000000,
+    "handed_over_on": "2023-10-25"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0d71995c-750d-4605-af2a-8f4c2199192a#page=16",
+    "published": "2023-12 сарын тайлан",
+    "section": "16-р хуудас",
+    "status": "acceptance",
+    "statement": "№05 гэрээний дуу, дүрсний найруулгыг дуусгасныг Кино урлагийн зөвлөл №46 тогтоолоор дүгнэсэн.",
+    "activity": [
+      "«Сэр сэр салхи» киноны дуу, дүрсний найруулга, түгээлт, маркетинг"
+    ],
+    "start": "2023-12-22",
+    "end": "2023-12-22",
+    "payment_key": "2fa8b0cfb8adde1c8ced97d52945cc00d05fc4a06950ac1ad7067964603913f2",
+    "data_id": 2394501,
+    "sha256": "33c656719e96b9b087f57faac775c43c79c833324ac4d23f6c170f160be881ed",
+    "work_name": "«Сэр сэр салхи» киноны дуу, дүрсний найруулга, түгээлт, маркетинг",
+    "contract_mnt": 150000000,
+    "handed_over_on": "2023-11-30",
+    "extra_title": "Кино урлагийн зөвлөлийн 2023-12-20-ны №46 тогтоолын хавсралт, х. 2–3, мөр 3 · 2023-12 · маягт 1835, мөр 1",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=7803e111-fa21-4119-97f8-2f6827656ed8#page=2",
+    "extra_sha256": "f8624de719e73ac12dc7dc72c0f97f85890905056c243bd2594df6653790a013",
+    "extra_report": "https://shilendans.gov.mn/organization/81885?ry=2023&group=117&rfor=219071&rf=1835&rm=12",
+    "progress_pct": 100
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Кино урлагийг дэмжих сан",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=7ebe7310-8b59-45cb-ba85-9ea1957a9b81#page=25",
+    "published": "2026-04 сарын тайлан",
+    "section": "15, 19, 25–26-р хуудас",
+    "status": "record",
+    "statement": "№126 гэрээний 9.1 дэх нийт санхүүжилт актын 9-р мөртэй таарсан. Гэвч 2025 оны актыг 2026 оны төлбөрт дахин хавсаргасан. Ижил дүнтэй өмнөх төлбөртэй тулгаж нягтална.",
+    "activity": [
+      "«Механизм» уран сайхны кино бүтээх"
+    ],
+    "start": "2026-04-08",
+    "end": "2026-04-08",
+    "payment_key": "2993a70d64631ad6b74121007f640219784df88518204892ab403b9565d41cfd",
+    "data_id": 7868907,
+    "sha256": "a4eb26cd129d9e1bb70582622a4fadca1ecd7fd733a54ea45df584858fa689e7",
+    "work_name": "«Механизм» уран сайхны кино бүтээх",
+    "contract_mnt": 175730250,
+    "handed_over_on": "2025-11-30",
+    "needs_review": true
+  },
+  {
+    "title": "Бартерын гэрээ, гэрээ дүгнэсэн акт",
+    "issuer": "Кино урлагийн зөвлөлийн ажлын алба",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=24a4ba62-09f8-4f48-ac7c-61e59f141fb2#page=7",
+    "published": "2023-08-28",
+    "section": "1, 3–4, 6–7, 11-р хуудас",
+    "status": "completion",
+    "statement": "№2023/30 бартерын гэрээгээр «Шилүүс», «Есдүгээр сарын цас» киног ашиглуулахын хариуд Венецийн наадамд оролцох зардлыг дэмжихээр тохирсон. №2023/22 актын 10-р мөрд ажлын үр дүнг хүлээлгэн өгсөн гэж тэмдэглэсэн. Кино үзүүлсэн эсэхийг актад заагаагүй.",
+    "activity": [
+      "Венецийн арга хэмжээнд уран бүтээлчдийг дэмжих"
+    ],
+    "start": "2023-08-29",
+    "end": "2023-08-29",
+    "payment_key": "2e898c16d2742fe60727062d564c9c2aa8e95bc3d33d959b9575f3b7fd285167",
+    "data_id": 1732961,
+    "sha256": "8ffa0326e730ba5c92af9fce9736a0c4cef69ab67315220aa1b1021b1348da80",
+    "work_name": "Венецийн наадмын дэмжлэгийн хариуд Кино урлагийн зөвлөлд хоёр кино ашиглуулах",
+    "contract_mnt": 7491500,
+    "handed_over_on": "2023-08-28"
+  },
+  {
+    "title": "Гүйцэтгэлийн баримт",
+    "issuer": "Кино урлагийн зөвлөлийн ажлын алба",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3c043bff-b244-42f8-a9f5-46039363eadf#page=7",
+    "published": "2023-12 сарын тайлан",
+    "section": "7-р хуудас",
+    "status": "record",
+    "statement": "Хавсралтад дурдсан ажил.",
+    "activity": [
+      "«Хархорум» наадмын гадаад киноны орчуулга, цаг тааруулах ажил"
+    ],
+    "start": "2023-12-21",
+    "end": "2023-12-21",
+    "payment_key": "f05f4b2412d2c88917a8f062c972d0eeef65c79c98919c48164c7da00035ddf8",
+    "data_id": 2394341,
+    "sha256": "93045006325a0d74171bea1192aec29d51e1d22e4daef300595dc299d12ea3a9",
+    "work_name": "«Хархорум» наадмын гадаад киноны орчуулга, цаг тааруулах ажил",
+    "contract_mnt": 6554000,
+    "handed_over_on": "2023-12-13"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Спортын анагаах ухаан, эрдэм шинжилгээний төв",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=18295423-ec2a-4efe-bc1c-9f4223628009#page=11",
+    "published": "2025-07-04",
+    "section": "11-р хуудас",
+    "status": "acceptance",
+    "statement": "Актын дүнг харуулав. Гэрээний хавсралтад өөр дүн дурдсан тул нягтална.",
+    "activity": [
+      "Спортын анагаах ухааны эм, эмнэлгийн хэрэгслийн худалдан авалт, багц 1"
+    ],
+    "start": "2025-11-24",
+    "end": "2025-11-24",
+    "payment_key": "f079680c9c61cfcf8930da39896db952e0755bde442e2c5b369fc8c8abe405e5",
+    "data_id": 6910773,
+    "sha256": "4b7f801ad99276bab0a8acc5475c4cfd47ec8ad5938e653b107c53dc0eb30a6c",
+    "work_name": "Спортын анагаах ухааны эм, эмнэлгийн хэрэгслийн худалдан авалт, багц 1",
+    "contract_mnt": 92994700,
+    "needs_review": true
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Улсын хүүхэлдэйн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=45941eb6-6d19-4fb8-b3b0-e562f23b6c59#page=3",
+    "published": "2024-05 сарын тайлан",
+    "section": "1, 3-р хуудас",
+    "status": "contract",
+    "statement": "Нэг гэрээ хэд хэдэн төлбөрт хавсаргасан. Гэрээний үнийг гүйлгээ бүрд нэмж тооцохгүй.",
+    "activity": [
+      "«Пиноккио» жүжгийн реклам, мерчандайзын эх бэлтгэл, хэвлэл"
+    ],
+    "start": "2024-05-31",
+    "end": "2024-05-31",
+    "payment_key": "11c4df12a5df02b37a0b3f90df8db56155eded3c17ec015c478eefa2f8220e66",
+    "data_id": 3608365,
+    "sha256": "314f11690147098d8b1db4b19c7327cf09f7635dbd2a47a692d74a8eb9f7474c",
+    "work_name": "«Пиноккио» жүжгийн реклам, мерчандайзын эх бэлтгэл, хэвлэл",
+    "contract_mnt": 9000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Улсын хүүхэлдэйн театр",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3ffbcb36-dac0-4346-8f43-48a2cb625e04#page=3",
+    "published": "2024-05 сарын тайлан",
+    "section": "1, 3-р хуудас",
+    "status": "contract",
+    "statement": "Нэг гэрээ хэд хэдэн төлбөрт хавсаргасан. Гэрээний үнийг гүйлгээ бүрд нэмж тооцохгүй.",
+    "activity": [
+      "«Пиноккио» жүжгийн реклам, мерчандайзын эх бэлтгэл, хэвлэл"
+    ],
+    "start": "2024-05-22",
+    "end": "2024-05-22",
+    "payment_key": "8c1b28e1e3f668251ced551834cc86f191514637060952ad2a44d07e560f9e4f",
+    "data_id": 3608365,
+    "sha256": "314f11690147098d8b1db4b19c7327cf09f7635dbd2a47a692d74a8eb9f7474c",
+    "work_name": "«Пиноккио» жүжгийн реклам, мерчандайзын эх бэлтгэл, хэвлэл",
+    "contract_mnt": 9000000
+  },
+  {
+    "title": "Гэрээ",
+    "issuer": "Ховд аймгийн Соёл, урлагийн газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0c8e7767-5847-49fd-b024-74c8ced2c903#page=1",
+    "published": "2024-12 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "contract",
+    "statement": "Гэрээний ажлын хүрээ.",
+    "activity": [
+      "Цахилгаан бараа худалдах, худалдан авах"
+    ],
+    "start": "2024-12-20",
+    "end": "2024-12-20",
+    "payment_key": "9aebaada9f02d408c834a5cec69c227029d26ae055261777718d576ed2ec2b92",
+    "data_id": 4779107,
+    "sha256": "9f9f727b38e86feeb1799aef7915f194ffd515083bf963191e258c07be557339",
+    "work_name": "Цахилгаан бараа худалдах, худалдан авах",
+    "contract_mnt": 8669500
+  },
+  {
+    "title": "Барилгын ажлын зөвшөөрлийн гэрчилгээ",
+    "issuer": "Хөвсгөл аймгийн соёл, урлагийн газар",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=857da095-1c02-41f5-9f5f-ab544f922553#page=22",
+    "published": "2026-09 сарын тайлан",
+    "section": "22-р хуудас",
+    "status": "record",
+    "statement": "Барилгын ажлын зөвшөөрөлд дурдсан үнэ. Энэ нь ажлыг хүлээн авсан баримт биш.",
+    "activity": [
+      "Мөрөн нисэх буудлын хүлээлгийн танхимын өргөтгөл"
+    ],
+    "start": "2026-09-11",
+    "end": "2026-09-11",
+    "payment_key": "dda335a05461c5cc6f3170b5f4cd7319b1f56d43e5a8d02cfbdb86bdb7d0a5bf",
+    "data_id": 9001611,
+    "sha256": "d728174c7c312105431692fda4f7fa264aed6c8c3d413f4814b21fc964f3ae17",
+    "work_name": "Мөрөн нисэх буудлын хүлээлгийн танхимын өргөтгөл",
+    "contract_mnt": 122051544
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=14002a35-c5f1-4e3f-99aa-387baca009bd#page=5",
+    "published": "2024-05-21",
+    "section": "1, 5-р хуудас",
+    "status": "acceptance",
+    "statement": "Гүйцэтгэлийг талууд баримтаар дүгнэсэн.",
+    "activity": [
+      "Музейн ажилчдын чадавх, сан хөмрөгийн бүртгэлийн арга зүйн сургалтын үйлчилгээ"
+    ],
+    "start": "2024-05-27",
+    "end": "2024-05-27",
+    "payment_key": "360789290a22c1e0920b9c1ff2b328708044c0ff09b03a6b797f76dc1a0ba119",
+    "data_id": 3471188,
+    "sha256": "44695d9bd7c027bd9aa3342c30caaa34e4be41b39e39ffbdae3d8a9efb9b0084",
+    "work_name": "Музейн ажилчдын чадавх, сан хөмрөгийн бүртгэлийн арга зүйн сургалтын үйлчилгээ",
+    "contract_mnt": 6750000
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Чингис хаан музей",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=53aa957b-1115-4c62-919c-940543ac2ae1#page=1",
+    "published": "2024-06 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "acceptance",
+    "statement": "Самбар байрлуулах ажлыг бүрэн гүйцэтгэсэн гэж дүгнэсэн. Актын 11-р мөрийн 50% нь үлдэгдэл санхүүжилт.",
+    "activity": [
+      "Чингис хаан Үндэсний музейн сурталчилгааг самбаруудад байршуулах"
+    ],
+    "start": "2024-06-10",
+    "end": "2024-06-10",
+    "payment_key": "a420c85d760a653277bcd7e8287324f16933d1958a90ffbf50eeb6e996514bcd",
+    "data_id": 3640225,
+    "sha256": "708e60c617809f289d80fbd2a2390b72b0729d4322ce871985aa37539f03ebd5",
+    "work_name": "Чингис хаан Үндэсний музейн сурталчилгааг самбаруудад байршуулах",
+    "contract_mnt": 19899000
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Улсын филармони",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=7f8dc8d2-d7e8-489e-a3c8-23abcb7c3db8#page=4",
+    "published": "2023-04-17",
+    "section": "1, 4-р хуудас",
+    "status": "completion",
+    "statement": "Морин хуурын чуулгын «Novel Melody» тоглолтод 2023 оны 4 дүгээр сарын 16-нд тайз, хөгжим аппаратур түрээслүүлсэн. Актын дүгнэлтэд гэрээг бүрэн биелүүлсэн гэж үнэлсэн.",
+    "activity": [
+      "Хөгжим, аппаратур түрээслэх үйлчилгээ"
+    ],
+    "start": "2023-04-26",
+    "end": "2023-04-26",
+    "payment_key": "32b7bf7525ec9a52b584a10900c594d7a4b1887da21f366233aded4c18642a40",
+    "data_id": 864465,
+    "sha256": "26312ecd0da1234a90625eda0be74c8a4df65de839f1d59c4cea5d4b54d3cd11",
+    "work_name": "Хөгжим, аппаратур түрээслэх үйлчилгээ",
+    "contract_mnt": 9000000,
+    "progress_pct": 100,
+    "extra_title": "Улсын филармонийн гэрээ дүгнэсэн акт, х. 4 · 2023-04 · маягт 1835, мөр 12",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=73b3690e-6dbc-4dfe-b97f-c119bead2603#page=4",
+    "extra_sha256": "ea1d4161fa32803a51507f8eca5685c8be9cf209c9a65d2a4a4b0bf34dbf85ef",
+    "extra_report": "https://shilendans.gov.mn/organization/42217?ry=2023&group=117&rfor=60028&rf=1835&rm=4"
+  },
+  {
+    "title": "Гүйцэтгэлийн акт",
+    "issuer": "Спортын анагаах ухаан, эрдэм шинжилгээний төв",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=bc8c3e26-54e2-40e5-8f0a-b774a7e4a3bb#page=1",
+    "published": "2025-06-26",
+    "section": "1-р хуудас",
+    "status": "review",
+    "statement": "Актад «Хангалттай биелсэн» гэж дүгнэсэн ч хувь заагаагүй. Акт дээр багц 01, ижил нийлүүлэгч, дүнтэй гэрээнд кинезиологийн тейп, боолт нийлүүлэх багц 4 гэжээ. Төлбөрийн тайлбар хоосон тул аль багцын төлбөр болохыг баталгаажуулаагүй.",
+    "activity": [
+      "Спортын анагаах ухаан, эрдэм шинжилгээний төвийн худалдан авалт, багц 01"
+    ],
+    "start": "2025-11-01",
+    "end": "2025-11-01",
+    "payment_key": "ccd0dc8ed8176cd7e78562d6b489440e45f50630b8b5c54e7081fe4644a2ee91",
+    "data_id": 6910773,
+    "sha256": "6997c613342ef64a8867c672b2e3cc0dff8f56f4fe47c5a95af25c142b244145",
+    "work_name": "Спортын анагаах ухаан, эрдэм шинжилгээний төвийн худалдан авалт",
+    "contract_mnt": 108184000,
+    "extra_title": "Нийлүүлэгчийн гэрээ, х. 1, заалт 1 · багцын дугаарыг нягтална · 2025-12 · маягт 1835, мөр 54",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d5d2914f-dfd9-4b8e-a6b9-446b2481616c#page=1",
+    "extra_sha256": "cc70f6614828473ed6ff69c5b045674ce3b7bc0c680bf51f97d9155db1cb7118",
+    "extra_report": "https://shilendans.gov.mn/organization/43680?ry=2025&group=117&rfor=50123&rf=1835&rm=12",
+    "needs_review": true
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Монгол кино нэгтгэл",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cd79367e-ca88-444d-9bcf-98ec795f7a39#page=5",
+    "published": "2023-04-20",
+    "section": "1, 3, 5-р хуудас",
+    "status": "review",
+    "statement": "Гэрээний дүн, төлбөр зөрүүтэй. Актад өөр өөр он бичигдсэн тул нягтална.",
+    "activity": [
+      "«МИАТ Монголика» сэтгүүлд мэдээлэл хэвлүүлэх"
+    ],
+    "start": "2023-10-09",
+    "end": "2023-10-09",
+    "payment_key": "903afad192555b60577b19d5b6c6a4c96a0b036af86c67bff96235053db750b0",
+    "data_id": 2188141,
+    "sha256": "caa87d6096822fab03283207a67513553cef3c1966ec3273142b9bb3b95ff1f2",
+    "work_name": "«МИАТ Монголика» сэтгүүлд мэдээлэл хэвлүүлэх",
+    "contract_mnt": 20000000
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-06 сарын тайлан",
+    "start": "2025-06-19",
+    "end": "2025-06-19",
+    "payment_key": "ec8b08ce62f7917f587df57f6f06197f83fe13a87002b8668f7e78d95efe54db",
+    "data_id": 6018324,
+    "sha256": "68b803f82009020e8194c8a032c4e8759198318cbcefe98e3ebd7d82e63db9de",
+    "title": "«Хүн болох багаасаа» төслийн 5 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "8-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Хувь хүний хөгжлийн сургалт",
+    "funding_mnt": [
+      7764000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=4bce2d47-c43c-4804-997d-807ce927ca33#page=8",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-06 сарын тайлан",
+    "start": "2025-06-19",
+    "end": "2025-06-19",
+    "payment_key": "46853a52645c1e0779f68800aec58a725d30863ce522ff9723409879caceafda",
+    "data_id": 6018324,
+    "sha256": "68b803f82009020e8194c8a032c4e8759198318cbcefe98e3ebd7d82e63db9de",
+    "title": "«Хүн болох багаасаа» төслийн 5 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "8-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Сагсан бөмбөгийн сургалт",
+    "funding_mnt": [
+      7500000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1620094e-eb04-4047-9bd8-a373b5476aba#page=8",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-06 сарын тайлан",
+    "start": "2025-06-19",
+    "end": "2025-06-19",
+    "payment_key": "1684c5fb8b1d6289816a1474409b52e2cbad05e40c3b2cd6cb6c569f5126c9ec",
+    "data_id": 6018324,
+    "sha256": "68b803f82009020e8194c8a032c4e8759198318cbcefe98e3ebd7d82e63db9de",
+    "title": "«Хүн болох багаасаа» төслийн 5 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "6, 8-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Булган, Сэргэлэн сум болон Хэрлэнгийн хөлбөмбөгийн сургалт",
+    "funding_mnt": [
+      840000,
+      870000,
+      6000000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=2e0e885b-0978-4300-b653-50bc2079a408#page=6",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-07 сарын тайлан",
+    "start": "2025-07-28",
+    "end": "2025-07-28",
+    "payment_key": "30d5bb4c57c4c91bb42141925f64112d90aea0c9b053fe73e036b107bb41da29",
+    "data_id": 6849022,
+    "sha256": "77f7be924926efedf55da6ca071078b1f99a269244f2247e488658202f4f43c8",
+    "title": "«Хүн болох багаасаа» төслийн 6 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "7, 18, 19-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Үндэсний бөх, жиү жицүгийн сургалт",
+    "funding_mnt": [
+      4320000,
+      3834000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=931e7fca-2c0b-4da0-a45b-bc36f29582c0#page=7",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-10 сарын тайлан",
+    "start": "2025-10-31",
+    "end": "2025-10-31",
+    "payment_key": "febe977bf6d55d6d6b0fafb527cb42986d59d0d76cc5246756ab40beaf6d3c9f",
+    "data_id": 6781174,
+    "sha256": "5260a8769b2ece4e9fa0343b5767f0730d7b5889ee00a9b47add13bc8f0572e5",
+    "title": "«Хүн болох багаасаа» төслийн 9 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Сагсан бөмбөгийн сургалт",
+    "funding_mnt": [
+      7500000
+    ],
+    "statement": "Есдүгээр сарын хянасан дүнг ДОАХААГ/20250103062 гэрээний 11-р сарын маягтын багц, нийлүүлэгчтэй тулгав. Энэ нь эцсийн хүлээн авалтыг батлахгүй.",
+    "support_key": "47c1b308c710cca857dca9b50b5cfad6b91730da47fcfff1b1c2a4c83be1426a",
+    "support_sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=de47f8c1-fd47-41d0-8c18-13ffd5df7273#page=3",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-10 сарын тайлан",
+    "start": "2025-10-31",
+    "end": "2025-10-31",
+    "payment_key": "ca2892d0b81b0162fb6b003bc3bdd684adef04359cd15d970c084db44877dd27",
+    "data_id": 6781174,
+    "sha256": "5260a8769b2ece4e9fa0343b5767f0730d7b5889ee00a9b47add13bc8f0572e5",
+    "title": "«Хүн болох багаасаа» төслийн 9 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "2, 3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Матад, Халхгол сум, хөнгөн атлетик, бадминтоны сургалт",
+    "funding_mnt": [
+      2160000,
+      2970000,
+      7830000,
+      4950000
+    ],
+    "statement": "Есдүгээр сарын хянасан дүнг ДОАХААГ/20250103062 гэрээний 11-р сарын маягтын багц, нийлүүлэгчтэй тулгав. Энэ нь эцсийн хүлээн авалтыг батлахгүй.",
+    "support_key": "47c1b308c710cca857dca9b50b5cfad6b91730da47fcfff1b1c2a4c83be1426a",
+    "support_sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=06adc92b-a4cf-404c-99ba-9305faba57aa#page=2",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-10 сарын тайлан",
+    "start": "2025-10-31",
+    "end": "2025-10-31",
+    "payment_key": "d1b0cc879413d79f78bdcf2c8b9da7912757d53eed73d79c778adea56441d1ba",
+    "data_id": 6781174,
+    "sha256": "5260a8769b2ece4e9fa0343b5767f0730d7b5889ee00a9b47add13bc8f0572e5",
+    "title": "«Хүн болох багаасаа» төслийн 9 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "2, 3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Булган, Сэргэлэн сум болон Хэрлэнгийн хөлбөмбөгийн сургалт",
+    "funding_mnt": [
+      840000,
+      870000,
+      6000000
+    ],
+    "statement": "Есдүгээр сарын хянасан дүнг ДОАХААГ/20250103062 гэрээний 11-р сарын маягтын багц, нийлүүлэгчтэй тулгав. Энэ нь эцсийн хүлээн авалтыг батлахгүй.",
+    "support_key": "47c1b308c710cca857dca9b50b5cfad6b91730da47fcfff1b1c2a4c83be1426a",
+    "support_sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d273ae62-cdec-43c8-9b41-5ca808d8b1f9#page=2",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-10 сарын тайлан",
+    "start": "2025-10-31",
+    "end": "2025-10-31",
+    "payment_key": "0e5d75b13aba30b8f2ec658c75d7e6e7b548536d8d83df5aeb7caa4aa575a794",
+    "data_id": 6781174,
+    "sha256": "5260a8769b2ece4e9fa0343b5767f0730d7b5889ee00a9b47add13bc8f0572e5",
+    "title": "«Хүн болох багаасаа» төслийн 9 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "2-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Жүдо бөхийн сургалт",
+    "funding_mnt": [
+      6300000
+    ],
+    "statement": "Есдүгээр сарын хянасан дүнг ДОАХААГ/20250103062 гэрээний 11-р сарын маягтын багц, нийлүүлэгчтэй тулгав. Энэ нь эцсийн хүлээн авалтыг батлахгүй.",
+    "support_key": "47c1b308c710cca857dca9b50b5cfad6b91730da47fcfff1b1c2a4c83be1426a",
+    "support_sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=aa44227b-fd69-4972-b9dc-5cf167c05eb0#page=2",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-10 сарын тайлан",
+    "start": "2025-10-31",
+    "end": "2025-10-31",
+    "payment_key": "9282784c479823bb9f88fb1ab0e3c0464453e309ea501391a39b435bd320179f",
+    "data_id": 6781174,
+    "sha256": "5260a8769b2ece4e9fa0343b5767f0730d7b5889ee00a9b47add13bc8f0572e5",
+    "title": "«Хүн болох багаасаа» төслийн 9 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "2, 3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Чөлөөт бөх, волейболын сургалт",
+    "funding_mnt": [
+      3600000,
+      11835000
+    ],
+    "statement": "Есдүгээр сарын хянасан дүнг ДОАХААГ/20250103062 гэрээний 11-р сарын маягтын багц, нийлүүлэгчтэй тулгав. Энэ нь эцсийн хүлээн авалтыг батлахгүй.",
+    "support_key": "47c1b308c710cca857dca9b50b5cfad6b91730da47fcfff1b1c2a4c83be1426a",
+    "support_sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3baafac7-885d-4e95-8aa0-7f2febb4dfe5#page=2",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-10 сарын тайлан",
+    "start": "2025-10-31",
+    "end": "2025-10-31",
+    "payment_key": "dd8c5e0cd867f66396fcf0e615e2438ec239d47406552a7a79a992086096b10f",
+    "data_id": 6781174,
+    "sha256": "5260a8769b2ece4e9fa0343b5767f0730d7b5889ee00a9b47add13bc8f0572e5",
+    "title": "«Хүн болох багаасаа» төслийн 9 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Хувь хүний хөгжлийн сургалт",
+    "funding_mnt": [
+      7164000
+    ],
+    "statement": "Есдүгээр сарын хянасан дүнг ДОАХААГ/20250103062 гэрээний 11-р сарын маягтын багц, нийлүүлэгчтэй тулгав. Энэ нь эцсийн хүлээн авалтыг батлахгүй.",
+    "support_key": "47c1b308c710cca857dca9b50b5cfad6b91730da47fcfff1b1c2a4c83be1426a",
+    "support_sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=5713757a-6134-49a3-8ea3-4ae231591fc7#page=3",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-12 сарын тайлан",
+    "start": "2025-12-31",
+    "end": "2025-12-31",
+    "payment_key": "47c1b308c710cca857dca9b50b5cfad6b91730da47fcfff1b1c2a4c83be1426a",
+    "data_id": 7213361,
+    "sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "title": "«Хүн болох багаасаа» төслийн 11 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "2–4-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Матад, Халхгол сум, хөнгөн атлетик, бадминтоны сургалт",
+    "funding_mnt": [
+      1440000,
+      1980000,
+      5220000,
+      3300000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3c053180-4e80-4eda-bcf4-cf4483f61ea4#page=2",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-12 сарын тайлан",
+    "start": "2025-12-31",
+    "end": "2025-12-31",
+    "payment_key": "775737dbfbb1e3633a6d715bb626207b9a9a5fd128231438a6d298c7728e4aa9",
+    "data_id": 7213361,
+    "sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "title": "«Хүн болох багаасаа» төслийн 11 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "4-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Хувь хүний хөгжлийн сургалт",
+    "funding_mnt": [
+      15480000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=ecc31b8b-ef9d-413b-ad86-480c96fada7a#page=4",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-12 сарын тайлан",
+    "start": "2025-12-31",
+    "end": "2025-12-31",
+    "payment_key": "a1ec0ff4e7a8baffed111b52d3118bbbeb683d860fe2706b61fa4f738a05bb46",
+    "data_id": 7213361,
+    "sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "title": "«Хүн болох багаасаа» төслийн 11 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "3, 4-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Чөлөөт бөх, волейболын сургалт",
+    "funding_mnt": [
+      2400000,
+      7890000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=43473633-0be1-4a06-a3d9-d39be2244183#page=3",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-12 сарын тайлан",
+    "start": "2025-12-31",
+    "end": "2025-12-31",
+    "payment_key": "db55530b361558dd5fb799993b03c6c1653d72dd2b8aa0261ee9c07fe87e1bfc",
+    "data_id": 7213361,
+    "sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "title": "«Хүн болох багаасаа» төслийн 11 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "4-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Сагсан бөмбөгийн сургалт",
+    "funding_mnt": [
+      7500000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b3238fcc-f297-4442-a647-e60196972612#page=4",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2025-12 сарын тайлан",
+    "start": "2025-12-31",
+    "end": "2025-12-31",
+    "payment_key": "1e5a41118e7374c4be3477c94402130087a7a7afe8c022bd0ca2163433889c95",
+    "data_id": 7213361,
+    "sha256": "cc5101ecdd48cd61fb154a28f6555e00554e6f67f827113c15bfddd185730287",
+    "title": "«Хүн болох багаасаа» төслийн 11 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "2, 4-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Булган, Сэргэлэн сум болон Хэрлэнгийн хөлбөмбөгийн сургалт",
+    "funding_mnt": [
+      840000,
+      1740000,
+      6000000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=9dcebdf9-bfe9-4fd8-96e6-b2160a8f2fc2#page=2",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2026-07 сарын тайлан",
+    "start": "2026-07-29",
+    "end": "2026-07-29",
+    "payment_key": "3a6d3bc7220a1483aff71b3f129eb033e67810266092fd40747ef0b6aabbbc2f",
+    "data_id": 8592554,
+    "sha256": "208f737173e93e626d8dcaf5af177f77633f3113c4ba3f5897daea8d644c0bcb",
+    "title": "«Хүн болох багаасаа» төслийн 6 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Үндэсний бөх, жүдо бөхийн сургалт",
+    "funding_mnt": [
+      1350000,
+      6300000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=b3ac91f6-2000-4a1c-b38c-4479aa45fa17#page=3",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2026-07 сарын тайлан",
+    "start": "2026-07-29",
+    "end": "2026-07-29",
+    "payment_key": "1afbd35ed95dbcd281257048d3d7dafd02db2be5dc7f17f886a5766d3bb4a0d6",
+    "data_id": 8592554,
+    "sha256": "208f737173e93e626d8dcaf5af177f77633f3113c4ba3f5897daea8d644c0bcb",
+    "title": "«Хүн болох багаасаа» төслийн 6 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Шатар, 100 буудалт даамын сургалт",
+    "funding_mnt": [
+      5445000,
+      1800000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3e859e40-840b-4ca6-aef2-4b1662dedf7e#page=3",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2026-07 сарын тайлан",
+    "start": "2026-07-29",
+    "end": "2026-07-29",
+    "payment_key": "042c62e8f161a556c4ec08fcef346e589e2307a12c9d36432f59a90dfe9fd6f0",
+    "data_id": 8592554,
+    "sha256": "208f737173e93e626d8dcaf5af177f77633f3113c4ba3f5897daea8d644c0bcb",
+    "title": "«Хүн болох багаасаа» төслийн 6 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Чойбалсан, Чулуунхороот сумын сургалт",
+    "funding_mnt": [
+      3180000,
+      3240000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=3512b09a-a515-485d-9990-6ed1618b118d#page=3",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2026-07 сарын тайлан",
+    "start": "2026-07-29",
+    "end": "2026-07-29",
+    "payment_key": "2c9bbd6d252ffce542a7398f78ef4ef7ad2d32ba5877f6713f45691d6ba14136",
+    "data_id": 8592554,
+    "sha256": "208f737173e93e626d8dcaf5af177f77633f3113c4ba3f5897daea8d644c0bcb",
+    "title": "«Хүн болох багаасаа» төслийн 6 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "4-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Волейболын сургалт",
+    "funding_mnt": [
+      12150000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=75648923-1f4e-41df-aef7-91d3b530e0af#page=4",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2026-07 сарын тайлан",
+    "start": "2026-07-29",
+    "end": "2026-07-29",
+    "payment_key": "da726a8dc7017a09a9c1111c8e8ace426da0c00b914f6272c60358506f3170b7",
+    "data_id": 8592554,
+    "sha256": "208f737173e93e626d8dcaf5af177f77633f3113c4ba3f5897daea8d644c0bcb",
+    "title": "«Хүн болох багаасаа» төслийн 6 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "2, 3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Цагаан-Овоо сум болон чөлөөт бөхийн сургалт",
+    "funding_mnt": [
+      5820000,
+      5400000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=dbc4f303-c30b-4702-8245-4bcf47efbe58#page=2",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Дорнод аймгийн биеийн тамир, спортын газар",
+    "published": "2026-07 сарын тайлан",
+    "start": "2026-07-29",
+    "end": "2026-07-29",
+    "payment_key": "62416544955c16212e155b3ebed4ff6d9a24c845bdbdef1a176f757989de0328",
+    "data_id": 8592554,
+    "sha256": "208f737173e93e626d8dcaf5af177f77633f3113c4ba3f5897daea8d644c0bcb",
+    "title": "«Хүн болох багаасаа» төслийн 6 сарын ажлын гүйцэтгэлийн маягт",
+    "section": "2, 3-р хуудас",
+    "status": "record",
+    "work_name": "«Хүн болох багаасаа» · Булган, Матад, Халхгол сум болон хөнгөн атлетикийн сургалт",
+    "funding_mnt": [
+      1710000,
+      2160000,
+      3420000,
+      8280000
+    ],
+    "statement": "Тухайн сарын санхүүжилтийн мөрүүд төлбөртэй таарсан. Эцсийн хүлээн авалт батлагдаагүй.",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=786a12c5-d677-4602-a69c-ef771bc9a363#page=2",
+    "activity": [
+      "хбб"
+    ]
+  },
+  {
+    "issuer": "Улсын филармони",
+    "published": "2023-03 сарын тайлан",
+    "start": "2023-03-28",
+    "end": "2023-03-28",
+    "payment_key": "5711fe87d6fef505d92c80f106178404eb91b07f619e25b2574b56e6e6434548",
+    "data_id": 2815310,
+    "sha256": "f49eeed980307b3a6d81a470030c95c2a603fa44c8eef965be4ecc8bdcfc3ecf",
+    "title": "Гэрээ дүгнэсэн акт ба ажил гүйцэтгэх гэрээ",
+    "section": "1–2-р хуудас",
+    "status": "review",
+    "statement": "Гэрээ, актын толгойд 2022 он, ажлын хугацаанд 2023 он гэжээ. Акт төлбөрийг шилжүүлэх боломжтой гэж дүгнэсэн. Хүлээн авсан огноо тодорхойгүй.",
+    "work_name": "Филармонийн 2023 оны аялан тоглолтын дуу, гэрэл, техникийн түрээс",
+    "contract_mnt": 8500000,
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=af36b870-bb8d-4137-b1d7-81863acb7e98#page=1",
+    "activity": [
+      "гэрээ"
+    ],
+    "needs_review": true
+  },
+  {
+    "title": "Гүйлгээнд хавсаргасан гэрээ",
+    "issuer": "Монголын Үндэсний музей",
+    "published": "2023-12 сарын тайлан",
+    "section": "1, 7–8-р хуудас",
+    "status": "acceptance",
+    "activity": [
+      "«Нүүдэлчдийн"
+    ],
+    "start": "2023-12-13",
+    "end": "2023-12-13",
+    "statement": "Үлдэгдэл төлбөрийн актад энэ урьдчилгааг тусад нь бичсэн. Гэрээний хавсралттай хэмжээ, цаас, нүүр, хэвлэх тоо таарч, «Нүүдэлчдийн аяга» каталогийг 300 хувь хүлээн авсан.",
+    "payment_key": "e7fc2093701ce0e17611ad14976774386991478b10374424ea54dc7ed3cf901f",
+    "data_id": 2516512,
+    "sha256": "5767a232f04f62d53190e655602aeb5c8bbbbe643b96fad438ab2579f6036e20",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=a15c73d5-77d9-4bf9-91e5-eb9a73e0bf61#page=1",
+    "work_name": "«Нүүдэлчдийн аяга» каталогийг 300 хувь хэвлэх",
+    "contract_mnt": 19800000,
+    "needs_review": false,
+    "extra_title": "АГ№44 акт, х. 1, мөр 7–10 · 2023-12 · маягт 1116, мөр 44",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=1f9975c5-6864-43aa-9601-231a6a13c1d9#page=1",
+    "extra_sha256": "a90b8090b690ce90f4354059aa36dfd969bac26713f5373b5af01b2e34e26201",
+    "extra_report": "https://shilendans.gov.mn/organization/15686?ry=2023&group=117&rfor=103415&rf=1116&rm=12"
+  },
+  {
+    "title": "Гүйлгээнд хавсаргасан гэрээ",
+    "issuer": "Чингис хаан музей",
+    "published": "2024-03 сарын тайлан",
+    "section": "1, 5-р хуудас",
+    "status": "completion",
+    "activity": [
+      "Чингис"
+    ],
+    "start": "2024-03-11",
+    "end": "2024-03-11",
+    "statement": "Гэрээний хавсралтын хоёр хэмжээ, нийт 400 ширхэг торгон хуйлмал, гэрээний хугацаа, үнийн задаргаа үлдэгдлийн акттай таарсан. Хөрөгтэй хуйлмалыг хийж хүлээлгэн өгсөн гэж дүгнэсэн. Актын огноо гэрээ дуусах өдрөөс өмнө тул хүлээн авсан өдрийг нягтална.",
+    "payment_key": "e902ca77c9c401fdcce1454c62399e2b976dcf1ab89653df70b7446c7e0fde4e",
+    "data_id": 3064148,
+    "sha256": "502f0be419e3a5aa38b42765cd636bb61b701d2a44e7882b0597b3fd398e9431",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=d6d9ad15-8001-4af9-b550-5fbbd158015f#page=1",
+    "work_name": "Чингис хааны хөрөгтэй хоёр хэмжээний торгон хуйлмал үйлдвэрлэх",
+    "contract_mnt": 18000000,
+    "needs_review": false,
+    "extra_title": "Үлдэгдэл төлбөрт хавсаргасан акт, х. 1, мөр 7–11 · 2024-03 · маягт 1116, мөр 7",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=8bf1e702-79b0-4b10-8d12-c2a9e6e8e7ac#page=1",
+    "extra_sha256": "d73591a821b8de8941226cf6fd83c2dddc9fbde5bef9d845c894a4a233927476",
+    "extra_report": "https://shilendans.gov.mn/organization/20758?ry=2024&group=117&rfor=114401&rf=1116&rm=3"
+  },
+  {
+    "title": "Гүйлгээнд хавсаргасан гэрээ",
+    "issuer": "Чингис хаан музей",
+    "published": "2024-06 сарын тайлан",
+    "section": "1–2, 10-р хуудас",
+    "status": "contract",
+    "activity": [
+      "Үзэсгэлэнгийн"
+    ],
+    "start": "2024-06-19",
+    "end": "2024-06-19",
+    "statement": "Нэхэмжлэхэд түрээсийн урьдчилгаа гэж тэмдэглэсэн. Гүйцэтгэлийн хувь заагаагүй.",
+    "payment_key": "36a62086e56e4304a34d5ac51250678ea742a20b7969f2d0f073298ebb45e155",
+    "data_id": 3640225,
+    "sha256": "10647ef519667a6d6e242d60e8c8a68ee3d41b49f2a767653139d8c4f14af17e",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=6741798c-5540-421c-a075-61e8a9842cc6#page=1",
+    "work_name": "Үзэсгэлэнгийн сурталчилгааны самбар түрээслэх",
+    "contract_mnt": 12563100,
+    "needs_review": false
+  },
+  {
+    "title": "Гүйлгээнд хавсаргасан гэрээ",
+    "issuer": "Дундговь аймгийн Соёл урлагийн газар",
+    "published": "2024-12 сарын тайлан",
+    "section": "1, 4-р хуудас",
+    "status": "acceptance",
+    "activity": [
+      "Контейнер"
+    ],
+    "start": "2024-12-16",
+    "end": "2024-12-16",
+    "statement": "Энэ нь контейнерын урьдчилгаа. СУАЖЗГ/ҮХ/24/02 гэрээний үлдэгдэл төлбөрт хавсаргасан №07 актаар нэг удаа хүлээн авсан. Тээврийн зардлыг тусад нь бүртгэсэн.",
+    "payment_key": "03f8bba4aa5a08b2468a1fdd90ab960a5ad3e6b952ac9f0d9d81487aa39d89f0",
+    "data_id": 4773144,
+    "sha256": "a1b3cd1bbdb0c41a17328c457d31d2f6ce3c71cd7d60a522f1ad3ec3897b73fa",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=f4fedfd8-f406-4988-a2f8-212da727fb67#page=1",
+    "work_name": "Контейнер худалдан авч тээвэрлэх",
+    "contract_mnt": 13475000,
+    "needs_review": false,
+    "support_key": "b0053d1701939b3c3a64149e6ba17658ecc86fc9ed49f1908dcd6dcbcad08ec5",
+    "support_sha256": "efbf99365746c78e7da433d434950b5abe83e0c1ee8766669071bf7271749962",
+    "identifiers": [
+      "СУАЖЗГ/ҮХ/24/02"
+    ],
+    "accepted_on": "2024-12-20"
+  },
+  {
+    "title": "Гүйлгээнд хавсаргасан гэрээ",
+    "issuer": "Баянгол дүүргийн биеийн тамир спортын хороо",
+    "published": "2025-05 сарын тайлан",
+    "section": "1–4, 6-р хуудас",
+    "status": "contract",
+    "activity": [
+      "Хүүхдийн"
+    ],
+    "start": "2025-05-26",
+    "end": "2025-05-26",
+    "statement": "6-р хуудасны зарлагын баримт нь барааны тоо хэмжээг харуулна. Ажлын гүйцэтгэлийн хувь заагаагүй.",
+    "payment_key": "ec7424414f3b02e987eb74c49af00cbafe27d7add8d43d84432e09d1174dc2e8",
+    "data_id": 5810941,
+    "sha256": "8a8845783f51c6ebdf8951f233d69d7a97c02db6ddcb3d825764779e8c0183e4",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=cb06ac9f-2319-44f8-bddb-10b28f397e69#page=1",
+    "work_name": "Хүүхдийн зуны спортын наадамд оролцох тамирчдын халаалтын өмсгөл хийх",
+    "contract_mnt": 8675000,
+    "needs_review": false,
+    "extra_title": "Өмсгөлийн №2025-05-20/01 гэрээ, х. 1–2 · 2025-05 · маягт 552, мөр 6",
+    "extra_url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=f0084d8e-1612-45ec-ac30-f4e9907d8741#page=1",
+    "extra_sha256": "c4f75ca797564c62c0fbee5c0383d835963ad0aaca6fc74369f4152ddd51599a",
+    "extra_report": "https://shilendans.gov.mn/organization/18727?ry=2025&group=117&rfor=63490&rf=552&rm=5"
+  },
+  {
+    "title": "Гүйлгээнд хавсаргасан гэрээ",
+    "issuer": "Баянгол дүүргийн биеийн тамир спортын хороо",
+    "published": "2025-09 сарын тайлан",
+    "section": "1–3, 5-р хуудас",
+    "status": "contract",
+    "activity": [
+      "Зуны"
+    ],
+    "start": "2025-09-11",
+    "end": "2025-09-11",
+    "statement": "Гэрээний төлбөрийн заалт, нэхэмжлэхийн дүн таарсан. Гэрээг есдүгээр сард үйлдсэн ч хугацааны заалтад хоёрдугаар сар гэж бичсэн тул нягтална.",
+    "payment_key": "954141f547384e45052cfdb6a418bf9c60c9daae7d87ea37b7d06473177bc0ea",
+    "data_id": 6524364,
+    "sha256": "04f9a9d919f3c984789e7679a6d35058e11d065265b66f84579bad3096e5ce36",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0d0a42f0-e674-41c6-8aa5-d60495a825f5#page=1",
+    "work_name": "Зуны наадамд оролцох тамирчдыг байр, хоолоор хангах",
+    "contract_mnt": 42665000,
+    "needs_review": true
+  },
+  {
+    "title": "Гүйлгээнд хавсаргасан гэрээ",
+    "issuer": "Нийслэлийн Соёл урлагийн газар",
+    "published": "2026-09 сарын тайлан",
+    "section": "1, 4, 11-р хуудас",
+    "status": "contract",
+    "activity": [
+      "Хүрээ"
+    ],
+    "start": "2026-06-26",
+    "end": "2026-06-26",
+    "statement": "Гэрээнд энэ төлбөрийг 70 хувийн санхүүжилт гэж заасан. Энэ нь ажлын гүйцэтгэлийн хувь биш.",
+    "payment_key": "1f8ed537c6b45bc6d4f239db2161afbf32059566fe41d84cdf9dbe4aab1185f8",
+    "data_id": 9053913,
+    "sha256": "d23fb36b62d10260de14da0a758af1c3d35161a845a302abc5567a185081e2dd",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=5958b2c8-7384-4cfb-aad9-394b67346fbd#page=1",
+    "work_name": "Хүрээ цам Даншиг наадмын тайз, дэлгэц, гэрэл, хөгжим бэхлэх хийц түрээслэх",
+    "contract_mnt": 15000000,
+    "needs_review": false
+  },
+  {
+    "title": "Гэрээ дүгнэсэн акт",
+    "issuer": "Спортын анагаах ухаан, эрдэм шинжилгээний төв",
+    "published": "2025-11 сарын тайлан",
+    "section": "1-р хуудас",
+    "status": "review",
+    "activity": [
+      "САУЭШТ/20250102007,"
+    ],
+    "start": "2025-11-01",
+    "end": "2025-11-01",
+    "statement": "Акт багц 1-ийн биелэлтийг хангалттай гэж дүгнэсэн. Гүйлгээнд тендерийн дугаарыг дутуу бичсэн тул энэ төлбөрийг акттай эцэслэн холбох боломжгүй.",
+    "payment_key": "c89158148631830caee37c44deab2cc4c0b18215ee34e0257b4ec063df5303b7",
+    "data_id": 6910773,
+    "sha256": "d957379e87ab5ae9f52323efb289662257bb958d820a07aad31f698df30c46de",
+    "url": "https://back.shilendans.gov.mn/proxy/gap-file-service/files/download?uuid=0b9837b9-b192-4474-8c1f-26c6afdf6792#page=1",
+    "work_name": "САУЭШТ/20250102007, багц 1 · худалдан авах гэрээ",
+    "contract_mnt": 92994700,
+    "needs_review": true
   }
 ]

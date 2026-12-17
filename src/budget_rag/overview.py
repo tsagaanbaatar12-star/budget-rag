@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from .completeness import doubtful_amounts
 from .ingestion import is_financing_received, is_repayable_loan
 from .sql_answers import MINISTER, NON_SPENDING_LABELS, ministry_law_by_year
+from .sql_budget import _predecessor_note, _predecessors
 
 SHILENDANS = "[Шилэн данс, маягт 1116](https://shilendans.gov.mn)"
 FORM_1116_NOTE = ("Зөвхөн Шилэн дансанд тайлагнасан төлбөр: цалин болон 5 сая төгрөгөөс бага төлбөр ороогүй тул "
@@ -182,6 +183,10 @@ def budget_by_year(connection: sqlite3.Connection) -> Table:
                      "байгууллагууд). Нэрлэсэн дүн — үнийн өсөлтийг (инфляц) тооцоогүй. «Өмнөх оноос» нь хүчин "
                      "төгөлдөр (эцсийн) хувилбаруудыг харьцуулна.")
         without = [str(year) for year, versions in sorted(laws.items()) if ORIGINAL not in versions]
+        separate = [year for year in without if _predecessors(connection, int(year), "", ORIGINAL)[1]]
+        without = [year for year in without if year not in separate]
+        for year in separate:
+            notes.append(_predecessor_note(int(year)))
         if without:
             notes.append(f"{', '.join(without)} оны анх баталсан хуулийн текст legalinfo.mn дээр нийтлэгдээгүй тул "
                          "зөвхөн тодотгосон хуулийг харууллаа.")

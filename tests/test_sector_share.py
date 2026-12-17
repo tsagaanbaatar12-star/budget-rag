@@ -56,6 +56,6 @@ def test_screenshot_answers_with_spending_share_and_sources(monkeypatch):
     with connect_readonly(PUBLIC_INDEX_PATH) as connection:
         answer, route, _ = answer_turn(connection, OFFLINE, SCREENSHOT)
     assert route.dataset == "sector_share"
-    assert "38.3%" in answer.short and "72/88" in answer.short
+    assert "35.2%" in answer.short and "78/94" in answer.short
     assert "457.5" not in answer.short
     assert answer.charts and all("rf=1590" in source for source in answer.sources)

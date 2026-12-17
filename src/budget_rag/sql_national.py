@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from .sql_budget import MINISTER, PREDECESSORS, _ASKS_ORIGINAL, _predecessor_note, _predecessors, _version_note
+from .sql_budget import MINISTER, PREDECESSORS, _ASKS_ORIGINAL, _predecessor_note, _predecessors, _version_note, year_in_force
 from .sql_common import SqlResult, _HIGHEST, _LOWEST, _YEAR, _as_list, _format_million, _percent, _readable
 from .sql_revenue import _revenue_by_type, _state_tax_estimate, _state_tax_text
 from .verification import RowClaim
@@ -84,7 +84,7 @@ def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult
     revenue_years = [int(row[0]) for row in connection.execute(
         "SELECT DISTINCT substr(period, 1, 4) FROM national_revenue ORDER BY 1")]
     year_match = _YEAR.search(question)
-    year = int(year_match.group(1)) if year_match else (years or revenue_years or [0])[-1]
+    year = int(year_match.group(1)) if year_match else (year_in_force(years) or (revenue_years or [0])[-1])
     if year not in years:
         missing = (f"{year} оны улсын төсвийн хуулийн мэдээлэл одоогийн санд алга. Санд "
                    f"{', '.join(map(str, years))} оных бий." if years and year_match else
@@ -144,7 +144,7 @@ def _national_answer(connection: sqlite3.Connection, question: str) -> SqlResult
                      f"{_percent(before['amount_100th_mnt'], single('7', other))}")
         ministry_lines.append(line + ".")
     elif year in PREDECESSORS:
-        _, before_rows, _ = _predecessors(connection, year)
+        _, before_rows, _ = _predecessors(connection, year, asked=status)
         if before_rows:
             ministry_lines.append(_as_list(f"{_predecessor_note(year)} Тус тусын төсөв (6.1-р зүйл):", [
                 f"{row['governor']}: {_format_million(row['amount_100th_mnt'])} "

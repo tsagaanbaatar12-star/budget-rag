@@ -1,0 +1,4 @@
+# Only for reading the saved PDFs into CSV (law_originals, investment_annex, investment_versions, audit_tables).
+# The app and the tests do not need it.
+pdfplumber==0.11.11
+PyMuPDF==2.2

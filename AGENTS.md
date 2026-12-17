@@ -88,7 +88,7 @@ link availability require separate checks.
 | Database | Local SQLite file (`data/index/budget_rag.sqlite3`); Supabase only if shared writes are needed | Read-only public data; no server to maintain |
 | UI (later) | Streamlit only, 3 tabs: Chat, Overview, Review | Pure Python, student-friendly |
 | Git | `data/` not versioned, except `data/glossary/`; `eval/` CSVs are versioned; `deploy/budget_rag.sqlite3` (the web app's public index copy) is versioned since 2026-12-10 | Raw data is large; hand-reviewed files must not be lost; the server needs the index |
-| Portfolio orgs (2026-12-09) | Shilendans budget type 31 (the ministry + 53 culture bodies, the list on the ministry's own Shilendans page) and 16391 (34 sport bodies). Not: soum/district culture centers (local budgets), Tourism Development Center (Shilendans files it under the environment ministry) | Type 31 is Shilendans' own definition; the ministry's 2025 internal audit covers "Спортын салбарын 32 байгууллага" |
+| Portfolio orgs (2026-12-09) | Shilendans budget type 31 (the ministry + 53 culture bodies, the list on the ministry's own Shilendans page) and 16391 (34 sport bodies), **and 6 aimag departments since 2026-12-16** (`shilendans.AUDITED_ORGS`: culture in Өвөрхангай, Дархан-Уул, Дорноговь, Сэлэнгэ, Завхан, sport in Орхон): 94 in all. Not: soum/district culture centers (local budgets), Tourism Development Center (Shilendans files it under the environment ministry) | Type 31 is Shilendans' own definition; the ministry's 2025 internal audit covers "Спортын салбарын 32 байгууллага". The 6: Shilendans files them under their aimag, the consolidated audit of the 2025 budget lists them (pages 49–50), the owner added them. They count in every year although only 2025 is proven, as for most of the others (`roster.py`) |
 | Payer vs recipient (2026-12-09) | Totals cover the whole portfolio and always show "Төлсөн байгууллагаар" (who paid). A named portfolio org filters by payer; the Mongolian case ending decides the role ("музейд" received, "музей зарцуулсан" / "яамнаас" paid). Transfers between portfolio orgs are flagged (`internal_transfer`) and warned about (double counting) | Label every number; never add the ministry's transfer and the subordinate's spending of it silently |
 | Reporting completeness (2026-12-09) | Collect Shilendans form 1590 (budget execution by treasury account + econ code; the newest report of each year) and compare its non-salary spending with the payments reported in form 1116, per account and code. Org-years with no form, missing months, a spending line ≥ months × 5M with no payment, a regular > 5M payment absent in an "empty"/missing month, or reported ≥ 20M and ≥ 10% more than spent go to a "тайлагналт дутуу — нягтлах" list (`completeness`). A 1590 account whose detail lines do not add up to its own "НИЙТ ЗАРЛАГА" is not compared | The owner wants under-reporting surfaced prominently; Rule 4 still applies — the list states facts and legitimate causes (salaries and < 5M are not required), never "suspicious" |
 | Non-spending payments (2026-12-09) | Balance returns ("үлдэгдэл төвлөрүүлэв", "төвлөрүүлэх шилжүүлэг", "санхүүжилт буцаан татав"), own-account transfers ("Данс хооронд шилжүүлэв", "шинэ дансанд шилжүүлэв") and revenue transfers ("Орлого төвлөрүүлэв", "орлого хаав") are tagged in `transactions.non_spending` (`ingestion.non_spending_kind`), left out of spending totals, the completeness comparison and the ML, and every answer lists each kind per organization and year; a question about one kind is answered from it | Not spending: form 1590 books returns under 261090, apart from expenses; transfers never leave the org. "Гэрээний үлдэгдэл төлбөр", "дэлгүүрийн буцаалт", "Ахмадын сан", "орлогоос урамшуулал" and mistaken receipts ("нэр данс зөрүү", "НДЗ", "буцсан орлого": the same words mean a refund to the sender or a move to the right own account) stay as spending |
@@ -122,6 +122,7 @@ link availability require separate checks.
 | Which sectors get the money (2026-12-12) | "Монгол улс ямар салбарт хамгийн их мөнгө хуваарилж байна вэ?", "Аль яам хамгийн их төсөвтэй вэ?" (`routing.is_spending_by_sector_question`: which sector / ministry, or the state + "юунд / хуваарил", with a money word; not our ministry's own sectors, taxes or salaries) → the state budget (article 6.1) although "улсын төсөв" is never said; also "ямар салбар … мөнгө авсан" (was the payment ranking). The short answer starts with the 5 largest (or smallest) governors and their share, then says that the law gives money to governors, not sectors, that it is a plan, and the Finance Minister's interest payments; totals and our ministry follow. "аль яам", "ямар яам" are not our ministry (`_MINISTRY`). "хувиарл…" (a common misspelling) = "хуваарил…". Gemini's `national_budget` intent takes `rank` | Owner's screenshot: "Mongol uls ymar ymar salbart hamgiin ih mungu huwiarlaj baina we?" got "санд алга" although the law's table was there: the router needed the words "улсын төсөв". Evals unchanged: main 20/20 without Gemini, hard 16/16 with it |
 | UI redesign, phase 1 (2026-12-15) | Start screen: short title, question box first, 3 examples (the rest folded), closed sidebar, one centered 960 px column; colors and fonts only in `.streamlit/config.toml` (light + dark), no CSS. Chat: one or two budget-law figures are drawn large from `Answer.claims` (the verified `RowClaim`s, never read from the text; payments are left out because a published total can be wrong); lines that start with ⚠ / ℹ and rule 3's sentence stand apart (`answer_blocks`); a message with several requests draws `Answer.parts`, each with its own sources. `claims` and `parts` are for layout only and never in `Answer.text`. Raw errors go to the server log. Overview: the law's budget, then Shilendans payments, whose year and view selectors change only the part under them. «Нягтлах»: 5 categories, one open at a time, reporting gaps 10 at a time, and "nothing found" / "no data" / "failed to load" are three messages | Owner's tasks 1, 3, 4, 5 of 7. Question box on a 360 px phone: 882 → 309 px from the top. 53 answers and 29 tables/lists identical to the version before. |
 | UI phase 2 (2026-12-15) | Only the active tab runs. Keep year and category controls across tabs. Cache index metadata and available years by file and modification time. Show names above bars, 5 of the Overview's 15 bars first. A selected table row reads vertically, missing cells show a dash. | Keep chat independent of Overview and Review work and preserve labels on phones |
+| Budget data gaps (2026-12-16) | Seven gaps closed from official records; what, how much and what is missing: `docs/data_coverage_2026-12.md` (`python -m budget_rag.coverage_report` makes its tables again). (1) The enacted 2027 law and its annex (94 projects = the law's 319,733.1M; `investment_versions.py`); every dated annex is kept, `annex_choice.py` picks the one in force unless the question names the bill, the original or the amendment. (2) Original laws of 2023, 2024, 2025 (`law_originals.py`); 2025's original is the law of 2024-12-12 — November's was vetoed and annulled, and is not held. (3) The National Audit Office's consolidated audits of 2024 and 2025 (`audited_facts`, `sql_audit.py`): totals, capital, additional financing, Table 10's programmes; a printed % and a computed % are named apart. (4) Form 1590 for every month (`collect-execution-months`, `execution_months.py`, `sql_execution_months.py`): blank, 0 and unreadable cells stay apart; one month = the difference of two successive reports with the same accounts; **two years are compared only between the same kinds of account** (last 5 digits). (5) Form 1116 of state enterprises: report group 5, not 117 (`find_other_group`). (6) 42 state-commission conclusions (`project_acceptance.json`, read by a person, no people's names): "дууссан уу?" is answered from them, else rule 3 and the annex's planned years. (7) The ministry's foreign-funded projects report as documents; NSO revenue to 2026-11. Whole audit and monitoring pages get −0.05 in the search unless the question is about an audit or foreign aid | Owner's brief of 2026-12-16. Without the account rule the portfolio's 1–11 month spending "fell 9.0%"; with it, +1.6% (39 orgs). The same rule in `sql_execution.sector_budget_change`: sport 2025 → 2026 −17.5% → −6.4%. Without the penalty the new pages took Hit@1 73% → 68% and one policy answer; with it 73% / 89% / 0.798. Scope: the owner added the 6 departments the same day (94 orgs); ~400 local bodies stay out, the Tourism Development Center (5061) waits for the ministry's answer (section 5 of the report). Amounts in older rows are for 88 orgs. A department's short or inflected name ("Дархан-Уул аймгийн соёлын газрын") finds that department, never the national "Соёл урлагийн газар" (`recipients.name_pattern`); "эхний 9 сард … зарцуулсан" is form 1590 to that month, not the whole year's payments |
 | White and blue, the Overview is home (2026-12-17) | One light theme (`[theme] base = "light"`, white + blue, no `[theme.dark]`): a computer set to dark showed a navy page. Tabs: «Тойм» (opens first), «AI-с асуух», «Нягтлах»; the blue button «AI-с асуух» in the header opens the chat and is hidden there (`webapp.header`, tab names `HOME`, `ASK`, `REVIEW`). Overview order: three figures (the budget in force, its share of the state budget, next year's enacted budget with the change), the yearly chart with each year's total, its law links, then Shilendans payments; every table is folded under them, none dropped. `assets/mascot.svg` is the app's only decoration: the owner's picture redrawn simply (no portrait, no shoe brand, no chain) | Owner: budget information must feel trustworthy, the general figures come first, questions are one click away. Replaces the chat-first start screen and the light + dark colors of "UI redesign, phase 1" |
 | Names in answers (2026-12-09) | SQL answers (totals, rankings) show recipient names exactly as Shilendans publishes them, individuals included; names are masked only in the anomaly / Review view | Shilendans already publishes them; an "unusual" label next to a person's name could read as an accusation |
 | Investment annex (2026-12-13) | Schema v15 upgrades v13/v14 in place. Keep the 2026 sample separate. Use the 2027 bill submitted 2026-08-31 (annex 2, pp. 31–35) for the portfolio's 78 projects. Group by annex sector, year and version. For the museum share use culture projects with музей in the name. Show the year, status and page. | The annual funding and total cost are different measures. An unspecified year for sector totals uses the latest complete bill. |
@@ -144,6 +145,14 @@ src/budget_rag/
                   form 1590 budget execution (`collect-execution`)
   completeness.py reporting completeness: form 1590 execution vs. form 1116 payments, review list
   budget_law.py   state budget law page (legalinfo) → national figures per version, with checks
+  law_originals.py  first-enacted laws 2023–2025 (Word / PDF → text that budget_law reads)
+  investment_versions.py  dated investment annexes 2023–2027 (PDF → CSV, sums checked against the law); annex_choice.py
+                  picks the version a question is about
+  audit_tables.py the two consolidated audits (PDF → audited_facts.csv + search pages); audited_facts.py loads, sql_audit.py answers
+  execution_months.py  form 1590 month by month → accounts with their state; sql_execution_months.py answers
+  project_acceptance.py  state-commission conclusions (project_acceptance.json): is a building finished?
+  roster.py       which organizations are in the portfolio each year, with evidence (a table, not used in answers)
+  coverage_report.py  what an index holds, before / after, as Markdown
   national_revenue.py  NSO tables DT_NSO_0800_002V1 (consolidated budget revenue by type, monthly) and 004V1
                   (local budgets' revenue by type, yearly → `local_revenue`) (`collect-revenue`)
   glossary.py     term matching (stems for inflected forms) + formatting of glossary rows
@@ -203,6 +212,8 @@ PYTHONPATH=src python -m budget_rag eval --questions eval/hard_questions.csv [--
 PYTHONPATH=src python -m budget_rag eval --retrieval [--index …]   # search alone: Hit@1, Hit@5, MRR (37 questions)
 EMBEDDING_PROVIDER=gemini EMBEDDING_MODEL=gemini-embedding-001 PYTHONPATH=src python -m budget_rag reembed --index data/index/budget_rag_gemini-embedding-001.sqlite3   # resumable, on a copy of the index
 PYTHONPATH=src python -m budget_rag collect-execution   # form 1590, newest report per org-year
+PYTHONPATH=src python -m budget_rag collect-execution-months --years 2026 --refresh missing   # form 1590, every month
+PYTHONPATH=src python -m budget_rag.coverage_report --index deploy/budget_rag.sqlite3 [--before OLD]   # coverage tables
 PYTHONPATH=src python -m budget_rag completeness [--year 2025] [--top 15]
 PYTHONPATH=src python -m budget_rag llm-check           # needs .env: LLM_PROVIDER=gemini, GEMINI_API_KEY
 PYTHONPATH=src python -m budget_rag collect-revenue     # NSO revenue by type: consolidated + local (4 requests), then ingest
@@ -240,11 +251,12 @@ python -m pytest
 
 ## Known data limits
 
-- Transactions: 18,456 rows from `collect` (88 portfolio orgs, 2023-01..2026-11; falls back to the
+- Transactions: 19,016 rows from `collect` (94 portfolio orgs, 2023-01..2026-11; falls back to the
   82-row 2025 pilot CSV if absent). Salaries excluded by law; only payments > 5M must be reported, but
   some orgs also report smaller ones (3,029 rows < 5M) — never call a total "all spending".
-  Month statuses (4,136 org-months): submitted 2,684, empty ("nothing over 5M") 1,232, missing 32
-  (4 orgs), no_form 188 (4 orgs publish no form 1116 at all). Answers name missing/no_form months.
+  Month statuses (4,418 org-months): submitted 2,866, empty ("nothing over 5M") 1,424, missing 81
+  (5 orgs; 47 of them Буянт-Ухаа спортын ордон), no_form 47 (one org). 28 "submitted" months have no usable row:
+  19 reports without a line, 9 with a blank amount. Answers name missing/no_form months.
 - Source errors: 3 amounts are impossible (> the portfolio's whole 2026 budget) → `amount_error`; 2 more
   are larger than the payer's whole yearly budget (96.2bn, 5.5bn). All 5 are summed as published and
   warned about: the 2023 published total is 20.5 quadrillion ₮, 72.3bn without them. 33 payments without
@@ -273,16 +285,16 @@ python -m pytest
   `ingestion.mark_duplicates`). For a regular payment an "empty" previous month counts like a missing
   one (owner decision 2026-12-09). Real case: 2024-09 rent + building service; the 2024-08 report is
   "empty" (nothing over 5M) although both are paid every month.
-- Not counted as spending, listed per organization and year: balance returns (220 rows: 4.2bn in 2023,
-  5.8bn in 2024, 5.2bn in 2025; typing variants "төвөлрүүл", "төврөрүүл" and "төвлөрүүлэлт" to Төрийн
+- Not counted as spending, listed per organization and year: balance returns (230 rows: 4.3bn in 2023,
+  6.0bn in 2024, 5.2bn in 2025; typing variants "төвөлрүүл", "төврөрүүл" and "төвлөрүүлэлт" to Төрийн
   сан included), own-account transfers (6 rows, 15.9bn, 14.8bn of it the film fund's 2023 "Данс хооронд
   шилжүүлэв"), revenue transfers (11 rows, 0.2bn). Mistaken receipts (~83 rows, 1.8bn)
   are still counted without a label — not decided.
-- Form 1590 (18,739 lines, 2023..2026-11): its layout varies (tree ids or not, flat lists, doubled
+- Form 1590 (19,876 lines, 2023..2026-11): its layout varies (tree ids or not, flat lists, doubled
   lines, blank/IBAN/named accounts — `completeness.detail_lines`). 380 of 570 org-year-accounts add up
   to their own "НИЙТ ЗАРЛАГА", 107 do not (all in id-less older layouts) → 43 org-years not compared.
   "…34410" payments (22.6bn) count for the "…34010" budget account; other look-alike payment accounts
-  (43.2bn) are not merged. Completeness list: 99 of 352 org-years (docs/data_collection.md).
+  (43.2bn) are not merged. Completeness list: 94 of 376 org-years (docs/data_collection.md).
 - Salaries (form 1590): 2026 is not comparable with 2025 yet: 12 organizations' newest report has no salary
   line (e.g. the Arkhangai and Bulgan sport departments publish only a heating/electricity account), Chinggis
   Khaan museum and the Drama theatre report 0 spent, 4 have an older report. Oirad theatre's 2025 report has
@@ -290,7 +302,7 @@ python -m pytest
 - A question about another kind of cost ("томилолтод / шатахуунд хэд зарцуулсан бэ?") still gets the total of all
   form 1116 payments: no template by category yet (form 1590 has the lines).
 - 2026 monthly schedule units are unverified; investment CSV is a sample, not a full list.
-- State budget law 2023 (amended 2023-06-16; no first-enacted text): expenditure 16,949,914.6M, balanced
+- State budget law 2023 (amended 2023-06-16; the original of 2022-11-11 is held since 2026-12-16): expenditure 16,949,914.6M, balanced
   revenue 15,184,583.6M, 38 governors, 7 = 6.1 + 6.2 − 5 exact. No row for our ministry: culture 1.87%, sport
   committee 0.66% (shown apart). No article 3 row for culture.
 - State budget's taxes by type are computed (consolidated − social insurance − local, NSO 002V1 + 004V1,
@@ -300,7 +312,7 @@ python -m pytest
   year (2025) is used and the answer says so.
 - State budget laws 2024 and 2025: legalinfo shows only the final amended text (2024-08-30: expenditure
   22,677,835.3M, the ministry 575,318.0M = 2.54%; 2025-07-09: 22,564,282.9M, 440,866.4M = 1.95%), so the
-  first-enacted figures of those years are not in the database. The ministry's budget_facts rows (other
+  first-enacted figures come from parliament's own files (2026-12-16: 2023-11-10, 2024-12-12). The ministry's budget_facts rows (other
   statuses: limit, bill, investment annex) exist for 2026 only.
 - State budget law 2026 (`data/.../laws/2026_tosviin_tuhai_huuli_legalinfo.html`): amended
   expenditure 23,950,824.8M (first enacted 22,885,159.5M), the ministry 1.91% (2.23%). Article 7 =

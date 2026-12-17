@@ -49,7 +49,7 @@ Output: `Coverage`.
 A status says what the index holds, not that money was or was not spent: no payment rows never means zero.
 
 A month of form 1590 without `org_id` is checked organization by organization: only reports cut off at that month
-count (the index keeps the newest report of each year, so a later report does not give the earlier month). The status
+count (a later report does not give the earlier month). The status
 is "available" only when every organization of the portfolio has a usable report at that month, else "partial": a
 figure then covers facts["org_ids"]["available"] and ["partial"] alone, never the whole portfolio. facts also has
 "cutoff", "covered_orgs", "portfolio_orgs" and "report_months" (how many organizations per cut-off month).
@@ -76,6 +76,7 @@ from .spending_kind import spending_by_org
 from .sql_budget import PREDECESSORS, _law_citation, _predecessors, ministry_law_by_year
 from .sql_common import SHILENDANS_URL, SqlResult, monthly_report_url, payment_source
 from .sql_execution import EXECUTION_SOURCE, _execution_source, execution_by_org
+from .sql_execution_months import at_month, report_state
 
 NSO_REVENUE_URL = "https://www2.1212.mn/tables.aspx?TBL_ID=DT_NSO_0800_002V1"
 STATISTICS_SOURCE = "[ССАЖЗЯ, салбарын статистик мэдээлэл](https://mocsty.gov.mn/news/statistic)"
@@ -223,6 +224,12 @@ def _law_coverage(connection: sqlite3.Connection, query: CoverageQuery) -> Cover
                       nearby=nearby)
     wanted = [year] if year is not None else sorted(held)
     if query.version and not any(query.version in held[y] for y in wanted):
+        _, rows, _ = (_predecessors(connection, year, _LAW_METRICS[metric], query.version)
+                      if scope == "ministry" and year is not None else ("", [], 0))
+        if rows and query.version == ORIGINAL:  # 2024: enacted with culture and sport apart
+            return answer("available", f"{year} оны {label.lower()}: {query.version} санд бий. Соёл, спорт тусдаа багцтай "
+                          "байсан, нэмээгүй: " + ", ".join(row["governor"] for row in rows) + ".",
+                          (f"[Монгол Улсын {year} оны төсвийн тухай хууль — {ORIGINAL}, 6.1-р зүйл]({rows[0]['source_url']})",))
         nearby = [Nearby(f"{y} оны {', '.join(held[y])} санд бий.", tuple(held[y].values())) for y in wanted[-1:]]
         return answer("not_in_index", f"{NO_INFO}. {', '.join(map(str, wanted))} оны {query.version} санд алга.",
                       nearby=nearby)
@@ -326,10 +333,15 @@ def _nearest_payments(connection: sqlite3.Connection, org_id: int, period: str) 
 
 # --- form 1590 ---
 
-def _execution_states(connection: sqlite3.Connection, year: int, metric: str) -> dict[int, tuple]:
-    """{org_id: (state, the reading of its report)}, by the same checks the answers use."""
+def _execution_states(connection: sqlite3.Connection, year: int, metric: str,
+                      month: int | None = None) -> dict[int, tuple]:
+    """{org_id: (state, the reading of its report)}, by the same checks the answers use. With `month`, the report
+    cut off at that month where the index holds it, else the newest of the year."""
     if metric == "total":
-        items = execution_by_org(connection, year)
+        newest = {item.org_id: item for item in execution_by_org(connection, year)}
+        if month is not None:
+            newest.update(at_month(connection, f"{year}-{month:02d}"))
+        items = list(newest.values())
         usable = {item.org_id: item.used_accounts > 0 and item.approved >= 0 and item.executed >= 0 for item in items}
     else:
         items = spending_by_org(connection, year)
@@ -416,7 +428,7 @@ def _execution_coverage(connection: sqlite3.Connection, query: CoverageQuery) ->
                         nearby=nearby_held)
 
     years = [year] if year is not None else sorted(newest)
-    found = {y: _execution_states(connection, y, metric) for y in years}
+    found = {y: _execution_states(connection, y, metric, month) for y in years}
     if org_id is None and month is not None:
         return _execution_month(connection, query, found[year])
     if org_id is not None:
@@ -443,12 +455,14 @@ def _execution_coverage(connection: sqlite3.Connection, query: CoverageQuery) ->
 
     if org_id is not None and year is not None:
         state, item = found[year][org_id]
-        report_month = newest[year]
+        report_month = item.report_month
         source = f"[{name} — Шилэн дансны {report_month} төсвийн гүйцэтгэлийн тайлан (маягт 1590)]({item.source_url})"
         if month is not None and month != int(report_month[5:]):
             return Coverage(
                 query, "not_in_index",
-                f"{NO_INFO}. {name}: {year} оны {month}-р сараар тасалсан гүйцэтгэл алга.", (source,),
+                f"{NO_INFO}. {name}: {year} оны {month}-р сараар тасалсан гүйцэтгэл алга."
+                + (f" {state_words}." if (state_words := report_state(connection, org_id, f"{year}-{month:02d}")) else ""),
+                (source,),
                 nearby=(Nearby(f"Санд {report_month} хүртэлх өссөн дүнтэй тайлан л бий.", (source,)),))
         cutoff = "" if month is None else f" {month}-р сар нь таслах сар, дан ганц {month}-р сарын зарцуулалт биш."
         if state == "unusable":
@@ -653,21 +667,21 @@ def _coverage_answer(connection: sqlite3.Connection) -> SqlResult:
 
 def _investment_coverage(connection: sqlite3.Connection, query: CoverageQuery) -> Coverage:
     """Published annexes kept in the index, grouped by year and budget status."""
-    from .investment_annex import AMENDMENT_STATUS, STATUS
+    from .annex_choice import IN_FORCE_FIRST
 
-    if query.version not in {None, STATUS, AMENDMENT_STATUS}:
+    if query.version not in {None, *IN_FORCE_FIRST}:
         raise ValueError("investment_annex: unknown version")
     rows = connection.execute(
-        "SELECT fiscal_year, budget_status, source_url, COUNT(DISTINCT project_id) "
+        "SELECT fiscal_year, budget_status, source_url, COUNT(*) "
         "FROM investments WHERE record_type = 'project' AND source_page IS NOT NULL "
-        "AND budget_status IN (?, ?) AND (? IS NULL OR sector = ?) "
+        "AND (? IS NULL OR sector = ?) "
         "AND (? IS NULL OR province_or_city = ?) "
-        "GROUP BY fiscal_year, budget_status, source_url ORDER BY fiscal_year",
-        (STATUS, AMENDMENT_STATUS, query.scope, query.scope, query.place, query.place),
+        "GROUP BY fiscal_year, budget_status, source_url ORDER BY fiscal_year, as_of",
+        (query.scope, query.scope, query.place, query.place),
     ).fetchall()
     selected = [row for row in rows if query.year in (None, row[0]) and query.version in (None, row[1])]
     if not selected or query.month is not None or query.daily:
-        nearby = tuple(Nearby(f"{year} он · {status} · {count} төсөл.", (f"[2-р хавсралт]({url})",))
+        nearby = tuple(Nearby(f"{year} он · {status} · {count} төсөл.", (f"[{status}]({url})",))
                        for year, status, url, count in rows)
         return Coverage(query, "not_in_index", f"{NO_INFO}. Асуусан хүрээний хөрөнгө оруулалтын хавсралт алга."
                         + (" Хавсралтад жилийн санхүүжилт бий." if query.month is not None or query.daily else ""),
@@ -675,7 +689,7 @@ def _investment_coverage(connection: sqlite3.Connection, query: CoverageQuery) -
     scope = f"{query.scope} салбар" if query.scope else "Сайдын багц"
     if query.place:
         scope += f" · {query.place}"
-    sources = tuple(f"[{year} он · {status} · 2-р хавсралт]({url})" for year, status, url, _ in selected)
+    sources = tuple(f"[{year} он · {status}]({url})" for year, status, url, _ in selected)
     periods = {status: _years({y for y, s, *_ in selected if status == s}) for status in {r[1] for r in selected}}
     lines = "\n".join(f"- {year} он · {status} · {count} төсөл." for year, status, _, count in selected)
     return Coverage(query, "available", f"{scope} · санд байгаа хөрөнгө оруулалтын хавсралт\n\n{lines}",

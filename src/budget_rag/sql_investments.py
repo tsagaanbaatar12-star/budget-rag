@@ -6,6 +6,10 @@ import re
 import sqlite3
 from decimal import Decimal
 
+from .annex_choice import (
+    ASKS_AMENDED, ASKS_BILL, ASKS_ENACTED, ASKS_ORIGINAL, ORIGINALS, annex_name, annex_notes, annexes_asked,
+    choose, held_versions,
+)
 from .investment_annex import AMENDMENT_STATUS, STATUS
 from .population import CAPITAL, COUNTRY
 from .verification import RowClaim
@@ -36,25 +40,20 @@ def local_center_answer(connection: sqlite3.Connection, question: str) -> SqlRes
                          "Жишээ нь «[Аймгийн нэр] аймгийн [сумын нэр] суманд соёлын төв барихаар "
                          "төсөвлөсөн үү?» гэж асуугаарай. Оныг мэдэж байвал нэмээрэй.", ())
     years = {int(year) for year in _YEAR.findall(question)}
-    status = None
-    if re.search(r"анх\s+батал|батлагд|гүйцэтгэл", question, re.I):
+    annexes = annexes_asked(connection, question)
+    if re.search(r"гүйцэтгэл", question, re.I) or (
+            (ASKS_ENACTED.search(question) or ASKS_ORIGINAL.search(question))
+            and not any(status in ORIGINALS for _, status in annexes)):
         return _MISSING
-    if re.search(r"тодотго", question, re.I):
-        status = AMENDMENT_STATUS
-    elif re.search(r"өргөн\s+мэдүүл|төсвийн\s+төсөл", question, re.I):
-        status = STATUS
     rows = connection.execute(
         "SELECT * FROM investments WHERE record_type='project' AND source_page IS NOT NULL "
-        "AND kind='Барилга байгууламж' AND budget_status IN (?, ?) ORDER BY fiscal_year, csv_row",
-        (AMENDMENT_STATUS, STATUS),
-    )
+        "AND kind='Барилга байгууламж' ORDER BY fiscal_year, csv_row").fetchall()
     place = (province[1].casefold(), soum[1].casefold())
     matches = [
         row for row in rows
         if (row["province_or_city"].strip().casefold(), row["soum_or_district"].casefold().split(" сум", 1)[0].strip()) == place
         and _LOCAL_CENTER.search(row["project_name"])
-        and (not years or row["fiscal_year"] in years)
-        and (status is None or row["budget_status"] == status)
+        and (row["fiscal_year"], row["budget_status"]) in annexes
     ]
     if not matches:
         return _MISSING
@@ -78,9 +77,14 @@ def _source(rows: list[sqlite3.Row]) -> tuple[str, ...]:
     pages = sorted({row["source_page"] for row in rows})
     location = ", ".join(map(str, pages))
     code = f", {first['project_id']}" if len(rows) == 1 else ""
-    source = "төсвийн тодотгол" if first["budget_status"] == AMENDMENT_STATUS else "төсвийн тухай хуулийн төсөл"
+    if not first["project_id"] and len(rows) == 1 and first["law_no"]:  # the 2023 annex prints no project codes
+        code = f", {first['law_no']}-р мөр"
+    # The 2026 amendment and the 2027 bill keep their wording; every other status names its own document.
+    source, annex = {
+        AMENDMENT_STATUS: ("төсвийн тодотгол", "2-р хавсралт, "), STATUS: ("төсвийн тухай хуулийн төсөл", "2-р хавсралт, "),
+    }.get(first["budget_status"], (f"төсвийн {first['budget_status']}", ""))
     return (f"[{first['fiscal_year']} оны {source}, {first['source_status']}, "
-            f"2-р хавсралт, х. {location}{code}]({first['source_url']}#page={pages[0]})",)
+            f"{annex}х. {location}{code}]({first['source_url']}#page={pages[0]})",)
 
 
 def project_fields(connection: sqlite3.Connection, year: int, version: str, project_id: str,
@@ -199,18 +203,14 @@ def _project_cost_change(connection: sqlite3.Connection, question: str) -> SqlRe
     code = _PROJECT_CODE.search(question)
     project = re.sub(r"\s+", "", code[0]).upper() if code else None
     years = {int(year) for year in _YEAR.findall(question)}
-    status = None
-    if re.search(r"тодотго|4,?\s*5\s+дахь\s+хэлэлц", question, re.I):
-        status = AMENDMENT_STATUS
-    elif re.search(r"өргөн\s+мэдүүл|төсвийн\s+төсөл", question, re.I):
-        status = STATUS
+    held = held_versions(connection)
     matches = [row for row in connection.execute(
         "SELECT * FROM investments WHERE record_type='project' AND source_page IS NOT NULL "
-        "AND budget_status IN (?, ?) ORDER BY fiscal_year DESC, csv_row", (AMENDMENT_STATUS, STATUS))
+        "ORDER BY fiscal_year DESC, csv_row")
         if (row["project_id"] == project if project else
             row["kind"] == "Барилга байгууламж" and _NATURAL_HISTORY.search(row["project_name"]))
         and (not years or row["fiscal_year"] in years)
-        and (status is None or row["budget_status"] == status)]
+        and row["budget_status"] == choose(held, row["fiscal_year"], question)]
     if not matches:
         return _MISSING
     latest_year = matches[0]["fiscal_year"]
@@ -251,32 +251,27 @@ def project_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     if is_heritage_projects_question(question):
         return heritage_projects_answer(connection, question)
     years = set(_YEAR.findall(question))
-    if len(years) > 1 or re.search(r"анх\s+баталсан\s+хууль|батлагдсан\s+хууль|гүйцэтгэл|бодитоор", question, re.I):
+    if len(years) > 1 or re.search(r"гүйцэтгэл|бодитоор", question, re.I):
         return _MISSING
     if is_project_cost_change(question):
         return _project_cost_change(connection, question)
-    if re.search(r"батлагд|баталсан", question, re.I) or (
-            re.search(r"өртөг", question, re.I) and not (_NATURAL_HISTORY.search(question) or _PROJECT_CODE.search(question))):
+    if re.search(r"өртөг", question, re.I) and not (_NATURAL_HISTORY.search(question) or _PROJECT_CODE.search(question)):
         return _MISSING
     code = _PROJECT_CODE.search(question)
-    amendment = bool(re.search(r"тодотго|4,?\s*5\s+дахь\s+хэлэлц", question, re.I))
-    draft = bool(re.search(r"өргөн\s+мэдүүл|төсвийн\s+төсөл", question, re.I))
-    year = int(next(iter(years))) if years else (2026 if amendment else None)
-    if (amendment and year != 2026) or (draft and year == 2026 and not amendment):
-        return _MISSING
-    if year is None:
-        project = re.sub(r"\s+", "", code[0]).upper() if code else None
-        year = connection.execute(
-            "SELECT MAX(fiscal_year) FROM investments WHERE record_type = 'project' "
-            "AND (source_page IS NOT NULL OR ? IS NOT NULL) AND (? IS NULL OR project_id = ?) "
-            "AND (? = 0 OR budget_status = ?)",
-            (project, project, project, int(draft), STATUS)).fetchone()[0]
-    status = AMENDMENT_STATUS if year == 2026 else STATUS
-    rows = connection.execute(
-        "SELECT * FROM investments WHERE fiscal_year = ? AND budget_status = ? AND record_type = 'project' "
-        "ORDER BY csv_row", (year, status)).fetchall()
-    if not rows:
-        if year == 2026 and code and not amendment and not draft:
+    project = re.sub(r"\s+", "", code[0]).upper() if code else None
+    held = held_versions(connection)
+    # Without a year: the newest one whose annex, in the version asked about, has the project.
+    candidates = [int(next(iter(years)))] if years else sorted({year for year, _ in held}, reverse=True)
+    for year in candidates:
+        status = choose(held, year, question)
+        rows = connection.execute(
+            "SELECT * FROM investments WHERE fiscal_year = ? AND budget_status = ? AND record_type = 'project' "
+            "ORDER BY csv_row", (year, status)).fetchall() if status else []
+        if rows and (years or project is None or any(row["project_id"] == project for row in rows)):
+            break
+    else:
+        if code and (not years or years == {"2026"}) and not any(
+                asks.search(question) for asks in (ASKS_AMENDED, ASKS_BILL, ASKS_ORIGINAL, ASKS_ENACTED)):
             from .sql_budget import _investment_answer
 
             return _investment_answer(connection, question)
@@ -362,10 +357,11 @@ def investment_by_place_answer(connection: sqlite3.Connection, question: str) ->
     on its own, never added to the other."""
     sectors = [name for name, pattern in _SECTORS if re.search(pattern, question, re.I)]
     years = {int(year) for year in _YEAR.findall(question)}
-    rows = connection.execute(
-        "SELECT * FROM investments WHERE record_type = 'project' AND source_page IS NOT NULL "
-        "AND budget_status IN (?, ?) ORDER BY fiscal_year, csv_row", (AMENDMENT_STATUS, STATUS)).fetchall()
-    rows = [row for row in rows if (not sectors or row["sector"] in sectors) and (not years or row["fiscal_year"] in years)]
+    annexes = annexes_asked(connection, question, years=years)
+    rows = connection.execute("SELECT * FROM investments WHERE record_type = 'project' AND source_page IS NOT NULL "
+                              "ORDER BY fiscal_year, csv_row").fetchall()
+    rows = [row for row in rows if (not sectors or row["sector"] in sectors)
+            and (row["fiscal_year"], row["budget_status"]) in annexes]
     if not rows:
         return _MISSING
     what = " ба ".join(name.lower() for name in sectors) + "ын салбарын" if sectors else "яамны багцын"
@@ -459,20 +455,22 @@ def is_place_projects_question(question: str) -> bool:
 
 
 def place_projects_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
-    """The named aimag's projects in the 2026 amendment annex and the 2027 bill, each annex apart, the sector asked
+    """The named aimag's projects in the annexes asked about (annex_choice), each annex apart, the sector asked
     about first; another sector's projects are named when the one asked about has none."""
     place = place_named(question)
     sectors = [name for name, pattern in _SECTORS if re.search(pattern, question, re.I)]
     years = {int(year) for year in _YEAR.findall(question)}
-    rows = [row for row in connection.execute(
-        "SELECT * FROM investments WHERE record_type = 'project' AND source_page IS NOT NULL "
-        "AND budget_status IN (?, ?) ORDER BY fiscal_year, csv_row", (AMENDMENT_STATUS, STATUS))
-        if row["province_or_city"].strip() == place and (not years or row["fiscal_year"] in years)]
+    annexes = annexes_asked(connection, question, years=years)
+    rows = [row for row in connection.execute("SELECT * FROM investments WHERE record_type = 'project' "
+                                              "AND source_page IS NOT NULL ORDER BY fiscal_year, csv_row")
+            if row["province_or_city"].strip() == place and (row["fiscal_year"], row["budget_status"]) in annexes]
     where = place if place == "Улаанбаатар" else f"{place} аймаг"
     asked = [row for row in rows if not sectors or row["sector"] in sectors]
     if not rows:
-        return SqlResult(f"Энэ талаарх мэдээлэл одоогийн санд алга. Хөрөнгө оруулалтын хавсралтуудад (2026 оны "
-                         f"тодотгол, 2027 оны төсөл) {where}т яамны багцын төсөл алга.", ())
+        names = ", ".join(annex_name(*annex) for annex in annexes)
+        return SqlResult("Энэ талаарх мэдээлэл одоогийн санд алга. " + (
+            f"Хөрөнгө оруулалтын хавсралтуудад ({names}) {where}т яамны багцын төсөл алга." if names else
+            "Асуусан оны хөрөнгө оруулалтын хавсралт алга."), ())
     what = " ба ".join(name.lower() for name in sectors) + "ын салбарын" if sectors else "яамны багцын"
     short, lines = [], []
     if sectors and not asked:
@@ -493,8 +491,8 @@ def place_projects_answer(connection: sqlite3.Connection, question: str) -> SqlR
         names = ", ".join(sorted({row["sector"].lower() for row in others}))
         short.append(f"Үүнээс гадна {names}ын {len(others)} төсөл бий (дэлгэрэнгүйд).")
         lines.append("**Бусад салбар**\n" + "\n".join(_detail(row) for row in others))
-    note = ("Эдгээр нь тухайн жилд олгохоор төлөвлөсөн санхүүжилт, бодит зарцуулалт биш. 2026 оных нь тодотголын "
-            "хавсралт, 2027 оных нь УИХ-д өргөн мэдүүлсэн төслийн хавсралт, хоёрыг нэмээгүй.")
+    note = ("Эдгээр нь тухайн жилд олгохоор төлөвлөсөн санхүүжилт, бодит зарцуулалт биш. "
+            + annex_notes(list(dict.fromkeys((row["fiscal_year"], row["budget_status"]) for row in rows))))
     sources = tuple(dict.fromkeys(source for year in dict.fromkeys(row["fiscal_year"] for row in rows)
                                   for source in _source([row for row in rows if row["fiscal_year"] == year])))
     return SqlResult("\n\n".join(lines) + "\n\n" + note, sources, summary="\n\n".join(short) + "\n\n" + note)
@@ -507,20 +505,17 @@ def place_projects_answer(connection: sqlite3.Connection, question: str) -> SqlR
 _BUILD_OR_REPAIR = re.compile(r"барилг|барих|засвар", re.IGNORECASE)
 _KINDS = (("Барилга байгууламж", "барилга байгууламж"), ("Их засвар", "их засвар, сэргээн засварлалт"),
           ("Тоног төхөөрөмж", "тоног төхөөрөмж"), ("ТЭЗҮ", "ТЭЗҮ, зураг төсөв"))
-_ANNEXES = ((2026, AMENDMENT_STATUS, "2026 оны тодотголын хавсралт (батлагдсан)"),
-            (2027, STATUS, "2027 оны төсвийн төсөл (УИХ-д өргөн мэдүүлсэн)"))
 _HERITAGE = re.compile(r"дурсгал|соёлын\s+өв|түүх(?:эн|ийн)?,?\s+соёлын|хийд|дуган|сүм", re.IGNORECASE)
 _HERITAGE_PROJECT = re.compile(r"сэргээн\s+засвар|соёлын\s+өв|хийд|дуган|ордон|дурсгал|хүрээ(?!лэн)", re.IGNORECASE)
 _WHOLE_SECTOR = re.compile(r"салбарын\s+төрийн\s+өмчийн", re.IGNORECASE)  # all the sector's buildings, not heritage
 _THIS_YEAR = re.compile(r"энэ\s+(?:он|жил)", re.IGNORECASE)
 
 
-def _annexes(question: str) -> list[tuple[int, str, str]]:
+def _annexes(connection: sqlite3.Connection, question: str) -> list[tuple[int, str, str]]:
     years = {int(year) for year in _YEAR.findall(question)}
     if _THIS_YEAR.search(question):
         years.add(2026)
-    chosen = [annex for annex in _ANNEXES if not years or annex[0] in years]
-    return chosen
+    return [(year, status, annex_name(year, status)) for year, status in annexes_asked(connection, question, years=years)]
 
 
 def _annex_rows(connection: sqlite3.Connection, year: int, status: str, sector: str | None) -> list[sqlite3.Row]:
@@ -532,7 +527,7 @@ def _annex_rows(connection: sqlite3.Connection, year: int, status: str, sector: 
 def sector_works_answer(connection: sqlite3.Connection, sector: str, question: str) -> SqlResult:
     """A sector's building, repair and equipment projects in each annex, by kind."""
     short, details, sources = [], [], []
-    for year, status, name in _annexes(question):
+    for year, status, name in _annexes(connection, question):
         rows = _annex_rows(connection, year, status, sector)
         if not rows:
             continue
@@ -569,7 +564,7 @@ def is_heritage_projects_question(question: str) -> bool:
 def heritage_projects_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
     """Restoration of historic and cultural sites: the annex projects whose names say so."""
     short, details, sources = [], [], []
-    for year, status, name in _annexes(question):
+    for year, status, name in _annexes(connection, question):
         found = [row for row in _annex_rows(connection, year, status, None)
                  if _HERITAGE_PROJECT.search(row["project_name"]) and row["sector"] == "Соёл"]
         rows = [row for row in found if not _WHOLE_SECTOR.search(row["project_name"])]

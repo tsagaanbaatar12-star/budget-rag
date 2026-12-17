@@ -15,7 +15,9 @@ from .config import DATA_ROOT, GLOSSARY_PATH, TRANSACTIONS_PATH, Settings
 from .db import connect
 from .embeddings import create_embedder
 from .glossary import load_glossary
-from . import budget_law, culture_statistics, investment_annex, legal_corpus, national_revenue, population, recipients
+from .law_originals import ORIGINAL_LAWS
+from . import (audited_facts, budget_law, culture_statistics, execution_months, investment_annex, investment_versions,
+               legal_corpus, national_revenue, population, recipients)
 from .recipients import base_key, canonical_recipient, loose_key, name_key
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .months import shift_month
@@ -184,9 +186,9 @@ def chunk_header(entry: dict) -> str:
 
 def _load_corpus(connection: sqlite3.Connection, settings: Settings, limit: int | None) -> tuple[int, bool]:
     sources = [CORPUS]
-    supplemental = CORPUS.with_name(legal_corpus.CORPUS_NAME)
-    if limit is None and supplemental.is_file():
-        sources.append(supplemental)
+    for name in (legal_corpus.CORPUS_NAME, audited_facts.CORPUS_NAME):
+        if limit is None and CORPUS.with_name(name).is_file():
+            sources.append(CORPUS.with_name(name))
     digest = ":".join([*(_sha256(path) for path in sources), f"format{CHUNK_FORMAT}"])
     scope = f"corpus:{limit if limit is not None else 'all'}"
     model = settings.embedding_model
@@ -561,8 +563,9 @@ def _load_report_months(connection: sqlite3.Connection, path: Path) -> list[dict
     rows = [row for _, row in _csv_rows(path)] if path.is_file() else []
     connection.execute("DELETE FROM report_months")
     connection.executemany(
-        "INSERT OR REPLACE INTO report_months(org_id, report_month, status) VALUES (?, ?, ?)",
-        [(int(row["org_id"]), row["report_month"], row["status"]) for row in rows],
+        "INSERT OR REPLACE INTO report_months(org_id, report_month, status, line_count, note) VALUES (?, ?, ?, ?, ?)",
+        [(int(row["org_id"]), row["report_month"], row["status"], int(row["line_count"]) if row.get("line_count") else None,
+          row.get("note") or "") for row in rows],
     )
     return rows
 
@@ -684,15 +687,21 @@ def mark_duplicates(records: list[dict], reported: dict[int, set[str]] | None = 
 def _load_national_budget(connection: sqlite3.Connection) -> tuple[int, bool]:
     """Every saved State Budget Law page (budget_law.BUDGET_LAWS); a year whose page is missing is skipped."""
     present = {year: (path, url) for year, (path, url) in budget_law.BUDGET_LAWS.items() if path.is_file()}
-    digest = hashlib.sha256(" ".join(f"{year}:{_sha256(path)}" for year, (path, _) in sorted(present.items()))
+    originals = [law for law in ORIGINAL_LAWS.values() if law.text_path.is_file()]
+    digest = hashlib.sha256(" ".join([f"{year}:{_sha256(path)}" for year, (path, _) in sorted(present.items())]
+                                     + [f"{law.fiscal_year}:{_sha256(law.text_path)}" for law in originals])
                             .encode()).hexdigest()
     if not _needs_sync(connection, "national_budget", digest):
         return connection.execute("SELECT COUNT(*) FROM national_budget").fetchone()[0], False
+    parsed = [row for year, (path, url) in sorted(present.items()) for row in budget_law.parse_law(path, year, url)]
+    held = {(row.fiscal_year, row.status) for row in parsed}
+    for law in originals:  # legalinfo shows these years' amended text only
+        if (law.fiscal_year, budget_law.ORIGINAL) not in held:
+            parsed += budget_law.parse_original(law)
     rows = [
         (r.fiscal_year, r.status, r.as_of, r.article, r.row_no, r.governor, r.item, r.level,
          _amount_hundredths(str(r.amount_million), million=True), r.source_url)
-        for year, (path, url) in sorted(present.items())
-        for r in budget_law.parse_law(path, year, url)
+        for r in parsed
     ]
     connection.execute("DELETE FROM national_budget")
     connection.executemany(
@@ -770,6 +779,51 @@ def _load_investment_bill(connection: sqlite3.Connection, *, amendment: bool = F
         "VALUES (?, 'project', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
     _mark_sync(connection, key, digest)
     return len(rows), True
+
+
+def _load_investment_versions(connection: sqlite3.Connection) -> tuple[int, bool]:
+    """Each dated annex of investment_versions.VERSIONS as rows of its own; a missing CSV is skipped."""
+    total, changed = 0, False
+    for version in investment_versions.VERSIONS:
+        where, key = "fiscal_year = ? AND budget_status = ? AND as_of = ?", (version.year, version.status, version.as_of)
+        count = connection.execute(f"SELECT COUNT(*) FROM investments WHERE {where}", key).fetchone()[0]
+        if version.csv.is_file():
+            digest = _sha256(version.csv)
+            if count != version.count or _needs_sync(connection, version.key, digest):
+                rows = _annex_version_rows(version)
+                connection.execute(f"DELETE FROM investments WHERE {where}", key)
+                connection.executemany(
+                    "INSERT INTO investments(csv_row, record_type, sector, project_id, project_name, province_or_city, "
+                    "soum_or_district, total_cost_100th_mnt, annual_funding_100th_mnt, source_url, source_status, "
+                    "fiscal_year, budget_status, category, kind, start_year, end_year, initial_cost_100th_mnt, "
+                    "latest_cost_100th_mnt, source_page, governor, as_of, law_no) "
+                    "VALUES (?, 'project', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+                _mark_sync(connection, version.key, digest)
+                count, changed = len(rows), True
+        total += count
+    return total, changed
+
+
+def _annex_version_rows(version: investment_versions.AnnexVersion) -> list[tuple]:
+    rows, funding = [], {}
+    for csv_row, row in _csv_rows(version.csv):
+        initial, latest, total, year_funding = (
+            _amount_hundredths(row[f"{field}_million"], million=True) for field in ("initial", "latest", "total", "funding"))
+        if not row["project_name"] or not row["page"] or total is None or year_funding is None:
+            raise ValueError(f"{version.csv.name} мөр {csv_row} дутуу байна.")
+        funding[row["governor"]] = funding.get(row["governor"], 0) + year_funding
+        rows.append((csv_row, row["sector"], row["project_id"], row["project_name"], row["province_or_city"],
+                     row["soum_or_district"], total, year_funding, version.url, version.source_status, version.year,
+                     version.status, "Музей" if "музей" in row["project_name"].casefold() else "", row["kind"],
+                     int(row["start_year"]), int(row["end_year"]), initial, latest, int(row["page"]), row["governor"],
+                     version.as_of, row["law_no"]))
+    if len(rows) != version.count:
+        raise ValueError(f"{version.csv.name}: {len(rows)} төсөл, {version.count} байх ёстой.")
+    for governor, expected in version.funding.items():
+        gap = abs(funding.get(governor, 0) - _amount_hundredths(expected, million=True))
+        if gap > _amount_hundredths("1", million=True):  # printed lines are rounded to 0.1 million
+            raise ValueError(f"{version.csv.name}: {governor} — төслүүдийн нийлбэр хуулийн дүнгээс зөрж байна.")
+    return rows
 
 
 def _load_investments(connection: sqlite3.Connection) -> tuple[int, bool]:
@@ -892,6 +946,9 @@ def ingest_all(index_path: Path, settings: Settings, limit: int | None = None) -
                 "investments": _load_investments(connection),
                 "investment_bill": _load_investment_bill(connection),
                 "investment_amendment": _load_investment_bill(connection, amendment=True),
+                "investment_versions": _load_investment_versions(connection),
+                "execution_months": execution_months.load(connection),
+                "audited_facts": audited_facts.load(connection),
                 "culture_statistics": culture_statistics.load_statistics(connection),
             }
     finally:

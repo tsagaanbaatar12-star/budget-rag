@@ -2,8 +2,8 @@
 
 The page has two tabs we use: "Эрх зүйн акт" (the law in force, amendments included) and
 "Анхны эх" (the text as first enacted). Both hold the same articles. legalinfo does not serve
-"Анхны эх" for every law (the 2024 and 2025 laws have none, 2026-12-10): then only the law in force
-is read, and the first-enacted figures are simply absent (never guessed).
+"Анхны эх" for every law (the 2023, 2024 and 2025 laws have none): the text as enacted then comes from
+parliament's own files (law_originals.py), and where no file is saved the figures are simply absent.
 
   3    revenue each budget governor (ТЕЗ) collects, with the collecting agencies
   4    balanced revenue (one figure)
@@ -41,6 +41,8 @@ BUDGET_LAWS = {
            "https://legalinfo.mn/mn/detail?lawId=17333359498301"),
     2026: (LAWS_DIR / "2026_tosviin_tuhai_huuli_legalinfo.html",
            "https://legalinfo.mn/mn/detail?lawId=17434225418322"),
+    2027: (LAWS_DIR / "2027_tosviin_tuhai_huuli_legalinfo.html",   # enacted 2026-11-13, never amended so far
+           "https://legalinfo.mn/mn/detail?lawId=17945013167532"),
 }
 ORIGINAL = "анх баталсан хууль"
 AMENDED = "тодотгосон хууль"
@@ -83,6 +85,12 @@ def parse_law(path: Path, fiscal_year: int, url: str) -> list[LawRow]:
     if amended_on:  # never amended -> the in-force text is the original one
         rows += _version(in_force, fiscal_year, AMENDED, amended_on[-1], url)
     return rows
+
+
+def parse_original(law) -> list[LawRow]:
+    """The first-enacted version from the text law_originals.py prepared."""
+    lines = law.text_path.read_text(encoding="utf-8").splitlines()
+    return _version(lines, law.fiscal_year, ORIGINAL, law.enacted_on, law.url)
 
 
 def _has_tab(page: str, label: str) -> bool:

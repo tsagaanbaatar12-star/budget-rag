@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -14,6 +13,7 @@ if TYPE_CHECKING:
 
 from .charts import PERCENT, ChartRow, make_chart
 from .shilendans import MINISTRY_ID
+from .sql_audit import audited_execution
 from .sql_budget import _law_citation, ministry_law_by_year
 from .sql_common import (
     SHILENDANS_URL, SqlResult, _HIGHEST, _LOWEST, _YEAR, _format_million, _format_mnt, _match_parties, _readable,
@@ -40,6 +40,10 @@ class OrgExecution:
     summed_accounts: int = 0  # accounts without a "НИЙТ ЗАРЛАГА" line: their spending lines were added
     skipped_accounts: int = 0  # no total line, and the lines do not add up (or are negative): left out
     used_accounts: int = 0  # distinguishes a reported zero from a report with no usable figures
+    # Only monthly reports (sql_execution_months.at_month) fill these.
+    planned: int | None = None  # approved from January to the report month; None: not published as a number
+    accounts: tuple[str, ...] = ()
+    reasons: tuple[str, ...] = ()  # why accounts were skipped
 
     @property
     def share(self) -> Decimal | None:
@@ -73,7 +77,7 @@ def execution_by_org(connection: sqlite3.Connection, year: int, *, org_id: int |
         elif row["is_detail"] and (row["econ_code"] or "").startswith(SPENDING_PREFIXES):
             account["lines"][0] += int(row["approved"])
             account["lines"][1] += int(row["executed"])
-    for (org, _), account in accounts.items():
+    for (org, number), account in accounts.items():
         approved, executed = account["total"] or account["lines"]
         if account["total"] is None:
             if not (approved or executed):
@@ -85,6 +89,7 @@ def execution_by_org(connection: sqlite3.Connection, year: int, *, org_id: int |
         orgs[org].approved += approved
         orgs[org].executed += executed
         orgs[org].used_accounts += 1
+        orgs[org].accounts += (number,)
     return list(orgs.values())
 
 
@@ -198,72 +203,6 @@ def received_funding(connection: sqlite3.Connection, question: str) -> SqlResult
                      ("Дүнг байгууллагын гүйцэтгэлийн тайлангийн «Төсвөөс санхүүжих» мөрөөс авав.",))
 
 
-_AUDIT_AMOUNTS = re.compile(
-    r"([\d,.]+)\s+сая төгрөгийн санхүүжилт батлагдаж,\s*гүйцэтгэлээр\s*([\d,.]+)\s+сая төгрөгийн "
-    r"санхүүжилт авч,\s*([\d,.]+)\s+сая төгрөгийг зарцуулж,\s*зарцуулагдаагүй\s*([\d,.]+)\s+сая"
-)
-_AUDIT_RATE = re.compile(r"нийт зардлын гүйцэтгэл\s+([\d,.]+)\s+сая төгрөг буюу\s+([\d.]+)\s+хувь")
-
-
-def _audited_execution(connection: sqlite3.Connection, year: int) -> SqlResult | None:
-    """Read the audited portfolio totals from the tagged excerpt of section 3.5.2."""
-    rows = connection.execute(
-        "SELECT body, metadata_json FROM evidence_chunks "
-        "WHERE json_extract(metadata_json, '$.fiscal_period') = ? "
-        "AND json_extract(metadata_json, '$.content_type') IN "
-        "('audited_budget_execution_excerpt', 'audited_execution_rate_excerpt') "
-        "AND json_extract(metadata_json, '$.page_or_section') LIKE '%3.5.2%'",
-        (str(year),),
-    ).fetchall()
-    parsed = []
-    for body, raw in rows:
-        match = _AUDIT_AMOUNTS.search(" ".join(body.split()))
-        if match:
-            parsed.append((match, json.loads(raw)))
-    if len(parsed) != 1:
-        return None
-    match, meta = parsed[0]
-    url = meta.get("source_url", "")
-    if not url.startswith("https://audit.mn/"):
-        return None
-
-    approved, funded, spent, returned = (Decimal(amount.replace(",", "")) for amount in match.groups())
-    gap = approved - spent
-    status = "төсвөө бүрэн зарцуулаагүй" if gap > 0 else "төсвөө бүрэн зарцуулсан" if gap == 0 else "төсвөө хэтрүүлсэн"
-
-    def billions(value: Decimal) -> str:
-        return f"{value / 1000:,.4f} тэрбум ₮"
-
-    comparison = (f" Батлагдсан дүнгээс {'дутуу' if gap > 0 else 'илүү'} зарцуулсан зөрүү "
-                  f"**{billions(abs(gap))}**.") if gap else ""
-    short = (
-        f"**Яамны багцын {year} оны нэгтгэсэн аудит**\n\n"
-        f"Яамны багц {status}. Батлагдсан төсөв **{billions(approved)}**, зарцуулсан дүн "
-        f"**{billions(spent)}**.{comparison}\n\n"
-        f"Олгосон санхүүжилт **{billions(funded)}**. Үүнээс ашиглаагүй **{billions(returned)}**-ийг "
-        "улсын төсөвт буцаан төвлөрүүлсэн гэж аудитад тайлагнажээ. "
-        "Зөрүүг батлагдсан төсвөөс, буцаалтыг бодитоор олгосон санхүүжилтээс тооцдог тул хоёр дүн өөр."
-    )
-    notes = []
-    rates = set()
-    for body, raw in rows:
-        if json.loads(raw).get("source_id") != meta.get("source_id"):
-            continue
-        rate = _AUDIT_RATE.search(" ".join(body.split()))
-        if rate and Decimal(rate[1].replace(",", "")) == spent:
-            rates.add(Decimal(rate[2]))
-    if approved and len(rates) == 1:
-        published = next(iter(rates))
-        computed = spent * 100 / approved
-        if abs(computed - published) >= Decimal("0.05"):
-            notes.append(
-                f"Аудитад гүйцэтгэлийн хувийг {published}% гэж нийтэлсэн. Хүснэгтэд буй зарцуулалтыг "
-                f"батлагдсан дүнд хуваахад {computed:.1f}% гарна. Дүнгийн зөрүүг хүснэгтийн мөнгөн дүнгээр бодсон."
-            )
-    source = f"[Үндэсний аудитын газар, {year} оны нэгтгэсэн аудит, 3.5.2 ба хүснэгт 10]({url}#page=22)"
-    return SqlResult(short, (source,), tuple(notes), summary=short)
-
-
 def _execution_answer(connection: sqlite3.Connection, question: str, *, fiscal_year: int | None = None,
                       organization: tuple[int, str] | None = None) -> SqlResult:
     """Show audited portfolio execution and the account-level results from form 1590."""
@@ -289,7 +228,7 @@ def _execution_answer(connection: sqlite3.Connection, question: str, *, fiscal_y
     if payer and fiscal_year is None and not organization and len(years_asked) > 1:
         return _org_execution_years(connection, payer, years_asked)
     asks_ranking = bool(_HIGHEST.search(question) or _LOWEST.search(question) or _BY_SIZE.search(question))
-    audit = _audited_execution(connection, year) if not payer and not asks_ranking else None
+    audit = audited_execution(connection, year) if not payer and not asks_ranking else None
     if year not in newest:
         if audit:
             return audit
@@ -559,7 +498,11 @@ def execution_cutoff(connection: sqlite3.Connection, plan: ExecutionCutoffPlan) 
     query = CoverageQuery("execution_1590", plan.year, plan.month, plan.org_id)
     found = check_coverage(connection, query)
     context = coverage_result(found)
+    from .sql_execution_months import at_month, month_spending, plan_to_date
+
     if not plan.cumulative:
+        if (difference := month_spending(connection, plan)) is not None:
+            return difference
         return SqlResult(f"{NO_INFO}. {plan.month}-р сарын дан зарлагыг энэ тайлангаас салгаж тооцох боломжгүй. "
                          "1590 маягт нь оны эхнээс тайлангийн таслах сар хүртэлх өссөн дүнтэй.\n\n"
                          f"**Тусад нь · тайлангийн хамрах хүрээ**\n\n{context.text}", context.source_lines)
@@ -570,8 +513,8 @@ def execution_cutoff(connection: sqlite3.Connection, plan: ExecutionCutoffPlan) 
         *by_status.get("available", ()), *by_status.get("partial", ()),
     }
     cutoff = f"{plan.year}-{plan.month:02d}"
-    items = [item for item in execution_by_org(connection, plan.year, org_id=plan.org_id)
-             if item.org_id in eligible and item.report_month == cutoff]
+    items = [item for item in at_month(connection, cutoff, plan.org_id).values()
+             if item.org_id in eligible and item.used_accounts]
     if not items:
         return context
     approved = sum(item.approved for item in items)
@@ -581,6 +524,8 @@ def execution_cutoff(connection: sqlite3.Connection, plan: ExecutionCutoffPlan) 
                if plan.org_id is None else f"**{items[0].name} · {plan.year} оны 1–{plan.month}-р сарын өссөн дүн (маягт 1590)**")
     short = (f"{heading}\n\nЖилийн батлагдсан төсөв **{_format_mnt(approved)}**. "
              f"Таслах сар хүртэл зарцуулсан **{_format_mnt(spent)}**{rate}.")
+    if period_plan := plan_to_date(items):
+        short += f" {period_plan}"
     if found.status == "partial":
         short += " Дүн нь ашиглах боломжтой тайлан, дансаар хязгаарлагдсан."
     sources = tuple(dict.fromkeys((*(_execution_source(item) for item in items), *context.source_lines)))
@@ -670,6 +615,15 @@ def compare_execution(connection: sqlite3.Connection, plan: ExecutionComparisonP
         return SqlResult("\n".join([f"{MISSING}. Хоёр талын {labels[measure]} бүрэн байж зөрүүг тооцно.", *lines]),
                          tuple(sources) or (EXECUTION_SOURCE,))
     if measure != "approved" and rows[0].report_month[-2:] != rows[1].report_month[-2:]:
+        if plan.baseline.org_id == plan.comparison.org_id:  # the earlier cut-off may be held for both years
+            from .sql_execution_months import CutoffComparisonPlan, at_month, compare_cutoffs, usable
+
+            month = min(int(item.report_month[-2:]) for item in rows)
+            org = plan.baseline.org_id
+            if all(usable(at_month(connection, f"{target.year}-{month:02d}", org).get(org))
+                   for target in (plan.baseline, plan.comparison)):
+                return compare_cutoffs(connection, CutoffComparisonPlan(
+                    plan.baseline.year, plan.comparison.year, month, org, plan.baseline.org_name, measure))
         return SqlResult("\n".join([f"{MISSING}. Ижил сар хүртэлх хоёр тайлан хэрэгтэй тул зөрүүг тооцоогүй. "
                                     "Санд байгаа дүнг тусад нь харуулав.", *lines]), tuple(sources))
 
@@ -799,8 +753,13 @@ def sector_budget_change(connection: sqlite3.Connection, year: int | None = None
     def usable(item: OrgExecution | None) -> bool:
         return bool(item and item.approved > 0 and not item.skipped_accounts)
 
-    both = [org for org in before if usable(before[org]) and usable(after.get(org))]
-    left_out = sorted((after.get(org) or before[org]).name for org in set(before) | set(after) if org not in both)
+    from .sql_execution_months import same_accounts
+
+    usable_both = [org for org in before if usable(before[org]) and usable(after.get(org))]
+    # One account in one year and two in the next is a change of reporting, not of the budget (2026-12-16).
+    both = [org for org in usable_both if same_accounts(before[org], after[org])]
+    other_accounts = sorted(after[org].name for org in usable_both if org not in both)
+    left_out = sorted((after.get(org) or before[org]).name for org in set(before) | set(after) if org not in usable_both)
     totals: dict[str, list[int]] = {}
     for org in both:
         part = totals.setdefault(sectors.get(org, "Бусад"), [0, 0, 0])
@@ -821,6 +780,9 @@ def sector_budget_change(connection: sqlite3.Connection, year: int | None = None
              + f"\nХамгийн их өөрчлөгдсөн нь {biggest[0].lower()}.")
     notes = ["Энэ нь байгууллагуудын өөрийн дансны батлагдсан төсөв. Хуулийн нийт дүнгээс бага, хоёрыг нэмээгүй.",
              "Аялал жуулчлал, залуучуудын чиглэлийн тусдаа байгууллага маягт 1590-д байхгүй."]
+    if other_accounts:
+        notes.append(f"Хоёр онд өөр данснуудаар тайлагнасан {len(other_accounts)} байгууллагыг харьцуулаагүй: "
+                     + ", ".join(other_accounts) + ".")
     if left_out:
         notes.append(f"Аль нэг жилд тайлангүй эсвэл тайлан нь нийлбэрээ таардаггүй {len(left_out)} байгууллагыг "
                      "харьцуулаагүй: " + ", ".join(left_out) + ".")

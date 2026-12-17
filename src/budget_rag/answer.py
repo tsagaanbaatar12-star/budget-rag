@@ -25,6 +25,7 @@ from .payment_requests import latin_names
 from .planner import execution_candidate, plan_question, plan_route
 from .routing import Route, route_question
 from .sql_answers import SqlResult, answer_sql, check_quoted_budget, execute_plan
+from .sql_audit import programme_answer
 from .sql_budget import version_difference
 from .sql_common import PaymentRanking, organizations_asked
 from .sql_transactions import payment_rank_dimension
@@ -499,10 +500,16 @@ def _layers(connection: sqlite3.Connection, settings: Settings, question: str, v
     if definition := _standalone_glossary(question):
         return definition
     route = route_question(question)
-    if route.dataset in {"calculation", "project_metrics", "culture_statistics", "local_center", "place_projects"}:
+    if route.dataset in {"calculation", "project_metrics", "culture_statistics", "local_center", "place_projects",
+                         "project_acceptance"}:
         return _sql_layers(answer_sql(connection, route.dataset, question), connection), route
     if route.dataset == "policy_analysis":
         return _answer_with_data(connection, settings, question, route, verbose)
+    if route.dataset == "budget_balance":
+        terms = find_terms("тэнцвэржүүлсэн нийт тэнцэл", cached_glossary(GLOSSARY_PATH))
+        explanation = _glossary_layers(terms)
+        short = "\n\n".join(filter(None, (NO_INFO + ".", explanation.short)))
+        return Answer(short, sources=explanation.sources), route
     terms = find_terms(question, cached_glossary(GLOSSARY_PATH))
     definition = is_definition_question(question)
     # "X гэж юу вэ?" about a glossary term -> answer from the glossary, exactly.
@@ -546,6 +553,8 @@ def _answer_with_data(
                     f"- {source}" for source in context.source_lines)
             return Answer(NO_INFO, details), route
         if route.dataset == "programme":
+            if audited := programme_answer(connection, question):
+                return _sql_layers(audited, connection), route
             return Answer(f"{NO_INFO}. Санд хөтөлбөр, арга хэмжээгээр задалсан зардал байхгүй. Шилэн дансны төлбөр "
                           "хүлээн авагчаар, төсвийн гүйцэтгэлийн тайлан эдийн засгийн ангиллаар (цалин, халаалт, үйлчилгээ "
                           "гэх мэт) л бий, мөнгө аль хөтөлбөрт зориулагдсаныг заадаггүй."), route

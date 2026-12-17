@@ -9,7 +9,7 @@ from decimal import Decimal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .charts import Chart
-from .recipients import ALIASES, find_mention, is_receiver, loose_key, recipient_keys
+from .recipients import ALIASES, find_mention, is_receiver, loose_key, name_pattern, recipient_keys
 from .shilendans import MINISTRY_ID, MINISTRY_NAME
 from .verification import PaymentClaim, RowClaim
 
@@ -62,7 +62,7 @@ def _named_orgs(connection: sqlite3.Connection, question: str) -> list[tuple[int
         key = loose_key(name or "")
         if org_id != MINISTRY_ID and key:
             mentions.extend((found.start(), found.end(), int(org_id), name)
-                            for found in re.finditer(r"\b" + re.escape(key), normalized))
+                            for found in re.finditer(r"\b" + (name_pattern(key) or re.escape(key)), normalized))
     selected = []
     for start, end, org_id, name in sorted(mentions, key=lambda item: (item[0], -item[1])):
         if not selected or start >= selected[-1][1]:

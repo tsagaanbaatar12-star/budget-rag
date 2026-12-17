@@ -18,6 +18,12 @@ INVESTMENT_COLUMNS = (
     "latest_cost_100th_mnt INTEGER",
     "source_page INTEGER",
 )
+# Added by v18 to tables that older indexes already have.
+NEW_COLUMNS = {
+    "investments": ("governor TEXT NOT NULL DEFAULT ''", "as_of TEXT NOT NULL DEFAULT ''",
+                    "law_no TEXT NOT NULL DEFAULT ''"),
+    "report_months": ("line_count INTEGER", "note TEXT NOT NULL DEFAULT ''"),
+}
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -83,6 +89,7 @@ CREATE TABLE IF NOT EXISTS report_months (
     org_id INTEGER NOT NULL,
     report_month TEXT NOT NULL,
     status TEXT NOT NULL,                  -- "submitted" / "empty" (nothing over 5M) / "missing" / "no_form"
+    """ + ",\n    ".join(NEW_COLUMNS["report_months"]) + """,  -- lines in the published form; why none was usable
     PRIMARY KEY (org_id, report_month)
 );
 CREATE TABLE IF NOT EXISTS budget_execution (  -- Shilendans form 1590, the newest report of each year
@@ -99,6 +106,61 @@ CREATE TABLE IF NOT EXISTS budget_execution (  -- Shilendans form 1590, the newe
     executed_100th_mnt INTEGER NOT NULL,
     source_url TEXT NOT NULL,
     PRIMARY KEY (org_id, year, line_no)
+);
+-- Every published form 1590 report, month by month. budget_execution above keeps one report per year, so yearly
+-- totals never add two cumulative reports; these tables answer "until September" and "planned to date".
+CREATE TABLE IF NOT EXISTS execution_reports (
+    org_id INTEGER NOT NULL,
+    report_month TEXT NOT NULL,
+    status TEXT NOT NULL,                  -- "submitted" / "empty" / "missing" / "no_form" / "error"
+    data_id INTEGER,                       -- the newest valid submission
+    submitted_at TEXT NOT NULL,
+    submissions INTEGER NOT NULL,          -- more than 1: the report was revised
+    line_count INTEGER NOT NULL,
+    source_url TEXT NOT NULL,
+    checked_on TEXT NOT NULL,
+    PRIMARY KEY (org_id, report_month)
+);
+CREATE TABLE IF NOT EXISTS execution_accounts (  -- one treasury account of one monthly report
+    org_id INTEGER NOT NULL,
+    report_month TEXT NOT NULL,
+    account TEXT NOT NULL,
+    basis TEXT NOT NULL,                   -- "total" (НИЙТ ЗАРЛАГА line) / "lines" (added up) / "rejected"
+    reason TEXT NOT NULL,                  -- why rejected, or what differs although the total is usable
+    approved_year_100th_mnt INTEGER,       -- NULL: not published as a number, never 0
+    approved_to_date_100th_mnt INTEGER,
+    executed_100th_mnt INTEGER,
+    states TEXT NOT NULL,                  -- those three amounts: v number, 0 reported zero, b blank, x not a number
+    PRIMARY KEY (org_id, report_month, account)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS execution_lines (  -- detail and total spending lines of the reports
+    org_id INTEGER NOT NULL,
+    report_month TEXT NOT NULL,
+    line_no INTEGER NOT NULL,
+    account TEXT NOT NULL,
+    econ_code TEXT NOT NULL,
+    name_id INTEGER NOT NULL REFERENCES execution_names(id),
+    is_detail INTEGER NOT NULL,
+    approved_year_100th_mnt INTEGER,
+    approved_to_date_100th_mnt INTEGER,
+    executed_100th_mnt INTEGER,
+    states TEXT NOT NULL,
+    PRIMARY KEY (org_id, report_month, line_no)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS execution_names (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS audited_facts (  -- figures read from audit reports, as printed (audited_facts.csv)
+    id INTEGER PRIMARY KEY,
+    fiscal_year INTEGER NOT NULL,
+    section TEXT NOT NULL,                 -- "execution", "additional_financing", "capital", "programme"
+    code TEXT NOT NULL,
+    item TEXT NOT NULL,
+    measure TEXT NOT NULL,                 -- "approved", "funded", "executed", "unspent", "rate" ...
+    unit TEXT NOT NULL,                    -- "mnt" (hundredths in value_100th) or "percent"
+    value_100th INTEGER,                   -- NULL: the printed cell is blank
+    page INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    source_title TEXT NOT NULL,
+    source_url TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS national_budget (  -- Монгол Улсын төсвийн тухай хууль (budget_law.py)
     fiscal_year INTEGER NOT NULL,
@@ -155,7 +217,7 @@ CREATE TABLE IF NOT EXISTS investments (
     annual_funding_100th_mnt INTEGER,
     source_url TEXT NOT NULL,
     source_status TEXT NOT NULL,
-    """ + ",\n    ".join(INVESTMENT_COLUMNS) + """
+    """ + ",\n    ".join(INVESTMENT_COLUMNS + NEW_COLUMNS["investments"]) + """
 );
 CREATE TABLE IF NOT EXISTS sync_state (
     dataset TEXT PRIMARY KEY,
@@ -181,9 +243,10 @@ CREATE INDEX IF NOT EXISTS ix_investments_project_id ON investments(project_id);
 
 # Bump this number whenever a table in SCHEMA changes. The index file is only a
 # cache built from data/, so an outdated one is simply rebuilt by `ingest`.
-SCHEMA_VERSION = 17
-# v13 lacks local_revenue. v13 and v14 have the 2026 sample. v16 lacks population. Upgrade without re-embedding.
-ADDITIVE_SINCE = {13, 14, 15, 16}
+SCHEMA_VERSION = 18
+# v13 lacks local_revenue. v13 and v14 have the 2026 sample. v16 lacks population. v17 lacks the monthly execution
+# and audited figures and NEW_COLUMNS. Upgrade without re-embedding.
+ADDITIVE_SINCE = {13, 14, 15, 16, 17}
 
 
 def publish_index(source: Path, target: Path) -> dict[str, int]:
@@ -280,6 +343,11 @@ def connect(path: Path, *, rebuild_if_outdated: bool = False) -> sqlite3.Connect
                                    "TO annual_funding_100th_mnt")
                 for definition in INVESTMENT_COLUMNS:
                     connection.execute(f"ALTER TABLE investments ADD COLUMN {definition}")
+            for table, definitions in NEW_COLUMNS.items():
+                held = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+                for definition in definitions:
+                    if definition.split()[0] not in held:
+                        connection.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     else:
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

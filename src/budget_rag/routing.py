@@ -9,6 +9,7 @@ from .budget_outcomes import is_budget_outcomes_question
 from .culture_statistics import is_local_center_impact_question, is_oirad_impact_question, is_statistics_question
 from .calculator import is_calculation
 from .policy_analysis import direct_answer as direct_policy_answer, provision_requested
+from .project_acceptance import is_acceptance_question, is_completion_question
 from .sql_budget import asks_budget_breakdown, is_budget_version_comparison
 from .sql_investments import (
     is_heritage_projects_question, is_investment_by_place_question, is_local_center_question, is_place_projects_question,
@@ -32,6 +33,8 @@ _EXPLANATION = re.compile(
     r"гэж\s+(юу|юуг)|юу\s+гэсэн|тайлбар|журам|яагаад|хэрхэн|ямар\s+(утга|учир|ялгаа)|юу\s+вэ",
     re.IGNORECASE,
 )
+# A fiscal balance cannot be answered from the approved spending or receipts alone.
+_BALANCED_BUDGET_BALANCE = re.compile(r"\bтэнцвэржүүлсэн\s+(?:нийт\s+)?тэнц(?:эл|л)\w*\b", re.I)
 _TRANSACTION = re.compile(
     r"гүйлгээ|шилжүүл|төлсөн|төлбөр|хүлээн\s+авагч|компан|нийлүүлэгч|зарцуулсан|зарцуулалт"
     r"|үлдэгд\w*\s+(?:\S+\s+)?(?:буцаа|төвлөрүүл)"  # balance returns: "үлдэгдэл буцаасан"
@@ -237,6 +240,21 @@ def is_grant_question(question: str) -> bool:
                 and not _PAYMENT_WORDS.search(question))
 
 
+# Figures the National Audit Office printed for the whole portfolio (sql_audit.py). What an audit found, and why, is
+# in the documents.
+def is_audited_figure_question(question: str) -> bool:
+    if (re.search(r"зөрч|илэр|илрүүл|дүгнэлт|зөвлөмж|яагаад|шалтгаан|гэж\s+юу|театр|музей|номын\s+сан|дотоод\s+аудит",
+                  question, re.I)
+            or _NATIONAL.search(question) and not mentions_ministry(question)
+            or not re.search(r"\bхэд|хэр\s+их|хувь|хэмжээ|дүн", question, re.I)):
+        return False
+    audited = re.search(r"аудит", question, re.I)
+    return bool(audited and re.search(r"гүйцэтгэл|зарцуул|санхүүж|зард", question, re.I)
+                or (audited or mentions_ministry(question)) and (
+                    re.search(r"нэмэлт\s+(?:төсв\w*\s+)?санхүүж", question, re.I)
+                    or re.search(r"хөрөнгийн\s+зард", question, re.I) and _EXECUTION.search(question)))
+
+
 def is_execution_question(question: str) -> bool:
     if is_budget_size_question(question):
         return True
@@ -313,7 +331,7 @@ class Route:
     def allow_reread(self) -> bool:
         return not self.analysis and self.dataset not in {"calculation", "project_metrics", "impact", "culture_statistics", "local_center",
                                                           "place_projects", "programme", "event", "budget_outcomes",
-                                                          "funded_organizations", "received_funding", "sector_share"}
+                                                          "funded_organizations", "received_funding", "budget_balance", "sector_share"}
 
 
 # "Хэдэн жилийн төсөв санд байгаа вэ?", "Таны санд ямар мэдээлэл байна?": what the database holds, not a figure.
@@ -367,6 +385,8 @@ def route_question(question: str) -> Route:
         return Route("sql", dataset="coverage", reason="Санд ямар он, ямар мэдээлэл байгааг харуулна.")
     if is_calculation(question):
         return Route("sql", "calculation", "Асуултад өгсөн тоонуудаар бодно.")
+    if _BALANCED_BUDGET_BALANCE.search(question):
+        return Route("unsupported_sql", "budget_balance", "Тэнцвэржүүлсэн нийт тэнцлийн дүн санд алга.")
     if is_ministry_sector_share(question):
         from .salary import _OTHER_MINISTRY
 
@@ -384,6 +404,8 @@ def route_question(question: str) -> Route:
         return Route("unsupported_sql", "impact", "Театрын өмнөх ба дараах хэмжилт шаардлагатай.")
     if is_project_cost_change(question):
         return Route("sql", "project_metrics", "Нэг төслийн анхны ба санал болгосон өртгийг хавсралтаас харьцуулна.")
+    if is_acceptance_question(question) or is_completion_question(question):
+        return Route("sql", "project_acceptance", "Улсын комиссын нийтлэгдсэн дүгнэлтээс хайна.")
     if is_budget_outcomes_question(question):
         return Route("sql", "budget_outcomes", "Соёлын байгууллагын төсөв болон үйлчилгээний статистикийг харуулна.")
     if provision_requested(question) or direct_policy_answer(question):
@@ -411,6 +433,8 @@ def route_question(question: str) -> Route:
             and re.search(r"(?:өмнөх|өнгөрсөн)\s+(?:жил|он)", question, re.I) \
             and re.search(r"өсс|өссөн|буурс|нэмэгдс|өөрчлөгдс|хэд|ялгаа", question, re.I):
         return Route("sql", "budget", "Яамны төсвийг өмнөх онтой нь харьцуулна.")
+    if is_audited_figure_question(question):
+        return Route("sql", "audited", "Үндэсний аудитын газрын нэгтгэсэн аудитын дүнг харуулна.")
     if is_monthly_report_status_question(question):
         return Route("sql", "reporting_gaps", "Нэрлэсэн байгууллагын сарын тайлангийн төлөвийг шалгана.")
     if is_reported_balance_return_question(question):

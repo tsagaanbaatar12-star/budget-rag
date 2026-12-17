@@ -116,14 +116,31 @@ class Mention:
         return self.start < other.end and other.start < self.end
 
 
+_AIMAG_CULTURE = re.compile(r"(.+ аймгийн) соёл урла\w+(?: аялал жуулчлал залуучуудын)? газар")
+_CULTURE_AGENCY = "соёл урлагийн газар"
+
+
+def name_pattern(key: str) -> str | None:
+    """A regex for the names people shorten or inflect, None when the key itself is enough: "газрын" drops a vowel,
+    and an aimag has one culture department, whatever its long name. The national "Соёл урлагийн газар" is not meant
+    when an aimag, the capital, a district or a soum stands before it (2026-12-16: Дархан-Уул got its figures)."""
+    if aimag := _AIMAG_CULTURE.fullmatch(key):
+        return (re.escape(aimag[1]) + r" соёл(?:ын| урла(?:г|гийн))(?: аялал жуулчлал(?:ын)?(?: залуучуудын)?)?"
+                r" газа?р")
+    if not key.endswith(" газар"):
+        return None
+    before = "(?<!аймгийн )(?<!нийслэлийн )(?<!дүүргийн )(?<!сумын )" if key == _CULTURE_AGENCY else ""
+    return before + re.escape(key[:-5]) + "газа?р"
+
+
 def find_mention(question: str, keys: dict[str, str]) -> Mention | None:
     """Longest key (already loose_key-ed) found in the question; keys map to canonical names."""
     q = loose_key(question)
     best: Mention | None = None
     for key, canonical in keys.items():
-        if not key or key not in q:
+        if not key or (key not in q and not ("газ" in q and key.endswith(" газар"))):
             continue
-        match = re.search(rf"(?<![0-9a-zа-яёөү]){re.escape(key)}", q)
+        match = re.search(rf"(?<![0-9a-zа-яёөү]){name_pattern(key) or re.escape(key)}", q)
         if match and (best is None or match.end() - match.start() > best.end - best.start):
             best = Mention(canonical, match.start(), match.end())
     return best
@@ -199,10 +216,17 @@ def company_candidates(connection: sqlite3.Connection, question: str) -> dict[st
     return result
 
 
-def payment_names(connection: sqlite3.Connection, name: str) -> tuple[str, ...]:
+def payment_names(connection: sqlite3.Connection, name: str, year=None, month=None) -> tuple[str, ...]:
     """An exact spelling may expand only to names with the same unambiguous organization ID."""
     ids = [row[0] for row in connection.execute(
         "SELECT DISTINCT recipient_id FROM transactions WHERE recipient_canonical = ?", (name,))]
+    if len(ids) > 1 and year and all(not reg or reg.isdigit() for reg in ids):
+        period = f"{year}-" + (f"{month:02d}" if month else "%")
+        scoped = connection.execute(
+            "SELECT DISTINCT recipient_id FROM transactions WHERE recipient_canonical=? AND report_month LIKE ?",
+            (name, period)).fetchall()
+        # Do not expand to aliases of a different register in another period.
+        return (name,) if len(scoped) == 1 and scoped[0][0] else ()
     if len(ids) > 1 and company_marker(name):
         return ()
     if len(ids) != 1 or not ids[0].isdigit():

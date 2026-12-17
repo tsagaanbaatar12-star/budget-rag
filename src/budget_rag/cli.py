@@ -52,6 +52,8 @@ def _parser() -> argparse.ArgumentParser:
     collect.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага (өгөхгүй бол яам + бүх харьяа)")
     collect.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
     collect.add_argument("--list-orgs", action="store_true", help="Байгууллагын жагсаалтыг л харуулах")
+    collect.add_argument("--refresh-gaps", action="store_true",
+                         help="маягтгүй, тайлангүй, ашиглах мөргүй саруудыг порталаас дахин шалгах")
     complete = sub.add_parser("completeness", help="тайлагналт дутуу байж болзошгүй байгууллагууд (нягтлах)")
     complete.add_argument("--year", type=int, help="зөвхөн энэ он")
     complete.add_argument("--top", type=int, default=15)
@@ -60,6 +62,13 @@ def _parser() -> argparse.ArgumentParser:
                                help="Шилэн данснаас төсвийн гүйцэтгэл (маягт 1590) татах (кэштэй, 1 хүсэлт/сек)")
     execution.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага")
     execution.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
+    monthly = sub.add_parser("collect-execution-months",
+                             help="маягт 1590-ийн сар бүрийн тайланг татах (кэштэй, 1 хүсэлт/сек, тасарвал үргэлжилнэ)")
+    monthly.add_argument("--years", type=int, nargs="+", default=[2023, 2024, 2025, 2026])
+    monthly.add_argument("--months", type=int, nargs="+", default=list(range(1, 13)))
+    monthly.add_argument("--org", type=int, nargs="+", help="Зөвхөн эдгээр байгууллага")
+    monthly.add_argument("--refresh", choices=("none", "missing", "all"), default="none",
+                         help="кэшлэсэн «тайлан алга» (missing) эсвэл бүх (all) сарын төлөвийг дахин асуух")
     sub.add_parser("collect-revenue",
                    help="ҮСХ-ноос нэгдсэн болон орон нутгийн төсвийн орлогыг төрлөөр татах (4 хүсэлт)")
     sub.add_parser("collect-population", help="ҮСХ-ноос аймаг, нийслэлийн хүн амыг хот/хөдөөгөөр татах (2 хүсэлт)")
@@ -72,11 +81,11 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _collect(org_ids: list[int] | None, years: list[int], list_only: bool) -> None:
+def _collect(org_ids: list[int] | None, years: list[int], list_only: bool, refresh_gaps: bool = False) -> None:
     from datetime import date
 
     from .config import DATA_ROOT
-    from .shilendans import CSV_FIELDS, ORG_FIELDS, Client, collect, find_portfolio_orgs, write_csv
+    from .shilendans import CSV_FIELDS, MONTH_FIELDS, ORG_FIELDS, Client, collect, find_portfolio_orgs, write_csv
 
     out_dir = DATA_ROOT / "shilendans_raw"
     client = Client(cache_dir=out_dir / "cache")
@@ -93,9 +102,9 @@ def _collect(org_ids: list[int] | None, years: list[int], list_only: bool) -> No
     today = date.today()
     last_month = {today.year: today.month - 1}  # this month's report is not due yet
     print(f"Он: {years}. Хүсэлт бүрийн хооронд 1 сек хүлээнэ; татсан хариу кэшлэгдэнэ.")
-    records, months, problems = collect(client, orgs, years, last_month=last_month)
+    records, months, problems = collect(client, orgs, years, last_month=last_month, refresh_gaps=refresh_gaps)
     write_csv(records, out_dir / "transactions_portfolio.csv")
-    write_csv(months, out_dir / "report_months.csv", ["org_id", "report_month", "status"])
+    write_csv(months, out_dir / "report_months.csv", MONTH_FIELDS)
     (out_dir / "collect_problems.txt").write_text("\n".join(problems), encoding="utf-8")
     print(f"\n{len(records)} гүйлгээ -> {out_dir / 'transactions_portfolio.csv'}")
     print(f"Шинэ хүсэлт: {client.requests_made}; анхааруулга: {len(problems)} (collect_problems.txt)")
@@ -280,6 +289,32 @@ def _collect_execution(org_ids: list[int] | None, years: list[int]) -> None:
     print(f"Шинэ хүсэлт: {client.requests_made}; анхааруулга: {len(problems)} (execution_problems.txt)")
 
 
+def _collect_execution_months(years: list[int], months: list[int], org_ids: list[int] | None, refresh: str) -> None:
+    from datetime import date
+
+    from .config import DATA_ROOT
+    from .shilendans import (EXECUTION_MONTH_FIELDS, EXECUTION_STATUS_FIELDS, Client, collect_execution_months,
+                             find_portfolio_orgs, merge_csv)
+
+    out_dir = DATA_ROOT / "shilendans_raw"
+    client = Client(cache_dir=out_dir / "cache")
+    orgs = [org for org in find_portfolio_orgs(client) if not org_ids or org.id in set(org_ids)]
+    today = date.today()
+    periods = [(year, month) for year in years for month in months if (year, month) < (today.year, today.month)]
+    print(f"{len(orgs)} байгууллага, {len(periods)} сар. Хүсэлт бүрийн хооронд 1 сек; сар бүрийн дараа хадгална.")
+    problems: list[str] = []
+    for period in periods:  # saved after each month, so an interrupted run loses nothing
+        statuses, records, failed = collect_execution_months(client, orgs, [period], today=today.isoformat(),
+                                                             refresh=refresh, log=lambda line: print(line, flush=True))
+        keys = {(str(row["org_id"]), row["report_month"]) for row in statuses}
+        merge_csv(out_dir / "execution_1590_status.csv", statuses, EXECUTION_STATUS_FIELDS, keys)
+        merge_csv(out_dir / "execution_1590_monthly.csv", records, EXECUTION_MONTH_FIELDS, keys)
+        problems += failed
+    for line in problems:
+        print(f"  ! {line}")
+    print(f"Шинэ хүсэлт: {client.requests_made}; алдаа: {len(problems)}")
+
+
 def _llm_check(settings: Settings) -> int:
     """One short request with a tiny evidence passage: is the key valid, the model there, [E1] cited?"""
     import time
@@ -320,10 +355,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = Settings.load()
         if args.command == "collect":
-            _collect(args.org, args.years, args.list_orgs)
+            _collect(args.org, args.years, args.list_orgs, args.refresh_gaps)
             return 0
         if args.command == "collect-execution":
             _collect_execution(args.org, args.years)
+            return 0
+        if args.command == "collect-execution-months":
+            _collect_execution_months(args.years, args.months, args.org, args.refresh)
             return 0
         if args.command == "llm-check":
             return _llm_check(settings)

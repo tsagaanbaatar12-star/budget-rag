@@ -1,4 +1,3 @@
-import json
 from contextlib import closing
 
 import pytest
@@ -99,23 +98,12 @@ def test_named_museum_never_receives_national_statistics(index):
 
 
 def test_citizen_execution_uses_portfolio_audit(index):
-    metadata = json.dumps({
-        "source_id": "AUD-13",
-        "fiscal_period": "2025",
-        "content_type": "audited_budget_execution_excerpt",
-        "page_or_section": "printed p.21, section 3.5.2 Төсвийн гүйцэтгэл",
-        "source_url": "https://audit.mn/uploads/example.pdf",
-    })
     index.executemany(
-        "INSERT INTO evidence_chunks VALUES (?, ?, '', ?, X'', 'gemini-embedding-001')",
-        [
-            ("execution-1", "120,000.0 сая төгрөгийн санхүүжилт батлагдаж, гүйцэтгэлээр 100,000.0 сая төгрөгийн "
-             "санхүүжилт авч, 90,000.0 сая төгрөгийг зарцуулж, зарцуулагдаагүй 10,000.0 сая төгрөгийг "
-             "улсын төсөвт буцаан төвлөрүүлсэн байна.", metadata),
-            ("execution-2", "нийт зардлын гүйцэтгэл 90,000.0 сая төгрөг буюу 70.0 хувь",
-             metadata.replace("audited_budget_execution_excerpt", "audited_execution_rate_excerpt")),
-        ],
-    )
+        "INSERT INTO audited_facts(fiscal_year, section, code, item, measure, unit, value_100th, page, source_title, "
+        "source_url) VALUES (2025, 'summary', '', 'Зарцуулалт', ?, ?, ?, 22, 'аудит', 'https://audit.mn/uploads/example.pdf')",
+        [("approved", "mnt", 120_000_000_000 * 100), ("funded", "mnt", 100_000_000_000 * 100),
+         ("executed", "mnt", 90_000_000_000 * 100), ("returned", "mnt", 10_000_000_000 * 100),
+         ("rate", "percent", 7000)])
     answer, route = answer_layers(index, SETTINGS, "2025 онд яамныхаа төсвийг бүрэн зарцуулсан уу? Хэд нь үлдсэн бэ?")
     assert route.dataset == "execution"
     assert "30.0000 тэрбум ₮" in answer.short

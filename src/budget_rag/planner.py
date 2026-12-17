@@ -4,10 +4,13 @@ from __future__ import annotations
 import re
 import sqlite3
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from .sql_execution_months import CutoffComparisonPlan
 
 from .budget_law import AMENDED, ORIGINAL
-from .investment_annex import AMENDMENT_STATUS, STATUS
+from . import annex_choice
 from .recipients import loose_key
 from .routing import Route, is_individual_salary_question, mentions_ministry
 from .salary import _OTHER_MINISTRY
@@ -80,14 +83,18 @@ class Clarification:
     sources: tuple[str, ...] = ()
 
 
-QueryPlan = (
+QueryPlan = (  # and sql_execution_months.CutoffComparisonPlan
     BudgetPlan | ExecutionPlan | ExecutionCutoffPlan | ExecutionComponentPlan | ExecutionComparisonPlan | ProjectPlan
     | SalaryRankingPlan | Clarification
 )
 
 
 def plan_route(plan: QueryPlan) -> Route:
+    from .sql_execution_months import CutoffComparisonPlan
+
     match plan:
+        case CutoffComparisonPlan():
+            return Route("sql", "execution", "Хоёр оны ижил сар хүртэлх гүйцэтгэлийг маягт 1590-өөс харьцуулав.")
         case BudgetPlan():
             return Route("sql", "budget", "Төсвийн хуулийн он, хувилбар, үзүүлэлтээр сонгов.")
         case ExecutionPlan() | ExecutionCutoffPlan() | ExecutionComponentPlan():
@@ -301,9 +308,13 @@ def _project_plan(connection: sqlite3.Connection, question: str, year: int) -> P
         return None
     amended = bool(re.search(r"тодотгол|тодотгосон", question, re.I))
     draft = bool(re.search(r"төсвийн\s+төс(?:өл|л)|өргөн\s+мэдүүл", question, re.I))
-    if amended == draft:
+    original = bool(annex_choice.ASKS_ORIGINAL.search(question))
+    enacted = bool(annex_choice.ASKS_ENACTED.search(question))
+    if amended + draft + original > 1 or not (amended or draft or original or enacted):
         return None
-    version = AMENDMENT_STATUS if amended else STATUS
+    version = annex_choice.choose(annex_choice.held_versions(connection), year, question)
+    if version is None:
+        return None
     rows = list(connection.execute(
         "SELECT * FROM investments WHERE fiscal_year = ? AND budget_status = ? AND record_type = 'project' "
         "AND source_page IS NOT NULL AND project_id != '' ORDER BY project_id", (year, version)))
@@ -339,18 +350,75 @@ def _project_plan(connection: sqlite3.Connection, question: str, year: int) -> P
                          tuple(source for row in matches for source in _source([row])))
 
 
+# "Оны эхний 9 сард төлөвлөснөөс хэдийг зарцуулсан бэ?": form 1590 prints the plan to date beside the spending.
+_PERIOD_PLAN = re.compile(
+    r"төлөвлө\w*.{0,60}(?:зарцуул|гүйцэтгэ|биел)|(?:зарцуул|гүйцэтгэ)\w*.{0,60}төлөвлө|төлөвлөгөөний\s+биелэлт", re.I)
+# "9 сар хүртэл", "эхний 9 сард" without "-р": a window from January, so it is read only for cumulative figures.
+_WINDOW_MONTH = re.compile(r"(?:эхний\s+(\d{1,2})\s+сар|(?<!\d)(\d{1,2})\s+сар\w*\s+хүртэл)", re.I)
+# A period-plan question with no subject at all is about the whole portfolio, the assistant's only scope.
+_BARE_PERIOD_PLAN = re.compile(
+    r"\s*(?:20\d{2}\s+он\w*|эхний|\d{1,2}(?:\s*-?\s*(?:р|дугаар|дүгээр))?\s+сар\w*|хүртэл\w*|төлөвлө\w*|төсв\w*|төсөв\w*|"
+    r"хэд\w*|хэр|хувь\w*|хувийг|төгрөг\w*|зарцуул\w*|гүйцэтгэ\w*|биел\w*|вэ|бэ|нь|байна|байсан|[?.,\s]+)+", re.I)
+_SAME_WINDOW = re.compile(r"зарцуул|гүйцэтгэл|\b1590\b|зарлага", re.I)
+_WINDOW_EXCLUDED = re.compile(
+    r"цалин|урсгал\s+зард|хөрөнг|ангилал|задаргаа|улсын\s+төсөв|дансанд|төлбөр|гүйлгээ|шилжүүл|улирал|улирл|хагас|"
+    r"салбар|томилолт|түрээс|цахилгаан|халаалт|шатахуун|төсл|төсөл|хөтөлбөр|орлог", re.I)
+
+
+def _months(pattern: re.Pattern[str], question: str) -> set[int]:
+    """The months named, also «9 сар хүртэл» / «эхний 9 сар» when no month is written with its ending."""
+    return ({int(month) for month in pattern.findall(question)}
+            or {int(first or second) for first, second in _WINDOW_MONTH.findall(question)})
+
+
+def _cutoff_comparison_plan(connection: sqlite3.Connection, question: str, years: tuple[int, ...],
+                            route: Route) -> "CutoffComparisonPlan | None":
+    """"2025, 2026 оны 9-р сар хүртэлх гүйцэтгэлийг харьцуул": the same January-to-month window of two years."""
+    from .sql_execution_months import PORTFOLIO, CutoffComparisonPlan
+    from .sql_transactions import MONTH
+
+    months = _months(MONTH, question)
+    if (route.dataset not in {"execution", "budget", "transactions", None} or len(months) != 1
+            or not 1 <= (month := next(iter(months))) <= 12 or not _SAME_WINDOW.search(question)
+            or _WINDOW_EXCLUDED.search(question) or _OTHER_MINISTRY.search(question)):
+        return None
+    previous = re.search(r"\b(?:өмнөх|өнгөрсөн)\s+(?:он|жил)", question, re.I)
+    if not (len(years) == 2 and (_CHANGE.search(question) or re.search(r"\bхэд", question, re.I))
+            or len(years) == 1 and previous):
+        return None
+    first, second = sorted(years) if len(years) == 2 else (years[0] - 1, years[0])
+    orgs = organizations_asked(connection, question)
+    central = bool(re.search(r"төв\s+аппарат", question, re.I))
+    if len(orgs) > 1:
+        return None
+    if not (orgs or central):
+        from .salary import _SOME_ORG
+
+        if _SOME_ORG.search(question) or not (mentions_ministry(question) or re.search(r"\b1590\b", question)):
+            return None
+    org_id, name = orgs[0] if orgs else (MINISTRY_ID, "Яамны төв аппарат") if central else (None, PORTFOLIO)
+    if org_id == MINISTRY_ID and not central:  # "яам" is the whole portfolio unless its central office is named
+        org_id, name = None, PORTFOLIO
+    measure = "rate" if re.search(r"гүйцэтгэлийн\s+хув|хэдэн\s+хув", question, re.I) else "spent"
+    return CutoffComparisonPlan(first, second, month, org_id, name, measure)
+
+
 def _execution_cutoff_plan(connection: sqlite3.Connection, question: str, year: int,
                            route: Route) -> ExecutionCutoffPlan | None:
     from .sql_transactions import MONTH
 
-    if not _ASK.search(question) or not re.search(r"\b1590\b|төсвийн\s+гүйцэтгэл", question, re.I):
+    # "2025 оны эхний 9 сард Х музей хэдийг зарцуулсан бэ?" got the whole year's payments (2026-12-16)
+    spent_to_month = bool(_WINDOW_MONTH.search(question) and re.search(r"зарцуул", question, re.I)
+                          and not _WINDOW_EXCLUDED.search(question) and not re.search(r"хэнд|юунд", question, re.I))
+    if not _ASK.search(question) or not (re.search(r"\b1590\b|төсвийн\s+гүйцэтгэл", question, re.I)
+                                         or _PERIOD_PLAN.search(question) or spent_to_month):
         return None
     if route.dataset not in {"execution", "budget", "transactions", None}:
         return None
     if re.search(r"цалин|урсгал\s+зард|хөрөнгийн\s+зард|ангилал|задаргаа|данс\w*\s+хооронд|"
                  r"харьцуул|ялгаа|ямар\s+байгууллаг|улсын\s+төсөв", question, re.I):
         return None
-    months = {int(m) for m in MONTH.findall(question)}
+    months = _months(MONTH, question)
     if len(months) != 1 or not 1 <= (month := next(iter(months))) <= 12:
         return None
     orgs = organizations_asked(connection, question)
@@ -360,10 +428,11 @@ def _execution_cutoff_plan(connection: sqlite3.Connection, question: str, year: 
     if not (orgs or central):
         from .salary import _SOME_ORG
 
-        if _SOME_ORG.search(question) or not (mentions_ministry(question) or re.search(r"\b1590\b", question)):
+        if _SOME_ORG.search(question) or not (mentions_ministry(question) or re.search(r"\b1590\b", question)
+                                              or _BARE_PERIOD_PLAN.fullmatch(question)):
             return None
     org_id = orgs[0][0] if orgs else MINISTRY_ID if central else None
-    cumulative = bool(re.search(r"сараар\s+тасал|сарын\s+эцэс|сар\s+хүртэл|өссөн\s+дүн|сарын\s+байдлаар", question, re.I))
+    cumulative = bool(spent_to_month or _PERIOD_PLAN.search(question) or re.search(r"сараар\s+тасал|сарын\s+эцэс|сар\s+хүртэл|өссөн\s+дүн|сарын\s+байдлаар", question, re.I))
     # "яам" is the whole portfolio unless its central office is named (org_id None)
     each = tuple((None if org == MINISTRY_ID and not central else org, name) for org, name in orgs)
     return ExecutionCutoffPlan(year, month, org_id, cumulative, each if len(orgs) > 1 else ())
@@ -376,6 +445,8 @@ def plan_question(connection: sqlite3.Connection, question: str, route: Route) -
             {"calculation", "coverage", "policy_analysis", "impact", "programme", "event", "culture_statistics"}
             or _EXPLANATION.search(question) or question.count("?") > 1):
         return None
+    if window := _cutoff_comparison_plan(connection, question, years, route):
+        return window
     comparison = _comparison_plan(connection, question, years, route)
     if comparison is not None:
         return comparison

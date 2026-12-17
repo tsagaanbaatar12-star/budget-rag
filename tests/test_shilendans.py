@@ -105,7 +105,10 @@ def test_month_submission_status(tmp_path, history, expected):
 
 def test_find_portfolio_orgs_labels_each_org(tmp_path):
     def fake_fetch(url, headers):
-        assert "gap-organization-service" in url and "refTypeId%3A" in url
+        assert "gap-organization-service" in url
+        if "refTypeId%3A" not in url:  # an organization only the audit names is asked for by its id
+            org_id = int(url.split("+id%3A")[1].split("&")[0])
+            return json.dumps({"content": [{"id": org_id, "name": "Газар ", "budgetGovernor": 3, "refCityId": 12}]})
         if "refTypeId%3A31" in url:
             content = [{"id": 4076, "name": "Яам", "budgetGovernor": 1, "refCityId": 1},
                        {"id": 15686, "name": "Монголын  Үндэсний музей", "budgetGovernor": 3, "refCityId": 1},
@@ -121,6 +124,8 @@ def test_find_portfolio_orgs_labels_each_org(tmp_path):
     assert by_id[15686].name == "Монголын Үндэсний музей"
     assert (by_id[8001].group, by_id[8001].location) == ("Соёлын харьяа", "Аймаг")
     assert by_id[33429].group == "Спортын салбар"
+    assert set(s.AUDITED_ORGS) <= set(by_id) and len(s.AUDITED_ORGS) == 6
+    assert (by_id[34065].group, by_id[6169].group) == ("Спортын салбар", "Соёлын харьяа")
 
 
 def test_collect_records_month_status_and_continues_after_errors(tmp_path):

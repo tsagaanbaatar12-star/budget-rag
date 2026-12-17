@@ -25,7 +25,7 @@ def test_questions_from_screenshots():
             assert route.dataset == "transactions"
             assert answer.year == 2026 and context.payment_ranking.scope.payer[0] == 4076
             assert "4 гүйлгээ" in answer.short
-            assert answer.short.count("https://shilendans.gov.mn/organization/4076") == 4
+            assert answer.short.partition("**Тулгаж нягтлах")[0].count("https://shilendans.gov.mn/organization/4076") == 4
             assert all(f"CSV мөр {row}]" in answer.short for row in (351, 353, 354, 363))
             assert "1,887,243,100.00" in answer.details
             assert answer.partially_answered == ("yu hiisen" in request)

@@ -31,6 +31,15 @@ def no_supabase(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(usage, "supabase_target", lambda: None)
 
 
+@pytest.fixture(autouse=True)
+def no_real_budget_files(monkeypatch: pytest.MonkeyPatch):
+    """The original laws and annex versions saved under data/ never reach a test's own index."""
+    from budget_rag import investment_versions
+
+    monkeypatch.setattr(ingestion, "ORIGINAL_LAWS", {})
+    monkeypatch.setattr(investment_versions, "VERSIONS", ())
+
+
 def tx(month: str, amount: str, recipient: str, *, duplicate: bool = False, row_no: str = "1",
        org_id: int | str = "", econ_code: str = "", account: str = "", description: str = "test",
        date_blank: bool = False, econ_name: str = "") -> dict[str, str]:

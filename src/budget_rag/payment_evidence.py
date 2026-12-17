@@ -1,6 +1,7 @@
 """What work a payment was for: documents that can be linked to that payment, and nothing looser.
 
-Two places are searched, the index first:
+Reviewed form 1116 attachments use the exact published payment fingerprint. Other documents use
+the following two paths:
 1. `indexed_documents`: indexed chunks with the payment's own contract or tender number ("ССАЖЗЯ/20260102049").
 2. `payment_documents.json`: public documents collected for this question. A person read each one and wrote down
    what it says, its page, and the identifiers, performer, activity and dates that make a link checkable.
@@ -24,12 +25,17 @@ from functools import lru_cache
 from pathlib import Path
 
 from .recipients import loose_key
+from .procurement import catalog, fingerprint, purchase_pointers, reviewed_reports, scan_note, separate_reports
+from .privacy import payment_description
 
 MISSING = "Энэ талаарх мэдээлэл одоогийн санд алга"
 HEADING = "**Хийсэн ажлын гүйцэтгэл**"
 DOCUMENTS = Path(__file__).with_name("payment_documents.json")
 STATUS = {"plan": "Төлөвлөсөн нь", "completion": "Гүйцэтгэснээ тайлагнасан нь", "acceptance": "Хүлээн авсан нь"}
 # A payment may come before the work (an advance) or some months after it.
+STATUS.update({"record": "Баримтад дурдсан ажил", "progress": "Ажлын явц", "contract": "Гэрээ", "tender": "Тендерийн тайлан",
+               "review": "Нягтлах", "purchase": "Худалдан авалтын тайлан"})
+FINISHED = {"completion", "acceptance"}
 BEFORE, AFTER = timedelta(days=60), timedelta(days=120)
 
 _LOOKALIKE = str.maketrans("ABCEHKMOPTXY", "АВСЕНКМОРТХУ")  # Latin capitals typed for Cyrillic ones
@@ -58,6 +64,70 @@ class Document:
     activity: tuple[str, ...] = ()  # word stems that must all stand in the payment's description
     start: str = ""
     end: str = ""
+    payment_key: str = ""
+    sha256: str = ""
+    data_id: int = 0
+    work_name: str = ""
+    contract_mnt: int | None = None
+    progress_pct: int | None = None
+    accepted_on: str = ""
+    handed_over_on: str = ""
+    needs_review: bool = False
+    funding_mnt: tuple[int, ...] = ()
+    support_key: str = ""
+    support_sha256: str = ""
+    # Separately filed, manually checked PDF. Never used to match another payment.
+    extra_title: str = ""
+    extra_url: str = ""
+    extra_report: str = ""
+    extra_sha256: str = ""
+
+    def __post_init__(self):
+        if any((self.extra_title, self.extra_url, self.extra_report, self.extra_sha256)):
+            if not (self.extra_title and self.payment_key and self.sha256 and self.data_id
+                    and re.fullmatch(r"[a-f0-9]{64}", self.extra_sha256)
+                    and re.fullmatch(r"https://back[.]shilendans[.]gov[.]mn/proxy/gap-file-service/files/download[?]uuid=[a-f0-9-]{36}#page=[1-9][0-9]*", self.extra_url)
+                    and self.extra_report.startswith("https://shilendans.gov.mn/organization/")):
+                raise ValueError("Incomplete supplementary evidence")
+        if bool(self.support_key) != bool(self.support_sha256):
+            raise ValueError("Missing corroborating document")
+        if self.funding_mnt and (not self.work_name or self.status != "record" or
+                                 any(type(x) is not int or x <= 0 for x in self.funding_mnt)):
+            raise ValueError("Expected positive funding rows from a report")
+        if not any((self.work_name, self.contract_mnt is not None, self.progress_pct is not None,
+                    self.accepted_on, self.handed_over_on)):
+            return
+        if not (self.work_name and self.payment_key and self.sha256 and self.data_id and self.section):
+            raise ValueError("Work fields require a reviewed attachment")
+        if self.contract_mnt is not None and (type(self.contract_mnt) is not int or self.contract_mnt <= 0):
+            raise ValueError("Expected positive whole MNT")
+        if self.progress_pct is not None and (type(self.progress_pct) is not int or
+                not 0 <= self.progress_pct <= 100 or self.status not in {"progress", "acceptance", "review", "completion", "record"}):
+            raise ValueError("Invalid measured progress")
+        if self.accepted_on and self.status != "acceptance":
+            raise ValueError("Acceptance requires an acceptance document")
+        for day in (self.accepted_on, self.handed_over_on):
+            if day:
+                date.fromisoformat(day)
+
+    def work_lines(self):
+        if not self.work_name:
+            return []
+        lines = [f"  - Ажлын нэр · {_plain(self.work_name)}"]
+        if self.funding_mnt:
+            parts = " + ".join(f"{x:,}" for x in self.funding_mnt)
+            lines.append(f"  - Тайлангийн санхүүжилт · {parts} төгрөг")
+        if self.contract_mnt is not None:
+            lines.append(f"  - Гэрээний нийт дүн · {self.contract_mnt:,} төгрөг")
+        if self.progress_pct is not None:
+            lines.append(f"  - Баримтад заасан гүйцэтгэл · {self.progress_pct}%")
+        if self.accepted_on:
+            lines.append(f"  - Хүлээн авсан огноо · {self.accepted_on}")
+        if self.handed_over_on:
+            lines.append(f"  - Актад бичсэн хүлээлгэж өгсөн өдөр · {self.handed_over_on}")
+        if self.status in {"acceptance", "progress", "review"} and re.fullmatch(r"\d{4}-\d{2}-\d{2}", self.published):
+            lines.append(f"  - Акт үйлдсэн өдөр · {self.published}")
+        return lines
 
     @property
     def citation(self) -> str:
@@ -72,6 +142,14 @@ class Payment:
     day: date
     recipient: str
     description: str
+    key: str = ""
+    org: int = 0
+    period: str = ""
+    register: str = ""
+    url: str = ""
+    line: str = ""
+    amount: int = 0
+    references: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -102,20 +180,40 @@ def _same_work(payment: Payment, document: Document) -> bool:
             <= date.fromisoformat(document.end) + AFTER)
 
 
+def supporting_document(document, documents):
+    # Lot lists and acceptance acts may be attached to another payment. Use them
+    # while the exact corroborating submission and PDF remain in the published catalog.
+    if not document.support_key or catalog()[2].get(document.support_key) != document.support_sha256:
+        return None
+    return next((d for d in documents if d.payment_key == document.support_key
+                 and d.sha256 == document.support_sha256 and d.issuer == document.issuer
+                 and d.payment_key != document.payment_key and not d.support_key
+                 and (not document.accepted_on or (
+                     d.accepted_on == document.accepted_on
+                     and d.data_id == document.data_id
+                     and d.contract_mnt == document.contract_mnt
+                     and set(d.identifiers).intersection(document.identifiers)))), None)
+
+
 def linked_documents(payment: Payment, documents: tuple[Document, ...]) -> tuple[Document, ...]:
-    numbers = identifiers(payment.description)
+    review = catalog()[2].get(payment.key)
+    direct = tuple(d for d in documents if review and d.payment_key == payment.key
+                   and (not d.sha256 or d.sha256 == review)
+                   and (not d.funding_mnt or sum(d.funding_mnt) * 100 == payment.amount)
+                   and (not d.support_key or supporting_document(d, documents)))
+    numbers = payment.references or identifiers(payment.description)
     if not numbers:
-        return ()
-    same_work = [document for document in documents if _same_work(payment, document)]
+        return direct
+    same_work = [d for d in documents if not d.payment_key and _same_work(payment, d)]
     projects = {document.project for document in same_work
                 if document.project and numbers & identifiers(" ".join(document.identifiers))}
-    return tuple(document for document in same_work if document.project in projects)
+    return direct + tuple(document for document in same_work if document.project in projects)
 
 
 def indexed_documents(connection: sqlite3.Connection, payment: Payment) -> tuple[Document, ...]:
     """Indexed chunks that carry the payment's contract or tender number, quoted as they are. Order numbers are
     left out: "А/97" exists every year at every organization."""
-    numbers = {number for number in identifiers(payment.description) if _CONTRACT.fullmatch(number)}
+    numbers = {number for number in (payment.references or identifiers(payment.description)) if _CONTRACT.fullmatch(number)}
     found = []
     for number in sorted(numbers):
         tail = number.split("/", 1)[1]  # the letters may be typed in either alphabet
@@ -140,9 +238,17 @@ def indexed_documents(connection: sqlite3.Connection, payment: Payment) -> tuple
 
 def payments(connection: sqlite3.Connection, csv_rows: tuple[int, ...]) -> list[Payment]:
     marks = ",".join("?" * len(csv_rows))
-    return [Payment(row[0], date.fromisoformat(row[1]), row[2], row[3]) for row in connection.execute(
-        f"SELECT csv_row, transaction_date, recipient_canonical, transaction_description FROM transactions "
-        f"WHERE csv_row IN ({marks}) ORDER BY report_month, org_id, csv_row", csv_rows)]
+    result = []
+    for row in connection.execute(
+        f"SELECT csv_row, transaction_date, recipient_canonical, transaction_description, org_id, report_month, "
+        f"source_row_no, recipient_id, recipient_name, amount_100th_mnt, source_url FROM transactions "
+        f"WHERE csv_row IN ({marks}) ORDER BY report_month, org_id, csv_row", csv_rows):
+        csv_row, day, canonical, desc, org, period, line, reg, name, amount, url = row
+        safe = payment_description(desc, name, reg)
+        key = fingerprint(org, period, line, day, reg, name, amount, safe, url)
+        result.append(Payment(csv_row, date.fromisoformat(day), canonical, safe, key, org, period, reg, url, line, amount,
+                              identifiers(desc)))
+    return result
 
 
 def _plain(text: str) -> str:
@@ -150,28 +256,103 @@ def _plain(text: str) -> str:
 
 
 def work_section(connection: sqlite3.Connection, csv_rows: tuple[int, ...],
-                 documents: tuple[Document, ...] | None = None) -> WorkSection:
+                 documents: tuple[Document, ...] | None = None, *,
+                 fields: frozenset[str] = frozenset()) -> WorkSection:
     """The "what work was done" part of a payment breakdown, payment by payment."""
     documents = load_documents() if documents is None else documents
     rows = payments(connection, csv_rows)
     links = {row.csv_row: found for row in rows
              if (found := indexed_documents(connection, row) + linked_documents(row, documents))}
+    from .sql_common import _format_mnt
+
+    labels = {"accepted_on": "Хүлээн авсан огноо", "progress_pct": "Гүйцэтгэлийн хувь",
+              "contract_mnt": "Гэрээний дүн", "work_name": "Ажлын нэр"}
+    # Requests for a contract price or title don't require a final acceptance act.
+    fields_only = bool(fields) and fields <= labels.keys()
+    incomplete = False
+    supporting = []
     lines = [HEADING]
     for row in rows:
         if not (found := links.get(row.csv_row)):
             continue
-        lines += ["", f"**{row.day} өдрийн төлбөр** · {_plain(row.description)}", ""]
-        lines += [f"- {STATUS[document.status]} · {document.statement} {document.citation}"
-                  for document in sorted(found, key=lambda document: document.published)]
-        if all(document.status == "plan" for document in found):
+        lines += ["", f"**{row.day} өдрийн төлбөр** · {_format_mnt(row.amount)} · {_plain(row.description)}", ""]
+        for document in sorted(found, key=lambda doc: doc.published):
+            lines.append(f"- {STATUS[document.status]} · {document.statement} {document.citation}")
+            if support := supporting_document(document, documents):
+                label = "Ижил гэрээний хүлээн авалтын акт" if document.accepted_on else "Багц ба нийлүүлэгч"
+                lines.append(f"  - {label} · {support.citation}")
+                supporting.append(support.citation)
+            if document.extra_url:
+                citation = f"[{document.extra_title}]({document.extra_url})"
+                report = f"[Тайлангийн мөр]({document.extra_report})"
+                lines.append(f"  - Нэмэлт баримт · {citation} · {report}")
+                supporting.extend((citation, report))
+            lines.extend(document.work_lines())
+        for field, label in labels.items():
+            if field in fields and not any(getattr(doc, field) not in (None, "") for doc in found):
+                lines.append(f"- {label} · {MISSING}")
+                incomplete = True
+        if fields_only:
+            if any(d.needs_review or d.status == "review" for d in found):
+                incomplete = True
+            continue
+        if not any(d.status in FINISHED for d in found):
             lines += ["", "**Ажил дууссан эсэх**", "", MISSING]
-        elif not any(document.status == "acceptance" for document in found):
+        elif not any(d.status == "acceptance" for d in found):
             lines += ["", "ℹ Ажлыг хүлээн авсан акт олдоогүй. Дээрх нь гүйцэтгэгчийн өөрийн мэдээлэл бөгөөд төлбөрийн "
                           "дүнг дурдаагүй." if all(loose_key(d.issuer) in loose_key(row.recipient) for d in found)
                       else "ℹ Ажлыг хүлээн авсан акт олдоогүй."]
+    citations = [d.citation for found in links.values() for d in found]
+    citations.extend(supporting)
+    pending = [row for row in rows if row.key in catalog()[0] and row.csv_row not in links]
+    if pending:
+        lines += ["", "**Гүйлгээний хавсралтын мэдээлэл**", ""]
+        for row in pending:
+            citation = f"[{row.period} сарын тайлан, мөр {row.line}, L багана]({row.url})"
+            lines.append(f"- {row.day} · Дээрх {row.period} сарын тайлангийн {row.line}-р мөр, L багана. "
+                         f"{scan_note(row)}".rstrip())
+            citations.append(citation)
+            for report in reviewed_reports(row):
+                source = f"[Маягт {report['form']}, мөр {report['line']}]({report['url']})"
+                price = report.get("contract_mnt")
+                label = f"Гэрээний нийт дүн · {price:,} төгрөг" if price else "Тулгаж нягтлах тайлан"
+                if report["form"] == 1116:
+                    label = "Ижил хавсралттай өөр төлбөр"
+                lines.append(f"  - {label} · {report['note']} {source}")
+                citations.append(source)
+    numbers = {n for found in links.values() for doc in found for n in doc.identifiers}
+    shown = {(r["url"], r["line"]) for row in pending for r in reviewed_reports(row)}
+    related = [item for item in separate_reports(rows, numbers) if (item["url"], item["line"]) not in shown]
+    if related:
+        lines += ["", "**Тусдаа тайлагнасан худалдан авалт**",
+                  "Захиалагч, он, нийлүүлэгчийн нэр таарч байна. Дээрх төлбөртэй шууд холбоо тогтоогдоогүй.", ""]
+        for item in related:
+            kind = "Тендер" if item["form"] == 1831 else "Худалдан авалт"
+            citation = f"[{kind} · {item['year']} он, мөр {item['line']}]({item['url']})"
+            lines.append(f"- {_plain(item['title'])} · {item['number']} {citation}")
+            citations.append(citation)
+    from .procurement import tender_comparisons
+    comparisons = list(tender_comparisons(connection, rows))
+    if comparisons:
+        lines += ["", "**Нягтлах · Тендерийн дүнтэй тулгасан нь**",
+                  "Тухайн жилийн төлбөрүүдийг тулгав. Асуусан хугацааны нийлбэрт нэмж тооцоогүй. "
+                  "Дүн таарсан ч төлбөр бүрийн зориулалт, ажил дууссаныг дангаар батлахгүй.", ""]
+        lines.extend(f"- {s}" for s in comparisons)
+        citations.extend(comparisons)
+    pointers = list(purchase_pointers(rows))
+    if pointers:
+        lines += ["", "**Тулгаж нягтлах худалдан авалтын мөрүүд**",
+                  "Төлөгч, тайлангийн сар, нийлүүлэгчийн нэр, дүн таарсан. "
+                  "Дээрх дүнд нэмж тооцоогүй. Ажил дууссаныг эдгээр мөрөөр батлахгүй.", ""]
+        lines.extend(f"- {pointer}" for pointer in pointers)
+        citations.extend(pointers)
     missing = len(rows) - len(links)
     if missing:
-        lines += ["", *([f"**Бусад {missing} төлбөрөөр хийсэн ажил**", ""] if links else []), MISSING]
-    done = all(any(d.status != "plan" for d in links.get(row.csv_row, ())) for row in rows)
-    sources = tuple(dict.fromkeys(d.citation for found in links.values() for d in found))
-    return WorkSection("\n".join(lines), sources, bool(rows) and done, links)
+        if links:
+            lines += ["", f"**Бусад {missing} төлбөрөөр хийсэн ажил**"]
+        elif not fields_only and (related or pending or pointers):
+            lines += ["", "**Ажил дууссан эсэх**"]
+        lines += ["", MISSING]
+    done = all(any(d.status in FINISHED for d in links.get(row.csv_row, ())) for row in rows)
+    sources = tuple(dict.fromkeys(citations))
+    return WorkSection("\n".join(lines), sources, bool(rows) and (not missing if fields_only else done) and not incomplete, links)

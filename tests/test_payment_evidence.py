@@ -166,7 +166,7 @@ def test_screenshot_chat_on_the_published_index():
     assert (context.payment_ranking.scope.year, context.payment_ranking.scope.payer[0]) == (2026, 4076)
     for reply in (answer, again):
         assert "1,887,243,100.00" in reply.details
-        assert reply.short.count("https://shilendans.gov.mn/organization/4076") == 4
+        assert reply.short.partition("**Тулгаж нягтлах")[0].count("https://shilendans.gov.mn/organization/4076") == 4
     text = work(answer)
     # Only the training is documented. The hotel, website and phone payments share its order number and recipient.
     assert "**2026-09-02 өдрийн төлбөр**" in text and "https://mto.mn/news/256" in text and "26–27-р слайд" in text

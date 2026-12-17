@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from .sql_budget import MINISTER, PREDECESSORS, _ASKS_ORIGINAL, _predecessor_note, _predecessors, _version_note
+from .sql_budget import MINISTER, PREDECESSORS, _ASKS_ORIGINAL, _predecessor_note, _predecessors, _version_note, year_in_force
 from .sql_common import SHILENDANS_URL, SqlResult, _YEAR, _as_list, _format_million, _percent, _readable
 
 # Who pays each tax, in plain words (fixed text, the owner reviews it): from the tax's own name or the NSO's
@@ -210,7 +210,7 @@ def _revenue_sources_answer(connection: sqlite3.Connection, question: str) -> Sq
 
     years = [int(row[0]) for row in connection.execute("SELECT DISTINCT fiscal_year FROM national_budget ORDER BY 1")]
     year_match = _YEAR.search(question)
-    year = int(year_match.group(1)) if year_match else (years[-1] if years else 0)
+    year = int(year_match.group(1)) if year_match else (year_in_force(years) or 0)
     if year not in years:
         known = f" Санд {', '.join(map(str, years))} оных бий." if years else ""
         return SqlResult(f"{year} оны улсын төсвийн хуулийн мэдээлэл одоогийн санд алга.{known}" if year_match
@@ -253,7 +253,7 @@ def _revenue_sources_answer(connection: sqlite3.Connection, question: str) -> Sq
         ministry_full.append(f"{MINISTER}ын багц: {_format_million(budget)} (6.1-р зүйл). Өөрийн орлого (3-р зүйл): "
                              f"{_format_million(own_amount)}.")
     elif year in PREDECESSORS:
-        _, before_rows, _ = _predecessors(connection, year)
+        _, before_rows, _ = _predecessors(connection, year, asked=status)
         if before_rows:
             ministry_short.append(_as_list(
                 f"{year} онд яам одоогийн бүтцээрээ байгаагүй. Соёл, спортын төсөв тусдаа байсан, хоёулаа улсын "

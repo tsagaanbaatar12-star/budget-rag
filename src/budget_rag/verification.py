@@ -120,7 +120,7 @@ def verify_payments(connection: sqlite3.Connection, result: SqlResult) -> tuple[
     from .sql_transactions import _monthly_sources
     from .recipients import payment_names
 
-    names = payment_names(connection, claim.recipient) if claim.recipient else (None,)
+    names = payment_names(connection, claim.recipient, claim.year, claim.month) if claim.recipient else (None,)
     placeholders = ",".join("?" for _ in names)
 
     rows = connection.execute(

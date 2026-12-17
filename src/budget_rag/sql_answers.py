@@ -17,6 +17,7 @@ from .calculator import calculate
 from .culture_statistics import statistics_answer
 from .salary import salary_answer, salary_ranking
 from .spending_kind import spending_kind_answer
+from .sql_audit import audit_answer
 from .sql_reporting import reporting_gaps_answer
 from .sql_budget import (
     MINISTER, PREDECESSORS, _MANY_YEARS, years_compared, _budget_answer, _governor_answer, _investment_answer, ministry_law_by_year,
@@ -25,10 +26,12 @@ from .sql_common import PaymentScope, SqlResult, _YEAR, _match_parties, _readabl
 from .coverage_requests import coverage_answer
 from .recipients import loose_key
 from .shilendans import MINISTRY_ID
+from .sql_execution_months import CutoffComparisonPlan, compare_cutoffs
 from .sql_execution import (
     EXECUTION_SOURCE, OrgExecution, _execution_answer, compare_execution, execution_by_org, execution_component,
     execution_cutoff, funded_organizations, received_funding, sector_share,
 )
+from .project_acceptance import acceptance_answer
 from .sql_investments import investment_by_place_answer, local_center_answer, place_projects_answer, project_answer, project_fields
 from .sql_national import _REVENUE_QUESTION, _national_answer
 from .sql_revenue import _revenue_sources_answer, _state_tax_estimate
@@ -46,9 +49,9 @@ def template_of(connection: sqlite3.Connection, dataset: str, question: str) -> 
     anonymous counts in usage.py; the same tests as the templates themselves)."""
     if dataset in {"coverage", "governor", "revenue_sources", "salary", "calculation", "project_metrics"}:
         return dataset
-    if dataset in {"investment_by_place", "place_projects"}:  # project templates: no new topic in the Supabase check
+    if dataset in {"investment_by_place", "place_projects", "project_acceptance"}:  # project templates: no new topic in the Supabase check
         return "project_metrics"
-    if dataset in {"execution", "spending_kind", "budget_outcomes", "funded_organizations", "received_funding", "sector_share"}:  # both from form 1590: no new topic in the Supabase check
+    if dataset in {"execution", "audited", "spending_kind", "budget_outcomes", "funded_organizations", "received_funding", "sector_share"}:  # both from form 1590: no new topic in the Supabase check
         return "budget_execution"
     if dataset == "reporting_gaps":
         return "coverage"
@@ -96,6 +99,8 @@ def execute_plan(connection: sqlite3.Connection, plan: QueryPlan) -> SqlResult:
             return execution_component(connection, plan)
         case ExecutionComparisonPlan():
             return compare_execution(connection, plan)
+        case CutoffComparisonPlan():
+            return compare_cutoffs(connection, plan)
         case ProjectPlan(year, version, project_id, measures):
             return project_fields(connection, year, version, project_id, measures)
         case SalaryRankingPlan(year, kind, descending, limit):
@@ -151,6 +156,8 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
         return budget_outcomes_answer(connection, question)
     if dataset == "culture_statistics":
         return statistics_answer(connection, question)
+    if dataset == "project_acceptance":
+        return acceptance_answer(connection, question)
     if dataset == "local_center":
         return local_center_answer(connection, question)
     if dataset == "project_metrics":
@@ -167,6 +174,8 @@ def answer_sql(connection: sqlite3.Connection, dataset: str, question: str) -> S
         return _governor_answer(connection, question)
     if dataset == "execution":
         return _execution_answer(connection, question)
+    if dataset == "audited":
+        return audit_answer(connection, question)
     if dataset == "sector_share":
         return sector_share(connection, question)
     if dataset == "funded_organizations":

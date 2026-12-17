@@ -31,6 +31,8 @@ _GAP = re.compile(r"оруулаагүй|ирүүлээгүй|тайлагнаа
 _REPORT = re.compile(r"тайлан|тайлаг|мэдээ|шилэн\s+данс", re.IGNORECASE)
 _NOT_GAP = re.compile(r"гэж\s+юу|яагаад|ямар\s+хууль|ямар\s+хариуцлага|торгууль|зарцуулаагүй|гүйцэтгэл", re.IGNORECASE)
 
+_PLAIN_MONTH = re.compile(r"\bоны?\s+(\d{1,2})\s+сар", re.IGNORECASE)  # "2026 оны 12 сарын тайлан"
+
 
 def is_reporting_gap_question(question: str) -> bool:
     """"Шилэн дансанд тайлангаа оруулаагүй байгууллага байна уу?", "тайлагналт дутуу байгууллага"."""
@@ -39,15 +41,16 @@ def is_reporting_gap_question(question: str) -> bool:
 
 
 def is_monthly_report_status_question(question: str) -> bool:
-    return bool(_YEAR.search(question) and MONTH.search(question)
+    return bool(_YEAR.search(question) and (MONTH.search(question) or _PLAIN_MONTH.search(question))
                 and re.search(r"шилэн\s+данс", question, re.I) and re.search(r"тайлан|тайлаг", question, re.I)
-                and re.search(r"нийтэлсэн|мэдэгдсэн|илгээсэн|оруулсан|ирүүлсэн|тайлагнасан|гүйлгээгүй|тайлан\w*\s+өгсөн", question, re.I)
+                and re.search(r"нийтэлсэн|мэдэгдсэн|илгээсэн|оруулсан|ирүүлсэн|тайлагнасан|гүйлгээгүй|тайлан\w*\s+өгсөн|"
+                          r"тайлан\w*\s+(?:санд\s+)?(?:байгаа|бий|байна|алга)", question, re.I)
                 and not re.search(r"\bхэд(?:эн)?\s+(?:төгрөг|сая|тэрбум|гүйлгээ)|гүйлгээний\s+тоо", question, re.I))
 
 
 def _monthly_report_status(connection: sqlite3.Connection, question: str) -> SqlResult:
     years = {int(year) for year in _YEAR.findall(question)}
-    months = {int(month) for month in MONTH.findall(question)}
+    months = {int(month) for month in MONTH.findall(question) or _PLAIN_MONTH.findall(question)}
     _, payer = _match_parties(connection, question)
     named = organizations_asked(connection, question)
     asked = named if len(named) > 1 else [payer] if payer else []

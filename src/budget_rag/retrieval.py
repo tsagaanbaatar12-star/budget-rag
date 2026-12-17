@@ -35,6 +35,11 @@ LOCAL_PENALTY = 0.05
 _ASKS_STATE_AUDIT = re.compile(r"үндэсний\s+аудит|аудитын\s+байгууллага|хараат\s+бус\s+аудит", re.I)
 STATE_AUDIT = "Үндэсний аудитын газар"
 STATE_AUDIT_BOOST = 0.1
+# The whole text of two consolidated audits and of the foreign-aid monitoring report (2026-12-16, about 480 parts)
+# pushed the law's provisions down for policy questions. The same step as for a local audit, unless the question is
+# about an audit or foreign aid.
+FULL_REPORTS = {"national_audit_report", "project_monitoring_report"}
+_ASKS_FULL_REPORT = re.compile(r"аудит|зөрч|гадаад|олон\s+улс|зээл|тусламж|хандив|донор", re.IGNORECASE)
 OUR_GOVERNOR = "ЗАЛУУЧУУДЫН САЙД"  # "СОЁЛ, СПОРТ, АЯЛАЛ ЖУУЛЧЛАЛ, ЗАЛУУЧУУДЫН САЙД", sometimes on two lines
 _TITLE_WORDS = {"монгол", "улсын", "тэргүүн", "сайд", "дарга", "бөгөөд", "газрын", "ерөнхий"}
 LEXICAL_WEIGHT = 0.18  # the rest (0.82) is the meaning-based (dense) score
@@ -185,6 +190,7 @@ def rank(
         json.loads(row["metadata_json"]).get("source_id") for row in candidates if _LOCAL_AUDIT.search(row["body"])
     } - {None}
     penalty = 0.0 if _ASKS_LOCAL.search(question) else LOCAL_PENALTY
+    report_penalty = 0.0 if _ASKS_FULL_REPORT.search(question) else LOCAL_PENALTY
     state_audit = bool(_ASKS_STATE_AUDIT.search(question))
     # Filter by stored model and vector width so incompatible embedding spaces never mix.
     scored: list[RetrievedChunk] = []
@@ -224,6 +230,8 @@ def rank(
             lexical = (len(query_tokens & doc_tokens) + 2) / (len(query_tokens) + 2)
         local = metadata.get("source_id") in local_sources
         combined = (1 - lexical_weight) * dense + lexical_weight * min(1.0, lexical) - (penalty if local else 0.0)
+        if metadata.get("content_type") in FULL_REPORTS:
+            combined -= report_penalty
         if state_audit and STATE_AUDIT in str(metadata.get("publisher") or ""):
             combined += STATE_AUDIT_BOOST
         if named_clause == locator:

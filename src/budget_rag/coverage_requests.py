@@ -6,7 +6,9 @@ import sqlite3
 
 from .budget_law import AMENDED, ORIGINAL
 from .culture_statistics import NATIONAL
+from . import annex_choice
 from .investment_annex import AMENDMENT_STATUS, STATUS
+from .investment_versions import ENACTED
 from .planner import _named_orgs
 from .salary import _OTHER_MINISTRY, _SOME_ORG
 from .shilendans import MINISTRY_ID
@@ -79,6 +81,9 @@ def coverage_answer(connection: sqlite3.Connection, question: str) -> SqlResult:
         ) if re.search(pattern, question, re.I)), None)
         version = (AMENDMENT_STATUS if re.search(r"тодотгол", question, re.I)
                    else STATUS if re.search(r"төсвийн\s+төс(?:өл|л)|өргөн\s+мэдүүл", question, re.I) else None)
+        if year is not None and (annex_choice.ASKS_ORIGINAL.search(question) or annex_choice.ASKS_ENACTED.search(question)
+                                 or version == AMENDMENT_STATUS):
+            version = annex_choice.choose(annex_choice.held_versions(connection), year, question) or version or ENACTED
         query = CoverageQuery("investment_annex", year, month, scope=sector, version=version, daily=daily,
                               place=None if place == NATIONAL else place)
     elif _STATISTICS.search(question):
