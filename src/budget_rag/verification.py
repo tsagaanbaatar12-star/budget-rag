@@ -180,29 +180,93 @@ def _rag_words(text: str) -> set[str]:
     return {word[:5] for word in _RAG_WORD.findall(text.casefold())} - _STOP_WORDS
 
 
-_NEGATIVE = re.compile(r"\b(?:[а-яёөү]+гүй|үгүй|хоригло\w*)\b", re.I)
+# "зарлаагүй", also "зарлахгүйгээр" (without announcing)
+_NEGATIVE = re.compile(r"\b(?:[а-яёөү]+гүй(?:гээр)?|үгүй|хоригло\w*)\b", re.I)
+# "[E1, E2]" and "[E1,E2]": the model writes both forms; one label each is what the check reads.
+_CITATION_GROUP = re.compile(r"\[E(\d+)((?:\s*,\s*E?\d+)+)\]")
+# A table's unit stated once above it ("Хүснэгт 4 /мянган төгрөгөөр/"): its cells are bare numbers.
+_TABLE_UNIT = re.compile(r"(мянган|сая|тэрбум)\s+төгрөгөөр", re.I)
+
+
+def _split_citations(text: str) -> str:
+    return _CITATION_GROUP.sub(
+        lambda m: " ".join(f"[E{n}]" for n in [m.group(1), *re.findall(r"\d+", m.group(2))]), text)
+
+
+def _in_table_unit(values: set, unit: str | None) -> set:
+    """A bare number in a passage below a table's unit line also counts as money in that unit, so "195,000.0
+    мянган төгрөг" in the answer matches the cell "195,000.0" of a table "/мянган төгрөгөөр/"."""
+    if not unit:
+        return values
+    scale = _SCALE["мянга" if unit.casefold().startswith("мянга") else unit.casefold()]
+    extra = {(kind, value[1] * scale) for value in values if value[0] == "number" for kind in ("money", "scaled")}
+    return values | extra
+
+
+def _same_polarity(body: str, passage: str) -> bool:
+    """A negated claim needs a negative passage. A positive claim may stand on a passage with a negative word
+    elsewhere in it (a table row's remark "1 байгууллага тендерт оролцсон боловч шалгараагүй" beside the work's
+    name and amount), but not when the passage negates a word of the claim that it does not also state as
+    written ("зарласан" against "зарлаагүй"; "мэдээллийг" stands in the passage, so "мэдээлээгүй" beside it is
+    another statement)."""
+    if _NEGATIVE.search(body):
+        return bool(_NEGATIVE.search(passage))
+    negated = {word[:5] for word in _NEGATIVE.findall(passage.casefold())}
+    written = set(_RAG_WORD.findall(passage.casefold()))
+    return not negated & {word[:5] for word in _RAG_WORD.findall(body.casefold()) if word not in written}
+
+
+def _as_money(values: set) -> set:
+    """"30,306.4 сая" in a budget document and "30,306.4 сая төгрөг" in the answer are the same amount."""
+    return {("money", value[1]) if value[0] == "scaled" else value for value in values}
+
+
+# The sentence the prompt asks for when the excerpts leave part of a question open (evidence_prompt): a gap,
+# not a fact, so it needs no citation as long as it states no figure.
+_GAP = "одоогийн санд алга"
+# A sentence of the answer may join up to this many lines or sentences of the source (two sentences in one, or a
+# table row that still runs over two lines).
+_WINDOW = 3
+
+
+def _windows(source: str) -> list[tuple[str, set]]:
+    """The source's sentences and lines, alone and joined with the next ones, each with its values."""
+    passages = re.split(r"(?<=[.!?])\s+|\n+", source)
+    # the unit line above the passage, else the chunk's own (a chunk can start in a table's middle)
+    first = _TABLE_UNIT.search(source)
+    unit = None
+    valued = []
+    for passage in passages:
+        if found := _TABLE_UNIT.search(passage):
+            unit = found.group(1)
+        valued.append((passage, _as_money(_in_table_unit(_rag_values(passage), unit or (first and first.group(1))))))
+    return [(" ".join(text for text, _ in valued[i:i + size]), set().union(*(values for _, values in valued[i:i + size])))
+            for size in range(1, _WINDOW + 1) for i in range(len(valued) - size + 1)]
 
 
 def verify_rag(text: str, evidence: list[str]) -> bool:
     """Conservative citation and evidence check. It does not prove semantic entailment."""
     if not text.strip() or re.search(r"https?://|www\.", text, re.I):
         return False
-    bare = text.replace("**", "")
+    bare = _split_citations(text.replace("**", ""))
     # Permit citations immediately after the sentence's punctuation.
     bare = re.sub(r"([.!?])\s+((?:\[E\d+\]\s*)+)(?=\s|$)", r" \2\1 ", bare)
     bare = re.sub(r"(?m)^\s*\d+[.)]\s+", "", bare)
     parts = re.split(r"(?<=[.!?])\s+|\n+", bare)
     checked = False
     for part in parts:
-        part = part.strip(" #-•\t")
+        part = part.strip(" #-•*\t")
         if not part or part.casefold() in {"санал", "дүгнэлт", "тайлбар", "эх сурвалж"}:
             continue
         labels = {int(i) for i in _RAG_CITATION.findall(part)}
         body = _RAG_CITATION.sub("", part).strip(" .!?")
+        # A lead-in to a list ("… дараах баримтууд байна:", "Үүнд:") or the part left open states no fact.
+        if not labels and (part.endswith(":") or _GAP in body.casefold()) and not _rag_values(body):
+            continue
         if not labels or not body or not labels <= set(range(1, len(evidence) + 1)):
             return False
         words = _rag_words(body)
-        facts = _rag_values(body)
+        facts = _as_money(_rag_values(body))
         # Match in a cited passage, not the question or an uncited search result.
         supported = False
         for label in labels:
@@ -210,14 +274,11 @@ def verify_rag(text: str, evidence: list[str]) -> bool:
             header, marker, source = chunk.partition("\nЭх текст:\n")
             # Only typed title/period metadata and the supplied document text are evidence.
             context = "\n".join(header.splitlines()[:2]) if marker else ""
-            passages = re.split(r"(?<=[.!?])\s+|\n+", source if marker else chunk)
-            for passage in passages:
-                source_words = _rag_words(passage)
-                source_values = _rag_values(passage)
-                period = {value for value in _rag_values(context)
-                          if value[0] == "number" and isinstance(value[1], Decimal) and 1900 <= value[1] <= 2100}
-                if (words and len(words & source_words) >= min(len(words), max(2, (len(words) + 1) // 2))
-                        and bool(_NEGATIVE.search(body)) == bool(_NEGATIVE.search(passage))
+            period = {value for value in _rag_values(context)
+                      if value[0] == "number" and isinstance(value[1], Decimal) and 1900 <= value[1] <= 2100}
+            for passage, source_values in _windows(source if marker else chunk):
+                if (words and len(words & _rag_words(passage)) >= min(len(words), max(2, (len(words) + 1) // 2))
+                        and _same_polarity(body, passage)
                         and all(value in source_values or value in period for value in facts)):
                     supported = True
                     break

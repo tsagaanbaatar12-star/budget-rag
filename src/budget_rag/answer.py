@@ -21,6 +21,7 @@ from .recipients import loose_key, named_payment
 from .retrieval import (WORDS_ONLY_NOTE, RetrievedChunk, embed_question, is_query_modifier, names_governor,
                         only_other_governors, other_governors, rank)
 from .multipart import Part, grouped_parts, resolve_part
+from .pdf_text import unwrap
 from .payment_requests import latin_names
 from .planner import execution_candidate, plan_question, plan_route
 from .routing import Route, route_question
@@ -200,7 +201,7 @@ def _without_made_up_example(chunk: RetrievedChunk) -> str:
     ("соёлын өвийг дижитал хэлбэрт оруулах төсөл …", evaluation E06 with Gemini). The reader still sees it,
     labelled, in the excerpts."""
     if not chunk.chunk_id.startswith("GLOSSARY"):
-        return chunk.body
+        return unwrap(chunk.body)
     return re.split(r"\s*Жишээ\s*\(хийсвэр\)", chunk.body)[0]
 
 
@@ -216,7 +217,7 @@ def _rag_layers(
                and not any(names_governor(question, name) for chunk in chunks for name in chunk.metadata["governors"])
                else "")
     numbered = [(chunk.chunk_id, _evidence_text(chunk)[:3000]) for chunk in chunks]
-    excerpts = [f"[E{i}] {chunk.body[:850].strip()}" for i, chunk in enumerate(chunks, 1)]
+    excerpts = [f"[E{i}] {unwrap(chunk.body)[:850].strip()}" for i, chunk in enumerate(chunks, 1)]
     details, written_by = [], ""
     if settings.llm_provider == "none":
         short = (foreign + "Тохирох баримтын хэсгүүд олдлоо. Хиймэл оюун холбогдоогүй тул эх текстийг нь харуулав.\n\n"
@@ -243,8 +244,8 @@ def _rag_layers(
                 short = foreign + written + "\n\n" + CHECK_SOURCES
                 details, written_by = excerpts, settings.llm_model
             else:
-                short = (foreign + "Тайлбарын ишлэл эсвэл баримтыг баталгаажуулж чадсангүй. "
-                         f"Олдсон эх бичвэрийг харуулав.\n\n{excerpts[0]}")
+                short = (foreign + "Хиймэл оюуны бичсэн тайлбарыг эх баримттай тулгаж чадсангүй. Иймд баримтын "
+                         f"холбогдох хэсгийг үгийг нь өөрчлөхгүйгээр харуулав.\n\n{excerpts[0]}")
                 details = excerpts[1:]
         except RuntimeError as exc:
             # The reason (HTTP 429, a missing key …) is for the developer: the server log and `ask --verbose`.
@@ -580,7 +581,7 @@ def _answer_with_data(
             if answer.advice:
                 text += "\n\n**Санал**\n\n" + answer.advice
             sources = tuple(_source_label(chunk, i) for i, chunk in enumerate(evidence, 1))
-            excerpts = "\n\n".join(f"[E{i}] {chunk.body}" for i, chunk in enumerate(evidence, 1))
+            excerpts = "\n\n".join(f"[E{i}] {unwrap(chunk.body)}" for i, chunk in enumerate(evidence, 1))
             prepared = Answer(text, excerpts, sources, evidence=tuple(chunk.chunk_id for chunk in evidence))
             if sql_result is None:
                 return prepared, route
