@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="DejaVu Sans, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">Төсвийн туслах хэрхэн ажилладаг вэ?</title>
+<desc id="desc">Сайт асуултыг таньж, тоон дүнг тогтмол SQL-ээр бодно. Тайлбар хэрэгтэй бол толь болон баримтаас хайна. Хариулт эх сурвалжтай гарна. Тойм төсвийн дүнг харуулж, Нягтлах хэсэг хүний шалгах дохиог харуулна.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#64808d"/></marker></defs>
+<rect x="0" y="0" width="1600" height="900" rx="0" fill="#f4f8f8" stroke="none" stroke-width="1.5"/>
+<rect x="64" y="51" width="46" height="5" rx="2.5" fill="#08736a" stroke="none" stroke-width="1.5"/>
+<text x="64" y="88" font-size="18" font-weight="700" fill="#075d59">СОЁЛ, СПОРТ, АЯЛАЛ ЖУУЛЧЛАЛ, ЗАЛУУЧУУДЫН ЯАМ</text>
+<text x="64" y="159" font-size="56" font-weight="700" fill="#153044">Төсвийн туслах хэрхэн ажилладаг вэ?</text>
+<text x="64" y="205" font-size="28" font-weight="400" fill="#405a6a">Асуултаас эх сурвалжтай хариулт хүртэл</text>
+<path d="M64 231h1472" stroke="#d8e3e6" stroke-width="1.5"/>
+<path d="M324 426H363" fill="none" stroke="#64808d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M652 426H681V325H713" fill="none" stroke="#64808d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M652 426H681V520H713" fill="none" stroke="#64808d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1138 325H1174V426H1207" fill="none" stroke="#64808d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1138 520H1174V426" fill="none" stroke="#64808d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- Ask -->
+<rect x="64" y="263" width="260" height="328" rx="22" fill="#ffffff" stroke="#d8e3e6" stroke-width="1.5"/>
+<rect x="84" y="285" width="48" height="48" rx="12" fill="#e5f2ef" stroke="none" stroke-width="1.5"/>
+<g transform="translate(96 297) scale(1)" fill="none" stroke="#075d59" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10l-6 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M7 10h10m-10 4h7"/></g>
+<text x="84" y="376" font-size="24" font-weight="700" fill="#153044">Асуултаа бичнэ</text>
+<text x="84" y="412" font-size="17" font-weight="400" fill="#405a6a">Кирилл эсвэл латинаар</text>
+<rect x="84" y="438" width="220" height="120" rx="13" fill="#eef5f5" stroke="none" stroke-width="1.5"/>
+<text x="100" y="479" font-size="18" font-weight="700" fill="#153044">«Яамны 2026 оны</text>
+<text x="100" y="509" font-size="18" font-weight="700" fill="#153044">төсөв хэд вэ?»</text>
+<!-- Route -->
+<rect x="366" y="263" width="286" height="328" rx="22" fill="#ffffff" stroke="#d8e3e6" stroke-width="1.5"/>
+<rect x="388" y="285" width="48" height="48" rx="12" fill="#e5f2ef" stroke="none" stroke-width="1.5"/>
+<g transform="translate(400 297) scale(1)" fill="none" stroke="#075d59" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v10a4 4 0 0 0 4 4h10m-4-4 4 4-4 4M5 10h14m-4-4 4 4-4 4"/></g>
+<text x="388" y="376" font-size="24" font-weight="700" fill="#153044">Асуултыг танина</text>
+<text x="388" y="413" font-size="20" font-weight="400" fill="#405a6a">Он, байгууллага,</text>
+<text x="388" y="441" font-size="20" font-weight="400" fill="#405a6a">асуусан үзүүлэлтийг</text>
+<text x="388" y="469" font-size="20" font-weight="400" fill="#405a6a">тогтооно.</text>
+<path d="M388 489h242" stroke="#d8e3e6" stroke-width="1.5"/>
+<text x="388" y="524" font-size="18" font-weight="400" fill="#405a6a">Асуулт тодорхойгүй бол</text>
+<text x="388" y="546" font-size="18" font-weight="400" fill="#405a6a">AI утгыг нь тодруулахад</text>
+<text x="388" y="568" font-size="18" font-weight="400" fill="#405a6a">тусална.</text>
+<!-- Two paths -->
+<rect x="718" y="263" width="420" height="124" rx="18" fill="#e4f2ed" stroke="#c6e0d8" stroke-width="1.5"/>
+<g transform="translate(741 284) scale(1)" fill="none" stroke="#075d59" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 7h8m-8 5h1m6 0h1m-8 5h1m6 0h1"/></g>
+<text x="782" y="301" font-size="24" font-weight="700" fill="#075d59">Тоон дүн асуувал</text>
+<text x="741" y="338" font-size="20" font-weight="400" fill="#405a6a">Код тогтмол SQL-ээр дүнг бодож,</text>
+<text x="741" y="365" font-size="20" font-weight="400" fill="#405a6a">харьцуулж, эрэмбэлнэ.</text>
+<rect x="718" y="448" width="420" height="143" rx="18" fill="#f0edf8" stroke="#dbd2ee" stroke-width="1.5"/>
+<g transform="translate(741 468) scale(1)" fill="none" stroke="#50378b" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></g>
+<text x="782" y="486" font-size="24" font-weight="700" fill="#50378b">Тайлбар асуувал</text>
+<text x="741" y="522" font-size="19" font-weight="400" fill="#405a6a">Толь эсвэл баримтаас хайна.</text>
+<text x="741" y="547" font-size="19" font-weight="400" fill="#405a6a">AI олдсон баримтад тулгуурлан</text>
+<text x="741" y="572" font-size="19" font-weight="400" fill="#405a6a">энгийн хэлээр тайлбарлана.</text>
+<!-- Answer -->
+<rect x="1212" y="263" width="324" height="328" rx="22" fill="#113448" stroke="none" stroke-width="1.5"/>
+<rect x="1236" y="285" width="48" height="48" rx="12" fill="#235166" stroke="none" stroke-width="1.5"/>
+<g transform="translate(1248 297) scale(1)" fill="none" stroke="#d5f5ed" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="19" rx="3"/><path d="m8 12 3 3 5-6"/></g>
+<text x="1236" y="374" font-size="25" font-weight="700" fill="#ffffff">Хариултаа авна</text>
+<text x="1236" y="413" font-size="19" font-weight="400" fill="#e5f0f4">Товч хариулт, дэлгэрэнгүй</text>
+<text x="1236" y="440" font-size="19" font-weight="400" fill="#e5f0f4">мэдээлэл, эх сурвалжийн</text>
+<text x="1236" y="467" font-size="19" font-weight="400" fill="#e5f0f4">холбоосыг харуулна.</text>
+<path d="M1236 488h276" stroke="#4d6d7a" stroke-width="1.5"/>
+<text x="1236" y="520" font-size="17" font-weight="700" fill="#a9e5d8">Мэдээлэл олдохгүй бол</text>
+<text x="1236" y="548" font-size="20" font-weight="400" fill="#ffffff">«Энэ талаарх мэдээлэл</text>
+<text x="1236" y="573" font-size="20" font-weight="400" fill="#ffffff">одоогийн санд алга»</text>
+<!-- Evidence and entry points -->
+<rect x="64" y="625" width="1472" height="95" rx="16" fill="#e8f0f2" stroke="none" stroke-width="1.5"/>
+<g transform="translate(87 650) scale(1.2)" fill="none" stroke="#075d59" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v15M3 4h4a8 8 0 0 1 5 2 8 8 0 0 1 5-2h4v15h-4a8 8 0 0 0-5 2 8 8 0 0 0-5-2H3Z"/></g>
+<text x="130" y="662" font-size="24" font-weight="700" fill="#153044">Өгөгдлийн эх сурвалж</text>
+<text x="130" y="694" font-size="22" font-weight="400" fill="#405a6a">Төсвийн хууль, хөрөнгө оруулалтын хавсралт, Шилэн дансны тайлан, аудит, ҮСХ-ны статистик</text>
+<rect x="64" y="755" width="480" height="96" rx="17" fill="#ffffff" stroke="#d8e3e6" stroke-width="1.5"/>
+<rect x="81" y="775" width="48" height="48" rx="12" fill="#e5f2ef" stroke="none" stroke-width="1.5"/>
+<g transform="translate(93 787) scale(1)" fill="none" stroke="#075d59" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M8 16v-3m5 3V9m5 7V6"/></g>
+<text x="146" y="787" font-size="23" font-weight="700" fill="#153044">Тойм</text>
+<text x="146" y="815" font-size="17" font-weight="400" fill="#405a6a">Төсөв, зарцуулалтыг график,</text>
+<text x="146" y="836" font-size="17" font-weight="400" fill="#405a6a">хүснэгтээр харна.</text>
+<rect x="560" y="755" width="480" height="96" rx="17" fill="#ffffff" stroke="#d8e3e6" stroke-width="1.5"/>
+<rect x="577" y="775" width="48" height="48" rx="12" fill="#e5f2ef" stroke="none" stroke-width="1.5"/>
+<g transform="translate(589 787) scale(1)" fill="none" stroke="#075d59" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10l-6 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M7 10h10m-10 4h7"/></g>
+<text x="642" y="787" font-size="23" font-weight="700" fill="#153044">AI-с асуух</text>
+<text x="642" y="815" font-size="17" font-weight="400" fill="#405a6a">Тоо, тайлбарыг эх сурвалжтай нь авна.</text>
+<rect x="1056" y="755" width="480" height="96" rx="17" fill="#ffffff" stroke="#d8e3e6" stroke-width="1.5"/>
+<rect x="1073" y="775" width="48" height="48" rx="12" fill="#f0edf8" stroke="none" stroke-width="1.5"/>
+<g transform="translate(1085 787) scale(1)" fill="none" stroke="#50378b" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></g>
+<text x="1138" y="787" font-size="23" font-weight="700" fill="#153044">Нягтлах</text>
+<text x="1138" y="815" font-size="17" font-weight="400" fill="#405a6a">Тайлагналтын зөрүү, хэвийн бус</text>
+<text x="1138" y="836" font-size="17" font-weight="400" fill="#405a6a">гүйлгээг хүн нягтлахад тусална.</text>
+</svg>
