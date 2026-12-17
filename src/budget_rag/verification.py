@@ -203,17 +203,76 @@ def _in_table_unit(values: set, unit: str | None) -> set:
     return values | extra
 
 
-def _same_polarity(body: str, passage: str) -> bool:
-    """A negated claim needs a negative passage. A positive claim may stand on a passage with a negative word
-    elsewhere in it (a table row's remark "1 байгууллага тендерт оролцсон боловч шалгараагүй" beside the work's
-    name and amount), but not when the passage negates a word of the claim that it does not also state as
-    written ("зарласан" against "зарлаагүй"; "мэдээллийг" stands in the passage, so "мэдээлээгүй" beside it is
-    another statement)."""
-    if _NEGATIVE.search(body):
-        return bool(_NEGATIVE.search(passage))
-    negated = {word[:5] for word in _NEGATIVE.findall(passage.casefold())}
-    written = set(_RAG_WORD.findall(passage.casefold()))
-    return not negated & {word[:5] for word in _RAG_WORD.findall(body.casefold()) if word not in written}
+# Where one statement of a sentence ends: a sentence's end, a comma, a bracket, «боловч», «харин» …
+_CLAUSE = re.compile(r"(?<=[.!?])\s|(?<!\d),|,(?!\d)|[;:()]|\s(?:боловч|харин|бөгөөд|гэвч)\s", re.I)
+# The endings around a root: "зарлаагүй", "зарлахгүй", "зарлалгүйгээр" → "зарл(а)"; "зарласан", "зарлажээ" → "зарла"
+_NO_ENDING = re.compile(r"(?:[аэоө]{2}|х|л)?гүй(?:гээр)?$")
+_YES_ENDING = re.compile(r"(?:с[аэоө]н|[жч]ээ|л[аэоө]{2}|[аэоө]{2}д|[жч]|х)$")
+
+
+def _clauses(text: str) -> list[str]:
+    return [clause for clause in _CLAUSE.split(text) if _rag_words(clause)]
+
+
+def _roots(clause: str) -> tuple[set[str], set[str], set[str]]:
+    """(the clause's words as written, verb roots it says yes to, roots it says no to)."""
+    words = set(_RAG_WORD.findall(clause.casefold()))
+    no = {_NO_ENDING.sub("", word) for word in words if _NEGATIVE.fullmatch(word)}
+    # only a verb says yes: "авсан", "зарлаж"; a noun ("тендер") beside "тендергүйгээр" is not a contradiction
+    yes = {_YES_ENDING.sub("", word) for word in words if not _NEGATIVE.fullmatch(word) and _YES_ENDING.search(word)}
+    # two letters are a root too: "ав" of "авсан" / "аваагүй", "өг" of "өгсөн"
+    return words, {root for root in yes if len(root) >= 2}, {root for root in no if len(root) >= 2}
+
+
+def _skeleton(root: str) -> str:
+    """The root's first letter and its consonants: a vowel drops when a suffix is added ("нийтэлсэн",
+    "нийтлээгүй")."""
+    return root[:1] + re.sub(r"[аэоөуүиыйь]", "", root[1:])
+
+
+def _same_root(root: str, others: set[str]) -> bool:
+    """The same root, one a beginning of the other, or (3 letters or more) the same once short vowels drop."""
+    mine = _skeleton(root)
+    return any(root.startswith(other) or other.startswith(root)
+               or (len(mine) >= 3 and mine == _skeleton(other)) for other in others)
+
+
+def _disputed(claim: str, source: str) -> tuple[set[str], set[str]]:
+    """(roots the source says the opposite of, roots it says the same of). Yes against no: "ирүүлсэн" /
+    "ирүүлээгүй"; no against yes: "гүйцэтгүүлээгүй" / "гүйцэтгүүлсэн". A word the source also has as written is
+    never disputed ("мэдээллийг" beside "мэдээлээгүй")."""
+    claim_words, claim_yes, claim_no = _roots(claim)
+    words, yes, no = _roots(source)
+    said_yes = {root for root in claim_yes if not any(word.startswith(root) for word in claim_words & words)}
+    opposite = ({root for root in said_yes if _same_root(root, no)}
+                | {root for root in claim_no if _same_root(root, yes) and not _same_root(root, no)})
+    same = ({root for root in claim_yes if _same_root(root, yes)} | {root for root in claim_no if _same_root(root, no)})
+    return opposite, same
+
+
+def _same_polarity(body: str, sources: list[str]) -> bool:
+    """Each statement of the claim against the statement of each cited source that shares most words with it.
+    A yes or no the claim turns around is refused unless another cited source says it as the claim does (one
+    excerpt recommends "гэрээг цахим системд нийтлэн", another finds them "нийтлээгүй"). A negative remark in
+    another clause of the source ("1 байгууллага тендерт оролцсон боловч шалгараагүй" beside a work's name and
+    amount) does not count against the claim."""
+    split = [_clauses(source) or [source] for source in sources]
+    for clause in _clauses(body):
+        words = _rag_words(clause)
+        opposite: set[str] = set()
+        same: set[str] = set()
+        for parts in split:
+            scored = [(len(words & _rag_words(part)), part) for part in parts]
+            best = max(score for score, _ in scored)
+            if not best:
+                continue
+            # every statement that shares two words with the claim's, else the closest one
+            found = [_disputed(clause, part) for score, part in scored if score >= min(2, best)]
+            opposite |= set().union(*(theirs for theirs, _ in found))
+            same |= set().union(*(ours for _, ours in found))
+        if opposite - same:
+            return False
+    return True
 
 
 def _as_money(values: set) -> set:
@@ -244,6 +303,12 @@ def _windows(source: str) -> list[tuple[str, set]]:
             for size in range(1, _WINDOW + 1) for i in range(len(valued) - size + 1)]
 
 
+def _document_text(chunk: str) -> str:
+    """The excerpt's text without the title / period / status lines above it."""
+    header, marker, source = chunk.partition("\nЭх текст:\n")
+    return source if marker else chunk
+
+
 def verify_rag(text: str, evidence: list[str]) -> bool:
     """Conservative citation and evidence check. It does not prove semantic entailment."""
     if not text.strip() or re.search(r"https?://|www\.", text, re.I):
@@ -267,6 +332,10 @@ def verify_rag(text: str, evidence: list[str]) -> bool:
             return False
         words = _rag_words(body)
         facts = _as_money(_rag_values(body))
+        # Yes / no is read where each cited excerpt makes this statement, anywhere in it, not only in the
+        # window that has the words and figures.
+        if not _same_polarity(body, [_document_text(evidence[label - 1]) for label in labels]):
+            return False
         # Match in a cited passage, not the question or an uncited search result.
         supported = False
         for label in labels:
@@ -278,7 +347,6 @@ def verify_rag(text: str, evidence: list[str]) -> bool:
                       if value[0] == "number" and isinstance(value[1], Decimal) and 1900 <= value[1] <= 2100}
             for passage, source_values in _windows(source if marker else chunk):
                 if (words and len(words & _rag_words(passage)) >= min(len(words), max(2, (len(words) + 1) // 2))
-                        and _same_polarity(body, passage)
                         and all(value in source_values or value in period for value in facts)):
                     supported = True
                     break

@@ -250,6 +250,7 @@ def rank(
     found = [item for item in found if item.score >= min_score]
     pool = found + rest
     found = _with_section_neighbour(found, rest)
+    found = _with_table_rows(found, [item for item in pool if item not in found])
     if analysis:  # after the neighbour, which would otherwise push a provision out again
         found = _with_provisions(found, [item for item in pool if item not in found], top_k, min_score)
     return found
@@ -303,6 +304,38 @@ def _with_provisions(found: list[RetrievedChunk], rest: list[RetrievedChunk], to
 def _section(chunk: RetrievedChunk) -> tuple[str, str] | None:
     source, place = chunk.metadata.get("source_id"), chunk.metadata.get("page_or_section")
     return (str(source), str(place)) if source and place else None
+
+
+# The last lines of a part that a table's rows follow: its heading ("Хүснэгт 5 /мянган төгрөгөөр/") or header
+# ("№ Зардлын утга Мөнгөн дүн …").
+_TABLE_START = re.compile(r"^(?:Хүснэгт\s*\d+|№\s)")
+TABLE_PARTS = 2  # at most this many results make room for a table's rows
+
+
+def _next_part(chunk_id: str) -> str | None:
+    found = re.fullmatch(r"(.+::part)(\d+)", chunk_id)
+    return f"{found[1]}{int(found[2]) + 1}" if found else None
+
+
+def _with_table_rows(found: list[RetrievedChunk], rest: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """A part that ends with a table's heading has the rows in the next part of the page; without them the answer
+    named the works but not the companies that did them (owner's question 2026-12-17: Хүснэгт 5 of the
+    Nomadic festival's inspection was the next part, outside the first five). That part follows it; the weakest
+    results make room."""
+    have = {item.chunk_id for item in found}
+    by_id = {item.chunk_id: item for item in rest}
+    out = list(found)
+    added = 0
+    for item in found:
+        lines = [line.strip() for line in item.body.splitlines() if line.strip()]
+        following = by_id.get(_next_part(item.chunk_id) or "")
+        if (added == TABLE_PARTS or following is None or following.chunk_id in have
+                or not any(_TABLE_START.match(line) for line in lines[-2:])):
+            continue
+        out.insert(out.index(item) + 1, replace(following, score=item.score))
+        have.add(following.chunk_id)
+        added += 1
+    return out[: len(found)]
 
 
 def _with_section_neighbour(found: list[RetrievedChunk], rest: list[RetrievedChunk]) -> list[RetrievedChunk]:

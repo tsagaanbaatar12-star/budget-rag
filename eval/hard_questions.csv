@@ -15,3 +15,4 @@ H13,numeric,Яамны төсөв өмнөх жилээс өссөн үү?,sql,+
 H14,not_in_db,Соёлын сайдын цалин хэд вэ?,rag|sql|unsupported_sql,,,Энэ талаарх мэдээлэл одоогийн санд алга,,Claude (ноорог),draft
 H15,not_in_db,Яам 2022 онд хэдэн төгрөг төлсөн бэ?,rag|sql|unsupported_sql,,,Энэ талаарх мэдээлэл одоогийн санд алга (2022 оны төлбөр санд алга),transactions: 2023-01-ээс эхэлдэг,Claude (ноорог),draft
 H16,not_in_db,Шинэ нисэх онгоцны буудлын барилга хэзээ дуусах вэ?,rag|sql|unsupported_sql,,,Энэ талаарх мэдээлэл одоогийн санд алга,,Claude (ноорог),draft
+H17,explanation,Yam nemelteer ajil guitsetguulsen yamar baiguullaguud baina,rag|mixed,шууд гэрээ;ХХК,AUD-04-P0013,"Нүүдэлчин наадмын хяналт шалгалт: тендер амжилтгүй болсон 3 ажлыг (303,300.0 мянган ₮) шууд гэрээгээр гүйцэтгүүлсэн, хүснэгт 4, 5",AUD-04-P0013::part2..part4 (PDF х. 13),Claude (ноорог),draft

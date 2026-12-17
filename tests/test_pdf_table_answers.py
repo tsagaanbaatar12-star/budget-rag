@@ -5,6 +5,7 @@ import pytest
 
 from budget_rag import answer
 from budget_rag.config import Settings
+from budget_rag.evaluation import excerpt_shown
 from budget_rag.pdf_text import unwrap
 from budget_rag.retrieval import RetrievedChunk
 from budget_rag.verification import verify_rag
@@ -82,6 +83,8 @@ def test_the_excerpt_shown_keeps_rows_together(monkeypatch):
     settings = Settings("gemini", "gemini-embedding-001", "gemini", "test", None, None, 5, 15)
     layers = answer._rag_layers("Шууд гэрээгээр ямар ажил гүйцэтгүүлсэн бэ?", [chunk], settings, False)
     assert "1 Маркетингийн сурталчилгаа, контент бүтээх ажил СУГ/20250303057 195,000.0" in layers.short
+    # the evaluation counts it: the excerpt was shown because the check refused the model's text
+    assert excerpt_shown(layers) == "unchecked"
 
 
 # Other answers the check used to refuse (evaluation 2026-12-17 with Gemini: E05, E07, P01, P03).

@@ -46,6 +46,9 @@ def _parser() -> argparse.ArgumentParser:
                           help="секунд асуулт хооронд (Gemini-ийн минутын үнэгүй хязгаарт хүрэхгүйн тулд, жишээ нь 6)")
     evaluate.add_argument("--retrieval", action="store_true",
                           help="зөвхөн баримтын хайлт: зөв хэсгийн байр (Hit@1, Hit@5, MRR), хариу бичихгүй")
+    evaluate.add_argument("--verification", action="store_true",
+                          help="зөвхөн ишлэлийн шалгалт: eval/verification_cases.jsonl-ийн үнэн хариулт болон утгыг нь "
+                               "эргүүлсэн хувилбарууд (Gemini, индекс хэрэггүй)")
     evaluate.add_argument("--questions", type=Path, default=None,
                           help="асуултын өөр CSV (жишээ нь eval/hard_questions.csv); анхдагч нь eval/questions.csv")
     collect = sub.add_parser("collect", help="Шилэн данснаас 5 саяас дээш зарлагын гүйлгээ татах (кэштэй, 1 хүсэлт/сек)")
@@ -245,7 +248,9 @@ def _print_eval(connection: sqlite3.Connection, settings: Settings, use_llm: boo
     for r in results:
         rank = f" [зөв баримт #{r.gold_rank}]" if r.gold_rank else ""
         reread = f"\n      → {r.reread}" if r.reread else ""
-        print(f"{'✓' if r.passed else '✗'} {r.question.id} {r.route:<9} {r.question.question}{rank}{reread}")
+        shown = {"unchecked": " [эх текст: шалгалтад тэнцээгүй]", "llm_failed": " [эх текст: үйлчилгээ ажиллаагүй]"}
+        print(f"{'✓' if r.passed else '✗'} {r.question.id} {r.route:<9} {r.question.question}{rank}"
+              f"{shown.get(r.excerpt_shown, '')}{reread}")
         for problem in r.problems:
             print(f"      – {problem}")
     totals = summary(results)
@@ -257,6 +262,10 @@ def _print_eval(connection: sqlite3.Connection, settings: Settings, use_llm: boo
     print(f"{'Нийт':<13} {passed}/{total} ({passed / max(1, total):.0%})")
     found, searched = totals["retrieval"]
     print(f"Баримтын хайлт: зөв баримт эхний {settings.top_k}-д {found}/{searched}")
+    if use_llm:
+        unchecked, llm_failed = totals["unchecked"][0], totals["llm_failed"][0]
+        print(f"Тайлбарын оронд эх текст харуулсан: {unchecked + llm_failed} "
+              f"(ишлэлийн шалгалтад тэнцээгүй {unchecked}, үйлчилгээ ажиллаагүй {llm_failed})")
     prefix = f"{questions_path.stem}_" if questions_path else ""
     path = RESULTS_DIR / f"{date.today()}_{prefix}{label or ('llm' if use_llm else 'no-llm')}.csv"
     save(results, path)
@@ -434,6 +443,11 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.command == "completeness":
                 _print_completeness(connection, args.year, args.top)
+                return 0
+            if args.command == "eval" and args.verification:
+                from .verification_check import load_cases, measure
+
+                print("\n".join(measure(load_cases()).lines()))
                 return 0
             if args.command == "eval" and args.retrieval:
                 return _print_retrieval(connection, settings)

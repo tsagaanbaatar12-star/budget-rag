@@ -57,6 +57,10 @@ def _missing_subject(question: str, unknown: list[str], chunks: list[RetrievedCh
 
 
 CHECK_SOURCES = "Та доорх эх сурвалжаас нягтална уу."  # ends every explanation the model wrote (owner, 2026-12-10)
+# When the model's text is not shown and the excerpt is: the check refused it, or the service did not answer.
+# The evaluation counts both (evaluation.EXCERPT_SHOWN).
+UNCHECKED = "Хиймэл оюуны бичсэн тайлбарыг эх баримттай тулгаж чадсангүй."
+LLM_FAILED = "Хиймэл оюуны үйлчилгээ түр ажилласангүй"
 
 # Words a citizen writes -> the budget_status code used in corpus.jsonl metadata.
 # retrieval.py matches the code as a substring, so "budget_ceiling" also matches
@@ -244,14 +248,14 @@ def _rag_layers(
                 short = foreign + written + "\n\n" + CHECK_SOURCES
                 details, written_by = excerpts, settings.llm_model
             else:
-                short = (foreign + "Хиймэл оюуны бичсэн тайлбарыг эх баримттай тулгаж чадсангүй. Иймд баримтын "
+                short = (foreign + UNCHECKED + " Иймд баримтын "
                          f"холбогдох хэсгийг үгийг нь өөрчлөхгүйгээр харуулав.\n\n{excerpts[0]}")
                 details = excerpts[1:]
         except RuntimeError as exc:
             # The reason (HTTP 429, a missing key …) is for the developer: the server log and `ask --verbose`.
             LOGGER.warning("Хиймэл оюуны үйлчилгээ ажилласангүй: %s", exc)
             reason = f" ({exc})" if verbose else ""
-            short = (f"Хиймэл оюуны үйлчилгээ түр ажилласангүй{reason}. Хариуг таамаглахгүйгээр олдсон эх текстийг "
+            short = (f"{LLM_FAILED}{reason}. Хариуг таамаглахгүйгээр олдсон эх текстийг "
                      f"харуулав.\n\n{excerpts[0]}")
             details = excerpts[1:]
     details = ["**Баримтын эх текст**\n\n" + "\n\n".join(details)] if details else []

@@ -20,7 +20,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .answer import Answer, answer_layers
+from .answer import LLM_FAILED, UNCHECKED, Answer, answer_layers
 from .config import PROJECT_ROOT, Settings
 from .routing import Route
 
@@ -54,6 +54,9 @@ class EvalResult:
     evidence: tuple[str, ...]
     short: str
     reread: str = ""  # how Gemini re-read an unclear question (interpretation.py); "" = not re-read
+    # the model wrote an explanation but the excerpt was shown: "unchecked" (the citation check refused it) or
+    # "llm_failed" (the service did not answer); "" = not so
+    excerpt_shown: str = ""
 
 
 def _split(value: str) -> tuple[str, ...]:
@@ -114,7 +117,16 @@ def judge(question: EvalQuestion, answer: Answer, route: Route) -> EvalResult:
         if not answer.sources:
             problems.append("эх сурвалж заагаагүй")
     reread = answer.note if answer.reread_by else ""
-    return EvalResult(question, route.kind, not problems, tuple(problems), rank, answer.evidence, answer.short, reread)
+    return EvalResult(question, route.kind, not problems, tuple(problems), rank, answer.evidence, answer.short, reread,
+                      excerpt_shown(answer))
+
+
+def excerpt_shown(answer: Answer) -> str:
+    """Why the citizen saw a raw excerpt instead of the model's explanation (owner's screenshot 2026-12-17: such
+    answers read as unclear, and the evaluation passed them because the excerpt held the key facts)."""
+    if UNCHECKED in answer.short:
+        return "unchecked"
+    return "llm_failed" if LLM_FAILED in answer.short else ""
 
 
 def run(connection: sqlite3.Connection, settings: Settings, *, use_llm: bool = False,
@@ -190,6 +202,8 @@ def summary(results: list[EvalResult]) -> dict[str, tuple[int, int]]:
     out["all"] = (sum(r.passed for r in results), len(results))
     searched = [r for r in results if r.question.gold_sources and r.route in {"rag", "mixed", "glossary"}]
     out["retrieval"] = (sum(r.gold_rank is not None for r in searched), len(searched))
+    out["unchecked"] = (sum(r.excerpt_shown == "unchecked" for r in results), len(results))
+    out["llm_failed"] = (sum(r.excerpt_shown == "llm_failed" for r in results), len(results))
     return out
 
 
@@ -198,7 +212,8 @@ def save(results: list[EvalResult], path: Path) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["id", "category", "passed", "route", "problems", "gold_rank", "found_chunks", "short_answer",
-                         "reread"])
+                         "reread", "excerpt_shown"])
         for r in results:
             writer.writerow([r.question.id, r.question.category, int(r.passed), r.route, "; ".join(r.problems),
-                             r.gold_rank or "", " ".join(r.evidence[:5]), r.short[:300].replace("\n", " "), r.reread])
+                             r.gold_rank or "", " ".join(r.evidence[:5]), r.short[:300].replace("\n", " "), r.reread,
+                             r.excerpt_shown])
